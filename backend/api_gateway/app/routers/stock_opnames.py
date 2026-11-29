@@ -356,13 +356,26 @@ async def detail_opname(request: Request, opname_id: UUID):
         sudah = sum(1 for b in garis if b["physical_quantity"] is not None)
         umur = await conn.fetchval("SELECT (CURRENT_DATE - $1::timestamptz::date)", o["started_at"]) if o["status"] == "hitung" and o["started_at"] else None
         return jsonable_encoder({"success": True, "data": {
-            **dict(o), "status_teks": STATUS_TEKS[o["status"]], "gudang": g, "penanggung_jawab_nama": pj, "cakupan_saring": _json(o.get("cakupan_saring")), "terkunci": o["status"] == "hitung",
+            **dict(o), "status_teks": STATUS_TEKS[o["status"]], "gudang": g, "penanggung_jawab_nama": pj, "cakupan_saring": await _cakupan_tampil(conn, ctx["tenant_id"], o.get("cakupan_saring")), "terkunci": o["status"] == "hitung",
             "aksi_tersedia": TP.aksi_tersedia(o["status"], len(garis)), "position_text": TP.position_text(o["status"], len(garis), sudah, umur),
             **TP.total_bertanda(total), "penyesuaian": dict(sa) if sa else None, "baris": garis}})
 
 
 def _json(v):
     return json.loads(v) if isinstance(v, str) else v
+
+
+async def _cakupan_tampil(conn, tid: str, v) -> Optional[dict]:
+    """Cakupan untuk TAMPIL/cetak (ikut Accurate): + vendor_names urut sama dgn vendor_ids (pemasok terhapus = None). Tidak disimpan."""
+    c = _json(v)
+    if not c:
+        return c
+    ids = c.get("vendor_ids") or []
+    nama = {}
+    if ids:
+        rows = await conn.fetch("SELECT id::text AS id, name FROM vendors WHERE tenant_id = $1 AND id::text = ANY($2::text[])", tid, ids)
+        nama = {r["id"]: r["name"] for r in rows}
+    return {**c, "vendor_names": [nama.get(str(i)) for i in ids]}
 
 
 async def _nama_pj(conn, o):
@@ -386,7 +399,7 @@ async def lembar_hitung(request: Request, opname_id: UUID):
         return jsonable_encoder({"success": True, "data": {
             "opname_number": o["opname_number"], "opname_date": o["opname_date"], "gudang": g, "status_teks": STATUS_TEKS[o["status"]],
             "penanggung_jawab_nama": await _nama_pj(conn, o), "dikerjakan_oleh": o.get("dikerjakan_oleh"),
-            "cakupan_saring": _json(o.get("cakupan_saring")), "reference_no": o["reference_no"], "notes": o["notes"],
+            "cakupan_saring": await _cakupan_tampil(conn, ctx["tenant_id"], o.get("cakupan_saring")), "reference_no": o["reference_no"], "notes": o["notes"],
             "baris": [{"no": i, "product_code": b["product_code"], "product_name": b["product_name"], "unit": b["unit"],
                        "physical_quantity": b["physical_quantity"], "note": b["note"]} for i, b in enumerate(garis, 1)]}})
 
@@ -413,7 +426,7 @@ async def pratinjau_buat(request: Request, body: BuatOpname):
     async def r(conn, tid, bl):
         h = await rencana_buat(conn, tid, body, bl)
         return {"gudang": {"id": str(h["gudang"]["id"]), "name": h["gudang"]["name"]} if h.get("gudang") else None,
-                "jumlah_baris": h.get("jumlah_baris", 0), "penanggung_jawab": h.get("penanggung_jawab"), "cakupan_saring": h.get("cakupan_saring"), "barang": [{"product_id": str(p["id"]), "product_name": p["nama_produk"]} for p in h["produk"][:200]]}
+                "jumlah_baris": h.get("jumlah_baris", 0), "penanggung_jawab": h.get("penanggung_jawab"), "cakupan_saring": await _cakupan_tampil(conn, tid, h.get("cakupan_saring")), "barang": [{"product_id": str(p["id"]), "product_name": p["nama_produk"]} for p in h["produk"][:200]]}
     return await _pratinjau(request, r)
 
 
