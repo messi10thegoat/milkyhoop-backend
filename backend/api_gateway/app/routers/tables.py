@@ -394,9 +394,9 @@ async def get_table(request: Request, table_id: UUID):
         # Get current session
         session = await conn.fetchrow(
             """
-            SELECT ts.*, u.name as server_name
+            SELECT ts.*, COALESCE(NULLIF(u.fullname, ''), NULLIF(u.name, ''), NULLIF(u.username, ''), u.email) as server_name
             FROM table_sessions ts
-            LEFT JOIN users u ON u.id = ts.server_id
+            LEFT JOIN "User" u ON u.id = ts.server_id::text
             WHERE ts.table_id = $1 AND ts.vacated_at IS NULL
         """,
             table_id,
@@ -903,14 +903,14 @@ async def list_table_sessions(
             f"""
             SELECT
                 ts.id, ts.table_id, rt.table_number, ta.area_name,
-                ts.guest_count, u.name as server_name, CASE WHEN ts.vacated_at IS NULL THEN 'active' ELSE 'closed' END as status,
+                ts.guest_count, COALESCE(NULLIF(u.fullname, ''), NULLIF(u.name, ''), NULLIF(u.username, ''), u.email) as server_name, CASE WHEN ts.vacated_at IS NULL THEN 'active' ELSE 'closed' END as status,
                 ts.seated_at, ts.reservation_id,
                 EXTRACT(EPOCH FROM (COALESCE(ts.vacated_at, NOW()) - ts.seated_at))::INT / 60 as duration_minutes,
                 0 as order_count, 0 as total_amount
             FROM table_sessions ts
             JOIN restaurant_tables rt ON rt.id = ts.table_id
             JOIN table_areas ta ON ta.id = rt.area_id
-            LEFT JOIN users u ON u.id = ts.server_id
+            LEFT JOIN "User" u ON u.id = ts.server_id::text
             WHERE {where_sql}
             ORDER BY ts.seated_at DESC
             LIMIT 100

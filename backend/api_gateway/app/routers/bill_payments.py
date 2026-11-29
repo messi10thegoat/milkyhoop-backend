@@ -1749,11 +1749,11 @@ async def get_payment_activities(
             # Get activities from audit_logs table
             activities = await conn.fetch(
                 """
-                SELECT id, action, description, created_at, user_id,
-                       (SELECT email FROM users WHERE id = audit_logs.user_id) as user_email
+                SELECT id, "eventType" AS action, COALESCE(metadata->>'description', "eventType") AS description, "createdAt" AS created_at,
+                       "userId" AS user_id, (SELECT email FROM "User" WHERE id = audit_logs."userId") AS user_email   -- BUG-470: kolom audit_logs camelCase + tabel "User"
                 FROM audit_logs
                 WHERE tenant_id = $1 AND entity_type = 'bill_payment' AND entity_id = $2::uuid
-                ORDER BY created_at DESC
+                ORDER BY "createdAt" DESC
                 LIMIT $3 OFFSET $4
                 """,
                 ctx["tenant_id"],

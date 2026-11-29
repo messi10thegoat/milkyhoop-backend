@@ -586,13 +586,13 @@ async def get_history(
                     rs.statement_date,
                     rs.statement_ending_balance,
                     rs.completed_at,
-                    u.name as completed_by,
+                    COALESCE(NULLIF(u.fullname, ''), NULLIF(u.name, ''), NULLIF(u.username, ''), u.email) as completed_by,
                     (SELECT COUNT(*) FROM bank_statement_lines_v2 bsl
                      WHERE bsl.session_id = rs.id AND bsl.match_status = 'matched') as matched_count,
                     (SELECT COUNT(*) FROM reconciliation_adjustments ra
                      WHERE ra.session_id = rs.id) as adjustments_count
                 FROM reconciliation_sessions rs
-                LEFT JOIN users u ON u.id = rs.created_by
+                LEFT JOIN "User" u ON u.id = rs.created_by::text   -- BUG-470: tabel pengguna = "User" (id TEXT)
                 WHERE rs.account_id = $1 AND rs.tenant_id = $2 AND rs.status = 'completed'
                 ORDER BY rs.statement_date DESC
                 LIMIT $3 OFFSET $4
