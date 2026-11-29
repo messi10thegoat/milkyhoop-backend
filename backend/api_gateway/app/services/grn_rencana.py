@@ -220,6 +220,7 @@ async def _nilai_seri(conn, tid: str, baris: list, serials: dict, bloks: list) -
     for b in baris:
         b["track_serial"] = str(b["item_id"]) in wajib
         sr = serials.get(b["po_item_id"])
+        b.update(SG.untuk_tampil(sr))   # KEPALA FE 29 Nov: serials[] + serial_text di pratinjau
         if not b["ber_stok"] or b["qty"] <= NOL or (not b["track_serial"] and sr is None):
             continue
         bs = await SG.blok_serial(conn, tid, b["item_id"], b["nama"], sr, b["qty"] * (b.get("faktor") or 1))
@@ -329,7 +330,7 @@ def untuk_respons(r: dict) -> dict:
     """Bentuk pratinjau JSON (uang string 2dp)."""
     return {"warehouse": ({"id": str(r["gudang"]["id"]), "name": r["gudang"]["name"]} if r.get("gudang") else None),
             "items": [{"po_item_id": b["po_item_id"], "description": b["nama"], "qty": str(b["qty"]), "unit_cost": str(r2(b["harga_satuan"])),
-                       "amount": str(b["nilai"]), "stocked": b["ber_stok"], "track_serial": bool(b.get("track_serial")), "qty_rejected": str(b.get("ditolak", NOL)),
+                       "amount": str(b["nilai"]), "stocked": b["ber_stok"], "track_serial": bool(b.get("track_serial")), "serials": b.get("serials") or [], "serial_text": b.get("serial_text"), "qty_rejected": str(b.get("ditolak", NOL)),
                        "batch_number": (b.get("batch") or {}).get("batch_number"),
                        "batch_text": (f"{b['batch']['batch_number']} ({'baru' if b['batch']['baru'] else 'tambah stok'})" if b.get("batch") else None),
                        # (D) pemasangan ke tagihan yang lebih dulu (kosong = tak ada tagihan tertunda)

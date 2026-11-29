@@ -65,6 +65,14 @@ def rapikan(serials) -> list:
     return hasil
 
 
+def untuk_tampil(serials) -> dict:
+    """Pratinjau/Tinjau (KEPALA FE 29 Nov): nomor seri yang DIPAKAI baris, rapi (spasi, tanpa kosong; urutan isian) + teks dari server.
+    Tidak menilai (kembar dll. dinilai penentu); None/kosong -> [] dan None."""
+    d = [" ".join(str(x or "").split()) for x in (serials or [])]
+    d = [x for x in d if x]
+    return {"serials": d, "serial_text": ", ".join(d) if d else None}
+
+
 def cek_jumlah(nama: str, qty, serials: list) -> None:
     q = Decimal(str(qty or 0))
     if q != q.to_integral_value():

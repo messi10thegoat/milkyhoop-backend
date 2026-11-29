@@ -128,7 +128,7 @@ async def rencana_kirim(conn, tid: str, h, items, kunci: bool = False) -> dict:
     """draft -> in_transit. Validasi barang/gudang/stok asal = penentu SATU langkah (pb._rencana); fase SO TIDAK disentuh di Kirim (baru saat diterima seluruhnya)."""
     r = await pb._rencana(conn, tid, h["from_warehouse_id"], h["to_warehouse_id"],
                           [{"item_id": i["item_id"], "qty": _d(i["quantity_requested"]), "notes": i["notes"],
-                            "batch_id": i.get("batch_id")} for i in items], None, kunci=kunci)   # BUG-453: batch pilihan / FEFO
+                            "serials": i.get("serials"), "batch_id": i.get("batch_id")} for i in items], None, kunci=kunci)   # BUG-453: batch pilihan / FEFO
     r["ulang"] = h["status"] == "in_transit"
     if h["status"] == "in_transit":
         r["blocks"] = []

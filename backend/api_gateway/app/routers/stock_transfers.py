@@ -286,6 +286,9 @@ async def get_transfer_variance(request: Request):
     return {"success": True, "data": data, "summary": {"jumlah_pemindahan": len(nomor), "jumlah_baris": len(data), "total_tertunda": _f(total_q), "total_nilai_tertunda": _f(total_n)}}
 
 
+from ..services import serial_gerak as SG  # noqa: E402
+
+
 def _f(x):
     return float(x) if isinstance(x, Decimal) else x
 
@@ -303,7 +306,8 @@ def _pv(r: dict) -> dict:
                 "quantity": _f(b["quantity"])}
 
     def baris(ln):
-        return {k: ([_batch(b) for b in v] if k == "batches" and v else (str(v) if isinstance(v, UUID) else _f(v))) for k, v in ln.items()}
+        d = {k: ([_batch(b) for b in v] if k == "batches" and v else (str(v) if isinstance(v, UUID) else _f(v))) for k, v in ln.items()}
+        return {**d, **SG.untuk_tampil(ln.get("serials"))}   # KEPALA FE 29 Nov: serials[] + serial_text dari server (kirim/selesai/baru)
     out = {
         "ok": r["ok"],
         "blocks": [{"code": b["code"], "message": b["message"], "item_id": b.get("item_id")} for b in r["blocks"]],

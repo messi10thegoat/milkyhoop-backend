@@ -739,7 +739,7 @@ async def pratinjau(pool, tid: str, rencana, payload) -> dict:
                 d["tanpa_jurnal"] = True
                 d["jurnal_catatan"] = TEKS_TANPA_JURNAL_BATAL if "hapus_draf" in r else TEKS_TANPA_JURNAL_POSTING
             if r.get("baris_draf") is not None:
-                d["baris_draf"] = [{**_draf_json(b), "track_serial": str(b["product_id"]) in _seri} for b in r["baris_draf"]]
+                d["baris_draf"] = [{**_draf_json(b), "track_serial": str(b["product_id"]) in _seri, **_sg.untuk_tampil(b.get("serials"))} for b in r["baris_draf"]]
             # BUG-204 (+ permintaan WORKSPACE): total nilai dokumen buat/ubah dari penentu YANG SAMA dgn yang tersimpan (trigger trg_update_sa_totals = Σ total_value baris);
             # FE tak menjumlah. Ubah tanpa `items` = total tersimpan sekarang. Ditolak (ada blok) = tanpa total (tak ada yang tersimpan).
             if "baris_draf" in r and not r.get("blocks"):
