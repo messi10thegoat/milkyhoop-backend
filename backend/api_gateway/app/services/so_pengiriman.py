@@ -402,12 +402,18 @@ async def rencana_kirim_so(conn, ctx: dict, so_id: UUID, body: SOFulfillRequest)
     payload = None
     if not blocks:
         per_soi = {}
+        ekstra: dict = {}
         for a in alokasi:
             k = str(a["b"]["sales_order_item_id"]) if a["b"]["sales_order_item_id"] else None
             if k:
                 per_soi[k] = per_soi.get(k, _NOL) + a["qty"]
+                # BUG-463: payload = badan tulis -> nomor seri + batch pilihan ikut (dulu hilang -> Kirim SERIAL_WAJIB)
+                if a.get("serials") is not None:
+                    ekstra.setdefault(k, {})["serials"] = a["serials"]
+                if a.get("batch_id") is not None:
+                    ekstra.setdefault(k, {})["batch_id"] = str(a["batch_id"])
         payload = {
-            "items": [{"sales_order_item_id": k, "quantity": _q(v)} for k, v in per_soi.items()],
+            "items": [{"sales_order_item_id": k, "quantity": _q(v), **ekstra.get(k, {})} for k, v in per_soi.items()],
             "warehouse_id": gudang["id"] if gudang else None,  # GUDANG-NONSTOK: semua non-stok -> null
             "fulfillment_date": tgl.isoformat(),
             "notes": body.notes,

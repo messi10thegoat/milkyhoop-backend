@@ -302,7 +302,10 @@ def payload_dari(isi) -> dict:
         "expected_date": isi.expected_date.isoformat() if isi.expected_date else None,
         "reference": isi.reference, "notes": isi.notes, "sales_order_id": _s(isi.sales_order_id),
         "items": [{"item_id": _s(i.item_id), "quantity_requested": str(i.quantity_requested) if i.quantity_requested is not None else None,
-                   "unit": i.unit, "notes": i.notes} for i in isi.items],
+                   "unit": i.unit, "notes": i.notes,
+                   # BUG-463: payload = badan tulis apa adanya -> nomor seri + batch pilihan ikut (dulu hilang -> Kirim SERIAL_WAJIB)
+                   **({"serial_numbers": i.serial_numbers} if getattr(i, "serial_numbers", None) is not None else {}),
+                   **({"batch_id": _s(i.batch_id)} if getattr(i, "batch_id", None) is not None else {})} for i in isi.items],
     }
 
 
