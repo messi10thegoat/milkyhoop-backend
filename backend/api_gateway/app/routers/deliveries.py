@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from ..services.pdf_service import get_pdf_service
 from ..services import pengiriman_serah as _serah
 from ..services.so_riwayat import catat_riwayat
+from ..services import serial_gerak as _SG   # BUG-464
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -390,6 +391,17 @@ async def get_delivery_detail(delivery_id: str, request: Request):
             delivery_id,
         )
 
+        # BUG-464: nomor seri keluar per barang = kartu stok INVOICE_FULFILLMENT faktur ini pada transaksi SJ yang sama (created_at = now() transaksi)
+        seri_rows = await conn.fetch(
+            """SELECT il.product_id, array_agg(s.serial_number ORDER BY s.serial_number) AS serials
+               FROM inventory_ledger il
+               JOIN inventory_ledger_serials ils ON ils.ledger_id = il.id AND ils.tenant_id = il.tenant_id AND ils.arah = 'keluar'
+               JOIN item_serials s ON s.id = ils.serial_id AND s.tenant_id = il.tenant_id
+               WHERE il.tenant_id = $1 AND il.source_type = 'INVOICE_FULFILLMENT' AND il.source_id = $2 AND il.created_at = $3
+               GROUP BY il.product_id""",
+            ctx["tenant_id"], row["invoice_id"], row["created_at"]) if row["invoice_id"] is not None else []
+        seri_per_barang = {str(r["product_id"]): list(r["serials"]) for r in seri_rows}
+
         journal_ids = [row["journal_id"], row["revenue_journal_id"]]
         journal_ids = [jid for jid in journal_ids if jid is not None]
 
@@ -473,6 +485,7 @@ async def get_delivery_detail(delivery_id: str, request: Request):
                 if i["total_cost"] is not None
                 else None,
                 "notes": i["notes"],
+                **_SG.untuk_tampil(seri_per_barang.pop(str(i["product_id"]), None) if i["product_id"] else None),   # BUG-464: serials + serial_text
             }
             for i in items_rows
         ],
