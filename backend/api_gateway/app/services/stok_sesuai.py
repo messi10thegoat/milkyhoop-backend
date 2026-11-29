@@ -736,6 +736,7 @@ def _draf_json(b: dict) -> dict:
             "warehouse_id": str(b["warehouse_id"]) if b.get("warehouse_id") else None, "gudang_terkunci": bool(b.get("source_transfer_id")),
             "source_transfer_id": str(b["source_transfer_id"]) if b.get("source_transfer_id") else None, "source_transfer_number": b.get("source_transfer_number"),
             "reason_detail": b.get("reason_detail"),
+            "unit_cost_diisi": bool(b.get("unit_cost_diisi")),   # BUG-472: nilai satuan diisi pengguna (flag nilai_penyesuaian_v1); dulu tak diteruskan ke pratinjau
             # BUG-123: jumlah yang diketik (satuan besar) + teks campur dari server; baris selalu dalam satuan dasar
             "unit_input": b.get("unit_masuk"), "quantity_input": str(b["jumlah_masuk"]) if b.get("jumlah_masuk") is not None else None,
             "quantity_before_campur_text": TLP.campur(b["quantity_before"], b["unit"], b.get("konversi")),
