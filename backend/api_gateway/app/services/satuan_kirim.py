@@ -46,7 +46,7 @@ async def terapkan(conn, tid: str, invoice_id, items: List[dict]) -> Tuple[List[
         return [dict(i) for i in items], {}, []
     ids = list({str(i["invoice_item_id"]) for i in ber})
     baris = {str(r["id"]): r for r in await conn.fetch(
-        "SELECT id, item_id, description, unit FROM sales_invoice_items WHERE invoice_id = $1 AND id = ANY($2::uuid[])", invoice_id, ids)}
+        "SELECT id, item_id, description, unit FROM sales_invoice_items WHERE invoice_id = $1 AND id = ANY($2::uuid[]) AND tenant_id = $3", invoice_id, ids, tid)}
     ktx = await SD.muat(conn, tid, [r["item_id"] for r in baris.values() if r["item_id"]])
     hasil, info, blok = [], {}, []
     for n, i in enumerate(items):
