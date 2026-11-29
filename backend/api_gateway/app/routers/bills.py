@@ -180,6 +180,8 @@ BILLS_SYSTEM_PRESETS = [
     },
 ]
 
+from ..services import tagihan_seri as TS  # BUG-449 V519
+
 router = APIRouter()
 
 # Connection pool (initialized on first request)
@@ -932,6 +934,11 @@ async def preview_post_bill(request: Request, bill_id: UUID,
 
     async def isi(conn, ctx):
         r = await TA.rencana_posting(conn, ctx["tenant_id"], bill_id)
+        _bi = [dict(x) for x in await conn.fetch(
+            "SELECT bi.product_id, bi.product_name, bi.quantity, bi.unit, bi.serials FROM bill_items bi JOIN bills b ON b.id = bi.bill_id "
+            "WHERE bi.bill_id = $1 AND b.tenant_id = $2 ORDER BY bi.line_number", bill_id, ctx["tenant_id"])]
+        _si, _sb = await TS.nilai(conn, ctx["tenant_id"], _bi, True)   # BUG-449 V519: == pintu kartu saat posting
+        r["blocks"] = list(r["blocks"]) + _sb
         rencana = await UTO.rencana(conn, ctx["tenant_id"], bill_id, await UTO.sisa_untuk_rencana(conn, ctx["tenant_id"], bill_id), _skip)
         jurnal_um = await UTO.baris_jurnal_rencana(conn, ctx["tenant_id"], rencana, r["blocks"])
         return {"blocks": r["blocks"], "status_sesudah": "posted", "position_text_sesudah": "Belum lunas",
@@ -1910,6 +1917,7 @@ async def calculate_bill_totals(request: Request, body: CalculateBillRequestV2):
                 peringatan = await PPNV.peringatan(conn, ctx["tenant_id"], req.get("vendor_id"), h["akhir"]["tax_amount"])  # BUG-030-BE
                 from ..services import dimensi_barang as DIMB
                 peringatan = list(peringatan) + await DIMB.peringatan_baris(conn, ctx["tenant_id"], req.get("items") or [], "beli")  # V517
+                seri_info, seri_blok = await TS.nilai(conn, ctx["tenant_id"], req.get("items") or [], req.get("status") == "posted")  # BUG-449 V519
                 if req.get("status") == "posted":  # QTY-DASAR R1: == create_bill_v2 posted (blok_satuan_buat SAMA)
                     from ..services.bills_service import blok_satuan_buat
                     bs = [{"code": x["code"], "message": x["message"]} for x in await blok_satuan_buat(conn, ctx["tenant_id"], req.get("items") or [])]
@@ -1919,6 +1927,8 @@ async def calculate_bill_totals(request: Request, body: CalculateBillRequestV2):
             from ..services.dokumen_nol import blok_faktur_nol
             bloks = bloks + blok_faktur_nol("bill", h["akhir"]["grand_total"]) + bs
         j = TR.hitung_json(req, h)
+        TS.tempel(j.get("items"), seri_info)
+        bloks = bloks + seri_blok
         kepala = {k: j[k] for k in ("subtotal", "item_discount_total", "invoice_discount_total", "cash_discount_total", "dpp", "tax_amount", "grand_total")}
         return {"success": True, "calculation": kepala,
                 "data": {"ok": not bloks, "blocks": bloks, "peringatan": peringatan, **j, "payload": body.model_dump(mode="json")}}
@@ -1951,6 +1961,9 @@ async def preview_edit_bill(request: Request, bill_id: UUID, body: UpdateBillReq
                 if req.get("items"):
                     h = await TR.hitung(conn, ctx["tenant_id"], req)
                     angka = TR.hitung_json(req, h)
+                    _si, _sb = await TS.nilai(conn, ctx["tenant_id"], req["items"], False)   # BUG-449 V519: nomor yang diisi dinilai
+                    TS.tempel(angka.get("items"), _si)
+                    bloks = list(bloks) + _sb
         out = {"bill_id": str(bill["id"]), "invoice_number": bill["invoice_number"], "status": bill["status_v2"],
                "ok": not bloks, "blocks": bloks, "payload": body.model_dump(mode="json", exclude_unset=True)}
         if angka is not None:

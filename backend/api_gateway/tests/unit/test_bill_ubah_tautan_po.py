@@ -143,6 +143,6 @@ async def test_update_bill_v2_menulis_ulang_baris_DENGAN_tautan_po(monkeypatch):
     r = await BS.BillsService(_Pool()).update_bill_v2("t", BILL, {"items": [_i(P2), _i(P1)]}, None)
     assert r["success"], r
     ins = [a for s, a in k.exec if "INSERT INTO bill_items" in s]
-    assert [a[-1] for a in ins] == [UUID(L2), UUID(L1)]
+    assert [a[-2] for a in ins] == [UUID(L2), UUID(L1)]
     hapus = [i for i, (s, _) in enumerate(k.exec) if "DELETE FROM bill_items" in s][0]
     assert hapus < [i for i, (s, _) in enumerate(k.exec) if "INSERT INTO bill_items" in s][0]

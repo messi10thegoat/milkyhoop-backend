@@ -356,6 +356,7 @@ class BillItemRequestV2(BaseModel):
     discount_percent: Decimal = Field(
         Decimal("0"), ge=0, le=100, description="Item discount %"
     )
+    serials: Optional[List[str]] = Field(None, max_length=10000, description="BUG-449 (V519, flag serial_v1): nomor seri barang track_serial; jumlah = qty satuan dasar; dinilai saat posting")
     batch_no: Optional[str] = Field(
         None, max_length=100, description="Batch/lot number"
     )

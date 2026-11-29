@@ -2703,8 +2703,8 @@ class BillsService:
                             description, quantity, unit, unit_price,
                             discount_percent, discount_amount, total, subtotal,
                             batch_no, exp_date, bonus_qty, line_number,
-                            tax_code_id, tax_rate, tax_amount, dpp
-                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+                            tax_code_id, tax_rate, tax_amount, dpp, serials
+                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
                     """,
                         bill_id,
                         item.get("product_id"),
@@ -2726,6 +2726,7 @@ class BillsService:
                         item_tax_rate,
                         item_tax_amount,
                         item_dpp,
+                        item.get("serials"),   # BUG-449 (V519)
                     )
 
                 # 6b. Recalculate header tax from per-item sums (if any item has tax)
@@ -3031,7 +3032,7 @@ class BillsService:
                         bill_items_for_inv = await conn.fetch(
                             """
                             SELECT bi.id, bi.product_id, bi.quantity, bi.unit, bi.unit_price, bi.description,
-                                   bi.batch_no, bi.exp_date,
+                                   bi.batch_no, bi.exp_date, bi.serials,
                                    p.nama_produk, p.item_code, p.track_inventory, p.item_type,
                                    p.track_batches
                             FROM bill_items bi
@@ -3144,6 +3145,7 @@ class BillsService:
                                 movement_date=issue_date,
                                 journal_id=journal_id,
                                 batch_id=batch_id,
+                                serials=inv_item.get("serials"),   # BUG-449 (V519): None = barang tanpa seri; pintu kartu menilai
                                 **({"transaction_unit": inv_item["unit"], "transaction_quantity": Decimal(str(inv_item["quantity"])),
                                     "conversion_factor": _qdv2["faktor"]} if _qdv2["faktor"] != SD.SATU else {}),
                             )
@@ -3511,7 +3513,7 @@ class BillsService:
                 bill_items = await conn.fetch(
                     """
                     SELECT bi.id, bi.product_id, bi.quantity, bi.unit, bi.unit_price, bi.description,
-                           bi.batch_no, bi.exp_date,
+                           bi.batch_no, bi.exp_date, bi.serials,
                            p.nama_produk, p.item_code, p.track_inventory, p.item_type,
                            p.track_batches
                     FROM bill_items bi
@@ -3628,6 +3630,7 @@ class BillsService:
                         movement_date=bill["issue_date"],
                         journal_id=journal_id,
                         batch_id=batch_id,
+                        serials=item.get("serials"),   # BUG-449 (V519)
                         transaction_unit=transaction_unit_3,
                         transaction_quantity=transaction_quantity_3,
                         conversion_factor=conversion_factor_3,
@@ -3763,8 +3766,8 @@ class BillsService:
                                 description, quantity, unit, unit_price,
                                 discount_percent, discount_amount, total, subtotal,
                                 batch_no, exp_date, bonus_qty, line_number,
-                                tax_code_id, tax_rate, tax_amount, dpp, purchase_order_item_id
-                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+                                tax_code_id, tax_rate, tax_amount, dpp, purchase_order_item_id, serials
+                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
                         """,
                             bill_id,
                             item.get("product_id"),
@@ -3787,6 +3790,7 @@ class BillsService:
                             item_tax_amount,
                             item_dpp,
                             UUID(_tautan[idx - 1]) if _tautan[idx - 1] else None,
+                            item.get("serials"),   # BUG-449 (V519)
                         )
 
                 # Recalculate header tax from per-item sums
