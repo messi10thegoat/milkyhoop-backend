@@ -124,6 +124,9 @@ def cakupan_saring(body) -> Optional[dict]:
     return d if body.cakupan == "semua" and any(d.values()) else None
 
 
+SQL_NAMA_USER = "COALESCE(NULLIF(u.fullname, ''), NULLIF(u.name, ''), NULLIF(u.username, ''), u.email)"
+
+
 async def _penanggung_jawab(conn, tid: str, uid, bl: Blok):
     """PARITAS-7a: penanggung jawab = pengguna usaha ini. -> {id, nama} | None."""
     if not uid:
@@ -133,7 +136,8 @@ async def _penanggung_jawab(conn, tid: str, uid, bl: Blok):
     except (ValueError, TypeError):
         bl.galat("OPNAME_PJ_TIDAK_VALID", 400, "Penanggung jawab tidak valid.", "penanggung_jawab_id")
         return None
-    r = await conn.fetchrow("SELECT u.id, u.name FROM user_tenant_roles utr JOIN users u ON u.id = utr.user_id "
+    # BUG-469: tabel pengguna = "User" (id TEXT), bukan users -> dulu 500 "relation users does not exist"
+    r = await conn.fetchrow(f"SELECT utr.user_id AS id, {SQL_NAMA_USER} AS name FROM user_tenant_roles utr JOIN \"User\" u ON u.id = utr.user_id::text "
                             "WHERE utr.tenant_id = $1 AND utr.user_id = $2 LIMIT 1", tid, u)
     if not r:
         bl.galat("OPNAME_PJ_TIDAK_DITEMUKAN", 422, "Penanggung jawab bukan pengguna usaha ini.", "penanggung_jawab_id")
@@ -380,7 +384,7 @@ async def _cakupan_tampil(conn, tid: str, v) -> Optional[dict]:
 
 async def _nama_pj(conn, o):
     pid = o.get("penanggung_jawab_id") if hasattr(o, "get") else None
-    return await conn.fetchval("SELECT name FROM users WHERE id = $1", pid) if pid else None
+    return await conn.fetchval(f"SELECT {SQL_NAMA_USER} FROM \"User\" u WHERE u.id = $1", str(pid)) if pid else None
 
 
 @router.get("/{opname_id}/lembar-hitung")
