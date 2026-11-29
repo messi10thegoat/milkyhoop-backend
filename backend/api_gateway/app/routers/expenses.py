@@ -1755,8 +1755,8 @@ async def create_expense_journal(
         )
         # Resolve coa_id from tax_codes
         tc_coa = await conn.fetchval(
-            "SELECT coa_id FROM tax_codes WHERE id = $1::uuid",
-            str(tax_id),
+            "SELECT coa_id FROM tax_codes WHERE id = $1::uuid AND tenant_id = $2",
+            str(tax_id), tenant_id,
         )
         dpp_val = float(subtotal)
         await conn.execute(
