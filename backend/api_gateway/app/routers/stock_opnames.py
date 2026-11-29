@@ -46,6 +46,10 @@ class BuatOpname(BaseModel):
     notes: Optional[str] = None
     cakupan: Literal["semua", "daftar"] = "semua"
     product_ids: Optional[List[str]] = None
+    # PARITAS-7b/BUG-410 (ikut Accurate): saring cakupan "semua" per kategori/pemasok utama/merek; kosong = tanpa saringan.
+    kategori: Optional[List[str]] = None
+    vendor_ids: Optional[List[str]] = None
+    merek: Optional[List[str]] = None
 
     def model_dump_idem(self):
         return self.model_dump(mode="json")
@@ -109,7 +113,25 @@ _FILTER_BARANG = ("p.tenant_id = $1 AND p.deleted_at IS NULL AND p.item_type = '
                   "AND NOT COALESCE(p.track_batches, false) AND NOT COALESCE(p.track_serial, false)")
 
 
-async def _kandidat(conn, tid: str, gid, cakupan: str, product_ids, bl: Blok) -> list:
+def _saring_cakupan(saring: Optional[dict], bl: Blok) -> tuple:
+    """-> (potongan SQL, parameter) mulai $3. Kategori = nama (cocok tanpa huruf besar, seperti master Kategori); pemasok = preferred_vendor_id."""
+    sql, prm = "", []
+    s = saring or {}
+    kat = [k.strip().lower() for k in (s.get("kategori") or []) if isinstance(k, str) and k.strip()]
+    mer = [m.strip() for m in (s.get("merek") or []) if isinstance(m, str) and m.strip()]
+    try:
+        ven = [UUID(str(v)) for v in (s.get("vendor_ids") or [])]
+    except (ValueError, TypeError):
+        bl.galat("OPNAME_PEMASOK_TIDAK_VALID", 400, "Daftar pemasok memuat ID yang tidak valid.")
+        return "", []
+    for kolom, nilai, tipe in (("lower(p.kategori)", kat, "text[]"), ("p.preferred_vendor_id", ven, "uuid[]"), ("p.merek", mer, "text[]")):
+        if nilai:
+            prm.append(nilai)
+            sql += f" AND {kolom} = ANY(${2 + len(prm)}::{tipe})"
+    return sql, prm
+
+
+async def _kandidat(conn, tid: str, gid, cakupan: str, product_ids, bl: Blok, saring: Optional[dict] = None) -> list:
     """Barang yang dihitung. semua = barang ber-stok yang pernah bergerak di gudang itu; daftar = pilihan pengguna.
     Barang ber-batch/serial TIDAK ikut v1 (SA belum menerima baris ber-batch; putusan pemilik 24 Nov: serial di luar v1)."""
     if cakupan == "daftar":
@@ -129,10 +151,13 @@ async def _kandidat(conn, tid: str, gid, cakupan: str, product_ids, bl: Blok) ->
                      "Ada barang yang tidak ditemukan, tidak melacak stok, atau memakai batch/serial (belum didukung di Stok Opname).")
             return []
         return list(rows)
+    tambah, prm = _saring_cakupan(saring, bl)
+    if bl.daftar:
+        return []
     return list(await conn.fetch(
         f"SELECT p.id, p.item_code, p.nama_produk, COALESCE(NULLIF(p.base_unit, ''), p.satuan) AS unit FROM products p "
-        f"WHERE {_FILTER_BARANG} AND EXISTS (SELECT 1 FROM inventory_ledger l WHERE l.tenant_id = p.tenant_id AND l.product_id = p.id AND l.warehouse_id = $2) "
-        f"ORDER BY lower(p.nama_produk), p.id", tid, gid))
+        f"WHERE {_FILTER_BARANG} AND EXISTS (SELECT 1 FROM inventory_ledger l WHERE l.tenant_id = p.tenant_id AND l.product_id = p.id AND l.warehouse_id = $2)"
+        f"{tambah} ORDER BY lower(p.nama_produk), p.id", tid, gid, *prm))
 
 
 async def _tulis_baris(conn, tid: str, oid, produk: list, mulai_no: int = 1) -> None:
@@ -162,7 +187,8 @@ async def rencana_buat(conn, tid: str, body: BuatOpname, bl: Blok) -> dict:
     g = await SS.gudang(conn, tid, body.warehouse_id, bl)
     if bl.daftar or not g:
         return {"gudang": None, "produk": []}
-    produk = await _kandidat(conn, tid, g["id"], body.cakupan, body.product_ids, bl)
+    produk = await _kandidat(conn, tid, g["id"], body.cakupan, body.product_ids, bl,
+                            {"kategori": body.kategori, "vendor_ids": body.vendor_ids, "merek": body.merek})
     if not bl.daftar and not produk:
         bl.galat("OPNAME_TANPA_BARANG", 422, f"Tidak ada barang ber-stok untuk dihitung di gudang {g['name']}. Pilih barang secara manual.")
     return {"gudang": g, "produk": produk, "jumlah_baris": len(produk)}
