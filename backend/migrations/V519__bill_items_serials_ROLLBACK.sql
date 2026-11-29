@@ -1,0 +1,1 @@
+ALTER TABLE bill_items DROP COLUMN IF EXISTS serials;
