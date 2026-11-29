@@ -41,6 +41,7 @@ from ..services import stok_awal_barang as SAB  # FORM BARANG CW: stok awal per 
 from ..services import kategori_akun as KAK  # BUG-282 akun bawaan per kategori
 from ..services import dimensi_barang as DIMB  # V517
 from ..services import pajak_sah as PS  # pajak sah barang: SATU penentu (penulis + daftar pilihan)
+from ..services import akses_gudang as AG  # PARITAS-4b 4b-4
 from ..services import kategori_aksi as KA  # K-2 pratinjau/tulis/audit master Kategori
 from ..services import impor_kategori as IK  # K-5 impor/ekspor master Kategori
 from ..services import barang_daftar as BD  # standar SO: satu penentu kunci aksi/teks posisi (7 Nov)
@@ -810,8 +811,9 @@ async def form_bawaan_barang(request: Request):
     async def f(conn):
         barang = await _BB.untuk_barang(conn, tenant_id, {"item_type": "goods", "track_inventory": True})
         jasa = await _BB.untuk_barang(conn, tenant_id, {"item_type": "service", "track_inventory": False})
-        gudang = [{"id": str(r["id"]), "name": r["name"], "is_default": bool(r["is_default"])} for r in await conn.fetch(
-            "SELECT id, name, is_default FROM warehouses WHERE tenant_id = $1 AND is_active AND NOT is_system ORDER BY is_default DESC, created_at, id", tenant_id)]
+        gudang = [{"id": str(r["id"]), "name": r["name"], "is_default": bool(r["is_default"])} for r in AG.saring_baris(await conn.fetch(
+            "SELECT id, name, is_default FROM warehouses WHERE tenant_id = $1 AND is_active AND NOT is_system ORDER BY is_default DESC, created_at, id", tenant_id),
+            await AG.izin_aktif(conn, tenant_id))]  # PARITAS-4b 4b-4: hanya gudang yang boleh; bawaan = izin pertama
         berjalan = bool(await conn.fetchval(_SAS.SQL_SUDAH_BERJALAN, tenant_id))
         tgl = await SAB.tanggal_mulai_data(conn, tenant_id)
         return {

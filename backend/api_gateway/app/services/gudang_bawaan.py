@@ -12,8 +12,11 @@ KOLOM = "SELECT id, name, is_active, is_default FROM warehouses WHERE tenant_id 
 
 
 async def bawaan(conn, tid: str):
-    """-> baris gudang (id, name, is_active, is_default) atau None."""
-    aktif = await conn.fetch(KOLOM + " AND is_active ORDER BY name", tid)
+    """-> baris gudang (id, name, is_active, is_default) atau None.
+    PARITAS-4b 4b-4: hanya gudang yang boleh bagi pengguna aktif (flag akses_gudang_v1); bawaan tenant terlarang -> satu-satunya gudang izin
+    (lebih dari satu = None, pemanggil meminta pilih gudang). Flag mati / tanpa ctx = perilaku lama persis."""
+    from . import akses_gudang as AG
+    aktif = AG.saring_baris(await conn.fetch(KOLOM + " AND is_active ORDER BY name", tid), await AG.izin_aktif(conn, tid))
     for calon in (list(aktif) if len(aktif) == 1 else [], [r for r in aktif if r["is_default"]]):
         if len(calon) == 1:
             return calon[0]

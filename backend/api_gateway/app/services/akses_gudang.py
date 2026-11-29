@@ -57,6 +57,19 @@ async def tolak(conn, tid: str, warehouse_ids: Iterable, medan: str = "warehouse
     return None
 
 
+async def izin_aktif(conn, tid: str) -> Optional[set]:
+    """4b-4: himpunan gudang pengguna AKTIF (ctx permintaan) atau None = semua (tanpa ctx/flag mati/OWNER/tanpa baris)."""
+    ctx = _CTX.get()
+    if not ctx or ctx.get("tenant_id") != tid:
+        return None
+    return await boleh(conn, ctx)
+
+
+def saring_baris(rows: list, izin: Optional[set], kolom: str = "id") -> list:
+    """Murni: baris gudang yang boleh dipakai (izin None = semua)."""
+    return list(rows) if izin is None else [r for r in rows if str(r[kolom]) in izin]
+
+
 async def flag_nyala(conn, tid: str) -> bool:
     return (await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tid, FLAG)) is True
 
