@@ -841,6 +841,7 @@ async def preview_create_item(request: Request, body: dict):
         return {"success": True, "data": {"ok": False, "blocks": blok_validasi(e), "rencana": None, "payload": payload}}
     bloks, kode = [], (None, None)
     sa, berlaku, kat_awal, peringatan = None, None, (b.kategori or "").strip(), []
+    dimensi_rinci = []
     conn = await get_db_connection()
     try:
         tr = conn.transaction(readonly=True)
@@ -861,6 +862,8 @@ async def preview_create_item(request: Request, body: dict):
                 "item_type": b.item_type, "track_inventory": b.track_inventory, "sales_account_id": b.sales_account_id, "purchase_account_id": b.purchase_account_id,
                 "inventory_account_id": b.inventory_account_id, "cogs_account_id": b.cogs_account_id, "sales_tax_id": b.sales_tax_id, "purchase_tax_id": b.purchase_tax_id}),
                 KAK.terakhir())
+            if DIMB.diisi(b) and await DIMB.nyala(conn, ctx["tenant_id"]):   # BUG-477: rincian V517 di Tinjau Buat (penentu sama dgn Ubah)
+                dimensi_rinci = BA.rinci_dimensi({"base_unit": b.base_unit}, b.model_dump(exclude_unset=True))
         except HTTPException as e:
             bloks.append(blok_dari_galat(e))
         finally:
@@ -880,7 +883,7 @@ async def preview_create_item(request: Request, body: dict):
         peringatan.append("Jasa dan barang non-stok tidak melacak stok; tidak ada stok awal, kartu stok, atau HPP.")
     kat_terakhir = KAK.terakhir()
     rencana = {"name": b.name, "item_type": b.item_type, "track_inventory": b.track_inventory, "bisa_dikirim": b.bisa_dikirim,
-               "base_unit": b.base_unit, "sales_price": b.sales_price, "item_code": kode[0], "sku": kode[1], "efek": efek,
+               "base_unit": b.base_unit, "sales_price": b.sales_price, "item_code": kode[0], "sku": kode[1], "efek": efek, "dimensi_rinci": dimensi_rinci,
                "kategori": b.kategori, "kategori_diisi_bawaan": bool(b.kategori) and not kat_awal,
                "kategori_text": (f"Kategori '{b.kategori}' diisi otomatis (kategori bawaan usaha)." if (b.kategori and not kat_awal) else None),
                "berlaku": berlaku, "peringatan": peringatan, "stok_awal_tanggal": sa["tanggal"].isoformat() if sa and sa["tanggal"] else None,

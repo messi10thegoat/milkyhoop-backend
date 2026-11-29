@@ -86,3 +86,16 @@ def test_migrasi_v517_aditif_berpembalik():
 def test_izin_gambar_sama_dengan_ubah_barang():
     s = (APP / "middleware/permission_middleware.py").read_text()
     assert '(r"^/api/items/[^/]+/image$", ["POST", "DELETE"], "item", "U")' in s
+
+
+def test_bug477_tinjau_buat_rinci_dimensi():
+    """BUG-477: Tinjau BUAT merinci Berat/Dimensi/Min jual/beli (teks server), hanya saat flag nyala."""
+    import inspect
+    from app.services import barang_aksi as BA
+    from app.routers import items as R
+    r = {x["medan"]: x for x in BA.rinci_dimensi({"base_unit": "Pcs"}, {"weight": Decimal("1.5"), "weight_unit": "kg", "length": 30, "width": 20, "height": 10,
+                                                                      "dimension_unit": "cm", "min_qty_jual": 12, "min_qty_beli": None})}
+    assert r["berat"]["ke"] == "1,5 kg" and r["dimensi"]["ke"] == "30 × 20 × 10 cm" and r["min_qty_jual"]["ke"] == "12 Pcs"
+    assert "min_qty_beli" not in r and r["berat"]["dari"] == ""
+    f = inspect.getsource(R.preview_create_item)
+    assert '"dimensi_rinci": dimensi_rinci' in f and "DIMB.nyala(" in f and "BA.rinci_dimensi(" in f
