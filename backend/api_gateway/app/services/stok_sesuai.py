@@ -671,8 +671,16 @@ async def rencana_batal(conn, tid: str, sa_id, alasan, bl: Blok, kunci: bool = F
         sesudah = sebelum - _d(r["masuk"]) + _d(r["keluar"])
         hasil["gerak"].append({"product_id": r["product_id"], "product_name": r["product_name"], "warehouse_id": r["warehouse_id"],
                                "masuk": _d(r["keluar"]), "keluar": _d(r["masuk"]), "stok_sebelum": sebelum, "stok_sesudah": sesudah})
-        if sesudah < 0:
-            hasil["isyarat"].append(f"Stok {r['product_name']} akan minus ({sesudah}) sesudah pembatalan.")
+        if sesudah < 0:   # BUG-471: stok gudang tak boleh minus (constraint DB chk_ws_quantity) -> blok berkode, Tinjau == tulis
+            nama_g = await conn.fetchval("SELECT name FROM warehouses WHERE id = $1 AND tenant_id = $2", r["warehouse_id"], tid) or "gudang"
+            q = lambda d: format(_d(d).normalize(), "f")
+            bl.galat("PENYESUAIAN_BATAL_STOK_MINUS", 409, f"Stok {r['product_name']} di {nama_g} tinggal {q(sebelum)}; pembatalan mengurangi "
+                     f"{q(_d(r['masuk']) - _d(r['keluar']))} sehingga minus ({q(sesudah)}). Batalkan dulu transaksi yang memakai stok ini.")
+    from . import serial_gerak as SG   # BUG-471: seri yang masuk lewat penyesuaian ini masih dipakai transaksi lain -> blok (penentu SAMA dgn pintu kartu balik)
+    led = [x["id"] for x in await conn.fetch("SELECT id FROM inventory_ledger WHERE tenant_id = $1 AND source_type = 'STOCK_ADJUSTMENT' AND source_id = $2", tid, sa_id)]
+    dipakai = await SG.dipakai_sesudah(conn, tid, led)
+    if dipakai:
+        bl.galat("SERIAL_SUDAH_BERGERAK", 409, SG.teks_dipakai(dipakai))
     return hasil
 
 

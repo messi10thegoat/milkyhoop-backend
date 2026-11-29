@@ -1233,6 +1233,10 @@ async def void_stock_adjustment(
 
     except HTTPException:
         raise
+    except asyncpg.exceptions.CheckViolationError as e:   # BUG-471: jaring pengaman (penentu utama = rencana_batal)
+        if "chk_ws_quantity" in str(e):
+            raise GalatBerkode(409, "PENYESUAIAN_BATAL_STOK_MINUS", "Pembatalan membuat stok gudang minus. Batalkan dulu transaksi yang memakai stok ini.")
+        raise
     except Exception as e:
         logger.error(
             f"Error voiding stock adjustment {adjustment_id}: {e}", exc_info=True

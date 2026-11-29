@@ -141,6 +141,34 @@ async def keluar(conn, tenant_id: str, product_id, nama: str, warehouse_id, ledg
         await _jejak(conn, tenant_id, sid, GERAK_KELUAR, g0, None, st0, ke, ref)
 
 
+SQL_DIPAKAI = """SELECT s.serial_number,
+       (SELECT m.reference_number FROM serial_movements m
+         WHERE m.serial_id = t.serial_id AND m.tenant_id = t.tenant_id AND m.created_at > t.created_at AND m.reference_type IS NOT NULL
+           AND m.movement_type <> $3 AND m.reference_id IS DISTINCT FROM l.source_id ORDER BY m.created_at DESC LIMIT 1) AS dokumen
+  FROM inventory_ledger_serials t JOIN item_serials s ON s.id = t.serial_id AND s.tenant_id = t.tenant_id
+  JOIN inventory_ledger l ON l.id = t.ledger_id
+ WHERE t.ledger_id = ANY($1::uuid[]) AND t.tenant_id = $2
+   AND (SELECT COUNT(*) FILTER (WHERE m.movement_type <> $3) - COUNT(*) FILTER (WHERE m.movement_type = $3)
+          FROM serial_movements m
+         WHERE m.serial_id = t.serial_id AND m.tenant_id = t.tenant_id AND m.created_at > t.created_at
+           AND m.reference_type IS NOT NULL AND m.reference_id IS DISTINCT FROM l.source_id) > 0
+ ORDER BY s.serial_number"""
+
+
+async def dipakai_sesudah(conn, tenant_id: str, ledger_ids) -> list:
+    """BUG-471 (Tinjau == tulis): nomor seri baris kartu ini yang masih dipakai transaksi sesudahnya (bersih gerak - pembalik, BUG-467). -> [(nomor, dokumen)]."""
+    if not ledger_ids:
+        return []
+    return [(r["serial_number"], r["dokumen"]) for r in await conn.fetch(SQL_DIPAKAI, [str(x) for x in ledger_ids], tenant_id, GERAK_BALIK)]
+
+
+def teks_dipakai(dipakai: list) -> str:
+    per_dok: dict = {}
+    for nomor, dok in dipakai:
+        per_dok.setdefault(dok or "transaksi lain", []).append(nomor)
+    return "Dokumen tidak bisa dibatalkan: nomor seri " + "; ".join(f"{', '.join(n)} dipakai {d}" for d, n in per_dok.items()) + ". Batalkan transaksi itu dulu."
+
+
 async def balik(conn, tenant_id: str, ledger_asal, ledger_id, ref: dict) -> None:
     """Pulihkan serial baris asal. Serial yang punya taut LEBIH BARU dari baris asal (sudah bergerak lagi) -> 409, void ditolak."""
     taut = await conn.fetch(
