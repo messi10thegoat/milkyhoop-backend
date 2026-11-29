@@ -156,6 +156,16 @@ async def pratinjau_kirim(conn, ctx: dict, transfer_id) -> dict:
     return r
 
 
+async def seri_di_transit(conn, tid: str, item_id, serials, transit_id, qty) -> Optional[list]:
+    """BUG-463 REOPEN: nomor seri baris pemindahan yang MASIH di Transit, urut nomor, sebanyak qty diterima. Baris tanpa seri -> None (pintu kartu menilai)."""
+    if not serials:
+        return None
+    rows = await conn.fetch("SELECT serial_number FROM item_serials WHERE tenant_id = $1 AND item_id = $2 AND warehouse_id = $3 "
+                            "AND upper(serial_number) = ANY($4::text[]) ORDER BY serial_number LIMIT ($5::numeric)::int", tid, item_id, transit_id,
+                            [str(x).upper() for x in serials], str(qty))
+    return [r["serial_number"] for r in rows]
+
+
 async def kirim(conn, ctx: dict, transfer_id) -> dict:
     tid, uid = ctx["tenant_id"], ctx.get("user_id")
     h = await pb._draf_terkunci(conn, tid, transfer_id)
@@ -178,9 +188,9 @@ async def kirim(conn, ctx: dict, transfer_id) -> dict:
         for q_b, v_b, bid in pb.potong_batch(ln):   # BUG-453: per batch asal -> Transit (batch_id SAMA)
             kw.update(qty=q_b, total=v_b)
             await pb._tulis_ledger(conn, tid, uid, tipe=KIRIM_KELUAR, masuk=False, saldo=saldo - q_b, gudang_id=h["from_warehouse_id"],
-                                   catatan=f"Kirim ke {tujuan['name']} (Transit)", batch_id=bid, **kw)
+                                   catatan=f"Kirim ke {tujuan['name']} (Transit)", serials=it.get("serials"), batch_id=bid, **kw)   # BUG-463 REOPEN: seri draf ikut kartu
             await pb._tulis_ledger(conn, tid, uid, tipe=KIRIM_MASUK, masuk=True, saldo=saldo, gudang_id=transit_id,
-                                   catatan=f"Transit dari {asal['name']} ke {tujuan['name']}", batch_id=bid, **kw)
+                                   catatan=f"Transit dari {asal['name']} ke {tujuan['name']}", serials=it.get("serials"), batch_id=bid, **kw)
         await conn.execute("UPDATE stock_transfer_items SET quantity_shipped = $2, unit_cost = $3, total_value = $4 WHERE id = $1", it["id"], qty, wac, nilai)
         total += nilai
     await conn.execute(
@@ -332,10 +342,11 @@ async def terima(conn, ctx: dict, transfer_id, baris: Optional[List[dict]] = Non
         potong = await potong_terima(conn, tid, transfer_id, transit_id, ln["item_id"], a, nilai)
         for q_b, v_b, bid in potong:   # BUG-453: batch dibaca dari kartu Transit pemindahan INI (bukan FEFO ulang), Transit -> tujuan
             kw.update(qty=q_b, total=v_b)
+            seri = await seri_di_transit(conn, tid, ln["item_id"], it.get("serials"), transit_id, q_b)   # BUG-463 REOPEN: nomor yang masih di Transit
             await pb._tulis_ledger(conn, tid, uid, tipe=TERIMA_KELUAR, masuk=False, saldo=saldo - q_b, gudang_id=transit_id,
-                                   catatan=f"Terima di {tujuan['name']} (keluar Transit)", batch_id=bid, **kw)
+                                   catatan=f"Terima di {tujuan['name']} (keluar Transit)", serials=seri, batch_id=bid, **kw)
             await pb._tulis_ledger(conn, tid, uid, tipe=TERIMA_MASUK, masuk=True, saldo=saldo, gudang_id=h["to_warehouse_id"],
-                                   catatan=f"Terima dari {asal_nama} (via Transit)", batch_id=bid, **kw)
+                                   catatan=f"Terima dari {asal_nama} (via Transit)", serials=seri, batch_id=bid, **kw)
         total += nilai
     if rencana["tuntas"]:   # satu-satunya tulisan header sesudah Kirim yang diizinkan trigger (status berubah + received_date/by)
         await conn.execute("UPDATE stock_transfers SET status = 'received', received_date = $3, received_by = $4 WHERE id = $1 AND tenant_id = $2",
