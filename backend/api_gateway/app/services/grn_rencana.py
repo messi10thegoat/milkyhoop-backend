@@ -212,6 +212,26 @@ async def _nilai_batch(conn, tenant_id: str, baris: list, detail: dict, batch: d
                       "manufacture_date": prod, "baru": ada is None}
 
 
+async def _nilai_seri(conn, tid: str, baris: list, serials: dict, bloks: list) -> None:
+    """BUG-449 (pratinjau == tulis): barang wajib seri (track_serial + flag serial_v1) -> nomor seri sebanyak qty diterima satuan dasar;
+    penentu SAMA dengan pintu kartu (serial_gerak.blok_serial). Nomor yang masih di stok dinilai juga (SERIAL_SUDAH_ADA). Baris ditandai track_serial."""
+    from . import serial_gerak as SG
+    wajib = await SG.wajib_banyak(conn, tid, [b["item_id"] for b in baris if b["ber_stok"]])
+    for b in baris:
+        b["track_serial"] = str(b["item_id"]) in wajib
+        sr = serials.get(b["po_item_id"])
+        if not b["ber_stok"] or b["qty"] <= NOL or (not b["track_serial"] and sr is None):
+            continue
+        bs = await SG.blok_serial(conn, tid, b["item_id"], b["nama"], sr, b["qty"] * (b.get("faktor") or 1))
+        if bs is None and b["track_serial"]:
+            ada = await conn.fetch("SELECT serial_number FROM item_serials WHERE tenant_id = $1 AND item_id = $2 AND upper(serial_number) = ANY($3::text[]) "
+                                   "AND status IN ('available', 'reserved', 'transit')", tid, b["item_id"], [s.upper() for s in SG.rapikan(sr)])
+            if ada:
+                bs = ("SERIAL_SUDAH_ADA", f"Nomor seri {', '.join(r['serial_number'] for r in ada)} untuk {b['nama']} masih tercatat di stok.")
+        if bs:
+            bloks.append({**blok(bs[0], bs[1], 422), "field": f"items[{b['po_item_id']}].serials"})
+
+
 async def rencana_grn(conn, tenant_id: str, po, terima: dict, warehouse_id=None) -> dict:
     """terima = hasil po_rencana.rencana_terima (blok status/tanggal/qty sudah di sana). -> {blocks, baris[], gudang, jurnal[], nilai_grni}.
     Hanya membaca (pemanggil yang mengunci PO). Baris: {po_item_id, item_id, kode, nama, qty, harga_satuan, nilai, ber_stok}."""
@@ -248,6 +268,7 @@ async def rencana_grn(conn, tenant_id: str, po, terima: dict, warehouse_id=None)
             if h["blok"] and not any(x["message"] == h["blok"]["message"] for x in bloks):
                 bloks.append(blok(h["blok"]["code"], h["blok"]["message"], h["blok"]["status"]))
     await _nilai_batch(conn, tenant_id, baris, detail, terima.get("batch") or {}, bloks)
+    await _nilai_seri(conn, tenant_id, baris, terima.get("serials") or {}, bloks)
     gudang = None
     if stok_baris:
         gudang = await _gudang(conn, tenant_id, warehouse_id, po.get("warehouse_id"))
@@ -308,7 +329,7 @@ def untuk_respons(r: dict) -> dict:
     """Bentuk pratinjau JSON (uang string 2dp)."""
     return {"warehouse": ({"id": str(r["gudang"]["id"]), "name": r["gudang"]["name"]} if r.get("gudang") else None),
             "items": [{"po_item_id": b["po_item_id"], "description": b["nama"], "qty": str(b["qty"]), "unit_cost": str(r2(b["harga_satuan"])),
-                       "amount": str(b["nilai"]), "stocked": b["ber_stok"], "qty_rejected": str(b.get("ditolak", NOL)),
+                       "amount": str(b["nilai"]), "stocked": b["ber_stok"], "track_serial": bool(b.get("track_serial")), "qty_rejected": str(b.get("ditolak", NOL)),
                        "batch_number": (b.get("batch") or {}).get("batch_number"),
                        "batch_text": (f"{b['batch']['batch_number']} ({'baru' if b['batch']['baru'] else 'tambah stok'})" if b.get("batch") else None),
                        # (D) pemasangan ke tagihan yang lebih dulu (kosong = tak ada tagihan tertunda)

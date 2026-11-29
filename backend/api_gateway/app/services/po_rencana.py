@@ -368,6 +368,7 @@ async def rencana_terima(conn, po, receive_date, items: Optional[list], hari_ini
             "toleransi_persen": toleransi, "tolak": tolak, "alasan": alasan,
             # (D) PO yang sudah ditagih: status penagihan tetap (penerimaan tak menurunkannya; po_daftar.sinkron_tagih -- tagih menang)
             "status_sesudah": po["status"] if aturan_d else ("received" if lengkap else "partial_received"), "payload": payload, "akan": akan, "batch": batch_masuk,
+            "serials": {str(i["po_item_id"]): i["serials"] for i in items or [] if i.get("serials") is not None},   # BUG-449 masukan seri (dinilai grn_rencana)
             "semua": semua}
 
 
