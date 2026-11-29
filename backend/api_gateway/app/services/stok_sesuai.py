@@ -8,7 +8,7 @@ Putusan pemilik LANGSUNG 9 Nov 2026 (sesi BACKEND):
 3. Batal: periode TANGGAL penyesuaian juga harus terbuka (dulu hanya hari ini), seragam dengan batal modul lain.
 Selain itu angka, akun, arah jurnal, dan gerak inventory_ledger PERSIS seperti posting/void lama (milkyhoop-inventory Rule 1/3/9; Law 2/5/13/20).
 Periode: penentu lama modul ini dipertahankan -- tanpa baris fiscal_periods = DITOLAK (beda dari modul lain; diakui di kontrak U6)."""
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 from uuid import UUID
 
@@ -16,6 +16,7 @@ from . import satuan_dasar as SD   # BUG-123: satuan baris -> satuan dasar (pene
 from . import teks_galat as tg
 from . import teks_laporan_persediaan as TLP   # BUG-108/123: teks campur satuan besar
 from .bayar_keluar_rencana import Blok
+from .tenant_features import fitur_aktif
 from .role_resolver import AccountRole, AccountRoleUnmappedError, resolve_account_id_by_role
 
 JENIS_TEXT = {"increase": "Penambahan", "decrease": "Pengurangan", "recount": "Hitung ulang", "damaged": "Rusak", "expired": "Kedaluwarsa"}
@@ -309,6 +310,10 @@ async def _tertunda_barang(conn, tid: str, transfer_id, product_id, cache: dict)
     return cache[k].get(product_id, Decimal(-1))
 
 
+FLAG_NILAI = "nilai_penyesuaian_v1"
+SEN2 = Decimal("0.01")
+
+
 async def susun_baris(conn, tid: str, items, tipe: str, gudang_id, bl: Blok, isyarat: Optional[list] = None) -> list:
     """Baris draf: stok sebelum PER gudang, selisih (hitung ulang: fisik − sistem), nilai = |selisih| × harga pokok saat ini (dibekukan).
     BUG-204: + aturan jenis/tanda/non-stok/selisih 0/ganda/fisik (blok berkode) dan isyarat harga pokok 0 (ke `isyarat` bila diberikan)."""
@@ -379,6 +384,15 @@ async def susun_baris(conn, tid: str, items, tipe: str, gudang_id, bl: Blok, isy
                 continue
             alasan = alasan or f"Hilang (selisih terima {transfer['transfer_number']})"
         harga = Decimal(int(p["unit_cost"] or 0))
+        diisi = getattr(item, "unit_cost", None)
+        if diisi is not None:   # nilai satuan Penambahan diisi pengguna (ikut Accurate; putusan pemilik LANGSUNG 29 Nov)
+            if FLAG_NILAI not in await fitur_aktif(conn, tid):
+                bl.galat("NILAI_SATUAN_TIDAK_AKTIF", 422, f"Baris {idx} ({nama}): nilai satuan ditentukan server (rata-rata terakhir, cadangan harga beli).")
+                continue
+            if ubah <= 0:
+                bl.galat("NILAI_SATUAN_HANYA_PENAMBAHAN", 422, f"Baris {idx} ({nama}): nilai satuan hanya untuk Penambahan; pengurangan memakai harga pokok rata-rata.")
+                continue
+            harga = Decimal(str(diisi)).quantize(SEN2, rounding=ROUND_HALF_UP)
         if harga == 0 and isyarat is not None:
             isyarat.append(isyarat_tanpa_harga(nama))
         if getattr(item, "serials", None) is not None:   # Serial S1: nomor seri hanya untuk barang wajib serial (flag serial_v1 + track_serial)
@@ -390,7 +404,8 @@ async def susun_baris(conn, tid: str, items, tipe: str, gudang_id, bl: Blok, isy
                 await _blok_seri(conn, tid, pid, nama, item.serials, ubah, gid, bl)
         hasil.append({"product_id": pid, "product_code": p["code"], "product_name": nama, "unit": p["unit"],
                       "quantity_before": sebelum, "quantity_adjustment": ubah, "quantity_after": fisik if fisik is not None else sebelum + ubah,
-                      "unit_cost": int(harga), "total_value": (abs(ubah) * harga).quantize(Decimal("1")),
+                      **({"unit_cost": int(harga), "total_value": (abs(ubah) * harga).quantize(Decimal("1"))} if diisi is None else
+                         {"unit_cost": harga, "total_value": (abs(ubah) * harga).quantize(SEN2, rounding=ROUND_HALF_UP), "unit_cost_diisi": True}),
                       "reason_detail": alasan, "system_quantity": sistem, "physical_quantity": fisik, "line_number": idx,
                       "warehouse_id": wid_simpan, "source_transfer_id": transfer["id"] if transfer is not None else None,
                       "source_transfer_number": transfer["transfer_number"] if transfer is not None else None,
