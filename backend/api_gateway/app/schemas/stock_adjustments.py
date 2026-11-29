@@ -52,6 +52,7 @@ class StockAdjustmentItemCreate(_Tegas):
     source_transfer_id: Optional[str] = Field(None, description="BUG-261: baris penyelesaian selisih terima Pemindahan (gudang = Transit, terkunci)")
     unit: Optional[str] = Field(None, max_length=50, description="BUG-123: satuan jumlah baris (mis. Karton); kosong = satuan dasar. Server mengonversi (satuan_dasar), FE tak menghitung")
     serials: Optional[List[str]] = Field(None, max_length=10000, description="Serial S1 (flag serial_v1): nomor seri barang track_serial; jumlah = |selisih| satuan dasar; dinilai saat posting")
+    unit_cost: Optional[Decimal] = Field(None, ge=0, description="Nilai satuan Penambahan (flag nilai_penyesuaian_v1, ikut Accurate; putusan pemilik 29 Nov); kosong = HPP rata-rata terakhir, cadangan harga beli")
 
     @field_validator('product_id')
     @classmethod
