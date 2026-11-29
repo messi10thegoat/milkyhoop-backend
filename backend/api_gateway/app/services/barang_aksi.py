@@ -228,7 +228,7 @@ LABEL_MEDAN = {"name": "Nama", "sales_price": "Harga jual", "purchase_price": "H
                "purchase_account_id": "Akun pembelian", "inventory_account_id": "Akun persediaan", "cogs_account_id": "Akun HPP", "sales_tax_id": "Pajak jual",
                "purchase_tax_id": "Pajak beli", "merek": "Merek",
                "track_serial": "Lacak nomor seri", "track_batches": "Lacak batch", "track_expiry": "Lacak kedaluwarsa", "costing_method": "Metode biaya",
-               "conversions": "Konversi satuan"}
+               "conversions": "Konversi satuan", "berat": "Berat", "dimensi": "Dimensi", "min_qty_jual": "Min jual", "min_qty_beli": "Min beli"}
 TEKS_METODE = {"weighted_average": "Rata-rata", "fifo": "FIFO"}
 MEDAN_AKUN = ("sales_account_id", "purchase_account_id", "inventory_account_id", "cogs_account_id")
 MEDAN_PAJAK = ("sales_tax_id", "purchase_tax_id")
@@ -312,10 +312,31 @@ def rencana_ubah(lama: Optional[dict], baru: dict) -> dict:
             dari = None
         if _s(baru[medan]) != _s(dari):
             perubahan.append({"medan": medan, "dari": _s(dari), "ke": _s(baru[medan])})
+    perubahan += rinci_dimensi(lama, baru)   # V517: hanya terkirim saat flag dimensi_barang_v1 nyala (DIMB.cek di _periksa_ubah)
     if "conversions" in baru and baru["conversions"] is not None:
         perubahan += rinci_konversi(lama.get("_konversi") or [], baru["conversions"], baru.get("base_unit") or lama.get("base_unit") or lama.get("satuan") or "")
     per = [] if perubahan else [_blok("TANPA_PERUBAHAN", "Tidak ada perubahan pada data barang.")]
     return _hasil([], {"perubahan": perubahan, "efek": []}, per)
+
+
+def rinci_dimensi(lama: dict, baru: dict) -> list:
+    """V517: perubahan Berat / Dimensi / Min jual / Min beli sebagai teks server ("2 kg", "10 × 20 × 5 cm", "6 Pcs"). Hanya medan terkirim yang berbeda."""
+    from . import dimensi_barang as DIMB
+    kirim = {k: baru[k] for k in DIMB.MEDAN if k in baru}
+    if not kirim:
+        return []
+    sesudah = {**{k: lama.get(k) for k in DIMB.MEDAN}, **kirim}
+    t0, t1 = DIMB.teks(lama), DIMB.teks(sesudah)
+    satuan = lama.get("base_unit") or lama.get("satuan") or ""
+    qty = lambda v: f"{DIMB._a(v)} {satuan}".strip() if v is not None else ""
+    hasil = []
+    for medan, kunci in (("berat", "berat_text"), ("dimensi", "dimensi_text")):
+        if (t0[kunci] or "") != (t1[kunci] or ""):
+            hasil.append({"medan": medan, "dari": t0[kunci] or "", "ke": t1[kunci] or ""})
+    for medan in ("min_qty_jual", "min_qty_beli"):
+        if medan in kirim and qty(lama.get(medan)) != qty(kirim[medan]):
+            hasil.append({"medan": medan, "dari": qty(lama.get(medan)), "ke": qty(kirim[medan])})
+    return hasil
 
 
 def _konv_teks(unit, faktor, dasar) -> str:

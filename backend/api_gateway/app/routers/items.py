@@ -1426,7 +1426,8 @@ async def _periksa_ubah(conn, ctx: dict, item_id, body):
                   inventory_account_id, cogs_account_id,
                   sales_account_id, purchase_account_id, sales_tax_id, purchase_tax_id,
                   COALESCE(track_serial, false) AS track_serial, costing_method,
-                  COALESCE(track_batches, false) AS track_batches, COALESCE(track_expiry, false) AS track_expiry
+                  COALESCE(track_batches, false) AS track_batches, COALESCE(track_expiry, false) AS track_expiry,
+                  weight, weight_unit, length, width, height, dimension_unit, min_qty_jual, min_qty_beli
            FROM products WHERE id = $1 AND tenant_id = $2""",
         str(item_id),
         tenant_id,
