@@ -40,6 +40,7 @@ class CreateWarehouseRequest(BaseModel):
     is_active: bool = True
     is_branch: bool = False
     branch_code: Optional[str] = Field(None, max_length=50)
+    is_damaged_goods: bool = False   # 4a (V518): gudang barang rusak
 
 
 class UpdateWarehouseRequest(BaseModel):
@@ -58,6 +59,7 @@ class UpdateWarehouseRequest(BaseModel):
     is_active: Optional[bool] = None
     is_branch: Optional[bool] = None
     branch_code: Optional[str] = None
+    is_damaged_goods: Optional[bool] = None
 
 
 class SetWarehouseStatusRequest(BaseModel):
@@ -95,6 +97,7 @@ class WarehouseData(BaseModel):
     is_active: bool
     is_branch: bool
     branch_code: Optional[str] = None
+    is_damaged_goods: bool = False
     created_at: datetime
     updated_at: Optional[datetime] = None
     # standar SO (9 Nov 2026): services/gudang_daftar

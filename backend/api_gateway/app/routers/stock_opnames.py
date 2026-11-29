@@ -9,6 +9,7 @@ Rancangan: rantai/RANCANGAN-stok-opname-20261124.md.
 Endpoints: GET "" | GET /{id} | POST /preview | POST "" | DELETE /{id} | PUT /{id}/baris | POST /{id}/mulai(/preview)
            POST /{id}/post(/preview) | POST /{id}/batal(/preview) | POST /{id}/void(/preview)
 """
+import json
 import logging
 import uuid as uuid_module
 from datetime import date
@@ -50,6 +51,9 @@ class BuatOpname(BaseModel):
     kategori: Optional[List[str]] = None
     vendor_ids: Optional[List[str]] = None
     merek: Optional[List[str]] = None
+    # PARITAS-7a (ikut Accurate; V518): penanggung jawab (pengguna usaha) + dikerjakan oleh (teks bebas).
+    penanggung_jawab_id: Optional[str] = None
+    dikerjakan_oleh: Optional[str] = Field(None, max_length=500)
 
     def model_dump_idem(self):
         return self.model_dump(mode="json")
@@ -111,6 +115,30 @@ async def _stok_banyak(conn, tid: str, gid, pids: list) -> dict:
 
 _FILTER_BARANG = ("p.tenant_id = $1 AND p.deleted_at IS NULL AND p.item_type = 'goods' AND COALESCE(p.track_inventory, true) "
                   "AND NOT COALESCE(p.track_batches, false) AND NOT COALESCE(p.track_serial, false)")
+
+
+def cakupan_saring(body) -> Optional[dict]:
+    """PARITAS-7b: saringan yang disimpan (cakupan_saring); kosong semua = None."""
+    d = {"kategori": [k.strip() for k in (body.kategori or []) if isinstance(k, str) and k.strip()],
+         "vendor_ids": [str(v) for v in (body.vendor_ids or [])], "merek": [m.strip() for m in (body.merek or []) if isinstance(m, str) and m.strip()]}
+    return d if body.cakupan == "semua" and any(d.values()) else None
+
+
+async def _penanggung_jawab(conn, tid: str, uid, bl: Blok):
+    """PARITAS-7a: penanggung jawab = pengguna usaha ini. -> {id, nama} | None."""
+    if not uid:
+        return None
+    try:
+        u = UUID(str(uid))
+    except (ValueError, TypeError):
+        bl.galat("OPNAME_PJ_TIDAK_VALID", 400, "Penanggung jawab tidak valid.", "penanggung_jawab_id")
+        return None
+    r = await conn.fetchrow("SELECT u.id, u.name FROM user_tenant_roles utr JOIN users u ON u.id = utr.user_id "
+                            "WHERE utr.tenant_id = $1 AND utr.user_id = $2 LIMIT 1", tid, u)
+    if not r:
+        bl.galat("OPNAME_PJ_TIDAK_DITEMUKAN", 422, "Penanggung jawab bukan pengguna usaha ini.", "penanggung_jawab_id")
+        return None
+    return {"id": str(r["id"]), "nama": r["name"]}
 
 
 def _saring_cakupan(saring: Optional[dict], bl: Blok) -> tuple:
@@ -187,11 +215,12 @@ async def rencana_buat(conn, tid: str, body: BuatOpname, bl: Blok) -> dict:
     g = await SS.gudang(conn, tid, body.warehouse_id, bl)
     if bl.daftar or not g:
         return {"gudang": None, "produk": []}
+    pj = await _penanggung_jawab(conn, tid, body.penanggung_jawab_id, bl)
     produk = await _kandidat(conn, tid, g["id"], body.cakupan, body.product_ids, bl,
                             {"kategori": body.kategori, "vendor_ids": body.vendor_ids, "merek": body.merek})
     if not bl.daftar and not produk:
         bl.galat("OPNAME_TANPA_BARANG", 422, f"Tidak ada barang ber-stok untuk dihitung di gudang {g['name']}. Pilih barang secara manual.")
-    return {"gudang": g, "produk": produk, "jumlah_baris": len(produk)}
+    return {"gudang": g, "produk": produk, "jumlah_baris": len(produk), "penanggung_jawab": pj, "cakupan_saring": cakupan_saring(body)}
 
 
 async def rencana_mulai(conn, tid: str, oid, bl: Blok, kunci: bool = False) -> dict:
@@ -317,6 +346,7 @@ async def detail_opname(request: Request, opname_id: UUID):
         if not o:
             raise GalatBerkode(404, "OPNAME_TIDAK_DITEMUKAN", "Stok opname tidak ditemukan.")
         g = await conn.fetchval("SELECT name FROM warehouses WHERE id = $1", o["warehouse_id"])
+        pj = await _nama_pj(conn, o)
         sa = await conn.fetchrow("SELECT adjustment_number, journal_id, total_value, status FROM stock_adjustments WHERE id = $1 AND tenant_id = $2",
                                  o["adjustment_id"], ctx["tenant_id"]) if o["adjustment_id"] else None
         garis = [dict(b) for b in await _baris(conn, opname_id)]
@@ -326,9 +356,39 @@ async def detail_opname(request: Request, opname_id: UUID):
         sudah = sum(1 for b in garis if b["physical_quantity"] is not None)
         umur = await conn.fetchval("SELECT (CURRENT_DATE - $1::timestamptz::date)", o["started_at"]) if o["status"] == "hitung" and o["started_at"] else None
         return jsonable_encoder({"success": True, "data": {
-            **dict(o), "status_teks": STATUS_TEKS[o["status"]], "gudang": g, "terkunci": o["status"] == "hitung",
+            **dict(o), "status_teks": STATUS_TEKS[o["status"]], "gudang": g, "penanggung_jawab_nama": pj, "cakupan_saring": _json(o.get("cakupan_saring")), "terkunci": o["status"] == "hitung",
             "aksi_tersedia": TP.aksi_tersedia(o["status"], len(garis)), "position_text": TP.position_text(o["status"], len(garis), sudah, umur),
             **TP.total_bertanda(total), "penyesuaian": dict(sa) if sa else None, "baris": garis}})
+
+
+def _json(v):
+    return json.loads(v) if isinstance(v, str) else v
+
+
+async def _nama_pj(conn, o):
+    pid = o.get("penanggung_jawab_id") if hasattr(o, "get") else None
+    return await conn.fetchval("SELECT name FROM users WHERE id = $1", pid) if pid else None
+
+
+@router.get("/{opname_id}/lembar-hitung")
+async def lembar_hitung(request: Request, opname_id: UUID):
+    """PARITAS-7 (ikut Accurate): data lembar hitung untuk dicetak -- kepala dokumen + daftar barang TANPA qty sistem (penghitung buta),
+    kolom fisik kosong bila belum dihitung. Hanya membaca."""
+    ctx = await _ctx(request)
+    pool = await SA.get_pool()
+    async with pool.acquire() as conn:
+        await _flag(conn, ctx["tenant_id"])
+        o = await _muat(conn, ctx["tenant_id"], opname_id)
+        if not o:
+            raise GalatBerkode(404, "OPNAME_TIDAK_DITEMUKAN", "Stok opname tidak ditemukan.")
+        g = await conn.fetchval("SELECT name FROM warehouses WHERE id = $1 AND tenant_id = $2", o["warehouse_id"], ctx["tenant_id"])
+        garis = await _baris(conn, opname_id)
+        return jsonable_encoder({"success": True, "data": {
+            "opname_number": o["opname_number"], "opname_date": o["opname_date"], "gudang": g, "status_teks": STATUS_TEKS[o["status"]],
+            "penanggung_jawab_nama": await _nama_pj(conn, o), "dikerjakan_oleh": o.get("dikerjakan_oleh"),
+            "cakupan_saring": _json(o.get("cakupan_saring")), "reference_no": o["reference_no"], "notes": o["notes"],
+            "baris": [{"no": i, "product_code": b["product_code"], "product_name": b["product_name"], "unit": b["unit"],
+                       "physical_quantity": b["physical_quantity"], "note": b["note"]} for i, b in enumerate(garis, 1)]}})
 
 
 async def _selisih_tampil(conn, tid: str, o, garis: list) -> tuple:
@@ -353,7 +413,7 @@ async def pratinjau_buat(request: Request, body: BuatOpname):
     async def r(conn, tid, bl):
         h = await rencana_buat(conn, tid, body, bl)
         return {"gudang": {"id": str(h["gudang"]["id"]), "name": h["gudang"]["name"]} if h.get("gudang") else None,
-                "jumlah_baris": h.get("jumlah_baris", 0), "barang": [{"product_id": str(p["id"]), "product_name": p["nama_produk"]} for p in h["produk"][:200]]}
+                "jumlah_baris": h.get("jumlah_baris", 0), "penanggung_jawab": h.get("penanggung_jawab"), "cakupan_saring": h.get("cakupan_saring"), "barang": [{"product_id": str(p["id"]), "product_name": p["nama_produk"]} for p in h["produk"][:200]]}
     return await _pratinjau(request, r)
 
 
@@ -371,9 +431,11 @@ async def buat_opname(request: Request, body: BuatOpname, response: Response = N
             oid = uuid_module.uuid4()
             nomor = await conn.fetchval("SELECT generate_stock_opname_number($1, $2)", ctx["tenant_id"], body.opname_date)
             await conn.execute(
-                "INSERT INTO stock_opnames (id, tenant_id, opname_number, warehouse_id, opname_date, reference_no, notes, status, created_by) "
-                "VALUES ($1,$2,$3,$4,$5,$6,$7,'draft',$8)",
-                oid, ctx["tenant_id"], nomor, h["gudang"]["id"], body.opname_date, body.reference_no, body.notes, ctx["user_id"])
+                "INSERT INTO stock_opnames (id, tenant_id, opname_number, warehouse_id, opname_date, reference_no, notes, status, created_by, "
+                "penanggung_jawab_id, dikerjakan_oleh, cakupan_saring) VALUES ($1,$2,$3,$4,$5,$6,$7,'draft',$8,$9,$10,$11::jsonb)",
+                oid, ctx["tenant_id"], nomor, h["gudang"]["id"], body.opname_date, body.reference_no, body.notes, ctx["user_id"],
+                UUID(h["penanggung_jawab"]["id"]) if h.get("penanggung_jawab") else None, (body.dikerjakan_oleh or "").strip() or None,
+                json.dumps(h["cakupan_saring"]) if h.get("cakupan_saring") else None)
             await _tulis_baris(conn, ctx["tenant_id"], oid, h["produk"])
             return await idem_buat.simpan(conn, ctx, _kp, _sd, "OPNAME_CREATE", {
                 "success": True, "message": "Stok opname dibuat (draf)",

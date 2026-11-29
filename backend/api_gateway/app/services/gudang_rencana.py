@@ -15,10 +15,10 @@ KODE_OTOMATIS = "GDG"
 AWALAN_SISTEM = "SYS-"
 LABEL = {"name": "Nama", "code": "Kode", "address": "Alamat", "city": "Kota", "province": "Provinsi", "postal_code": "Kode pos", "country": "Negara",
          "phone": "Telepon", "email": "Email", "manager_name": "Penanggung jawab", "is_branch": "Jenis", "branch_code": "Kode cabang",
-         "is_default": "Gudang utama", "is_active": "Status"}
+         "is_default": "Gudang utama", "is_active": "Status", "is_damaged_goods": "Gudang barang rusak"}
 TEKS_OPSIONAL = ("address", "city", "province", "postal_code", "phone", "email", "manager_name", "branch_code")
-URUT = ("code", "name", "address", "city", "province", "postal_code", "country", "phone", "email", "manager_name", "is_default", "is_active", "is_branch", "branch_code")
-TEKS_BOOL = {"is_branch": (GJ.TEKS_CABANG, GJ.TEKS_BIASA), "is_active": ("Aktif", "Nonaktif"), "is_default": ("Utama", "Bukan utama")}
+URUT = ("code", "name", "address", "city", "province", "postal_code", "country", "phone", "email", "manager_name", "is_default", "is_active", "is_branch", "branch_code", "is_damaged_goods")  # 4a (V518): penanda gudang barang rusak, ikut Accurate
+TEKS_BOOL = {"is_damaged_goods": ("Ya", "Tidak"), "is_branch": (GJ.TEKS_CABANG, GJ.TEKS_BIASA), "is_active": ("Aktif", "Nonaktif"), "is_default": ("Utama", "Bukan utama")}
 
 
 def blok(kode: str, pesan: str, field: Optional[str] = None, status: int = 400) -> dict:
@@ -96,7 +96,8 @@ async def rencana_buat(conn, tid: str, b: dict) -> dict:
         blocks.append(blok("GUDANG_NONAKTIF_TAK_BISA_UTAMA", "Gudang nonaktif tidak bisa jadi gudang utama.", "is_active"))
     elif utama and (lama := await _utama_lain(conn, tid)):
         perin.append(_utama_diganti(lama))
-    nilai = {"code": kode, "name": nama, "country": _bersih(b.get("country")) or "Indonesia", "is_default": utama, "is_active": aktif, "is_branch": cabang}
+    nilai = {"code": kode, "name": nama, "country": _bersih(b.get("country")) or "Indonesia", "is_default": utama, "is_active": aktif, "is_branch": cabang,
+             "is_damaged_goods": bool(b.get("is_damaged_goods"))}
     for k in TEKS_OPSIONAL:
         nilai[k] = _bersih(b.get(k))
     isi = {k: v for k, v in nilai.items() if v is not None and v is not False and k != "country"} | {"name": nama}

@@ -11,7 +11,7 @@ ID = "11111111-1111-1111-1111-111111111111"
 MODUL = "stock_adjust"
 # (metode, jalur sesudah /api/stock-opnames, huruf)
 PETA = [
-    ("GET", "", "R"), ("GET", f"/{ID}", "R"),
+    ("GET", "", "R"), ("GET", f"/{ID}", "R"), ("GET", f"/{ID}/lembar-hitung", "R"),
     ("POST", "", "C"), ("POST", "/preview", "C"),
     ("PUT", f"/{ID}/baris", "U"),
     ("POST", f"/{ID}/mulai", "U"), ("POST", f"/{ID}/mulai/preview", "U"),

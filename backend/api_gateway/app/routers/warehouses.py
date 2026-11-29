@@ -317,10 +317,10 @@ async def create_warehouse(request: Request, body: CreateWarehouseRequest, respo
             try:
                 row = await conn.fetchrow(
                     """INSERT INTO warehouses (tenant_id, code, name, address, city, province, postal_code, country, phone, email, manager_name,
-                                               is_default, is_active, is_branch, branch_code, created_by)
-                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *""",
+                                               is_default, is_active, is_branch, branch_code, created_by, is_damaged_goods)
+                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *""",
                     ctx["tenant_id"], n["code"], n["name"], n["address"], n["city"], n["province"], n["postal_code"], n["country"], n["phone"], n["email"],
-                    n["manager_name"], n["is_default"], n["is_active"], n["is_branch"], n["branch_code"], ctx.get("user_id"))
+                    n["manager_name"], n["is_default"], n["is_active"], n["is_branch"], n["branch_code"], ctx.get("user_id"), n["is_damaged_goods"])
             except asyncpg.UniqueViolationError:
                 raise GR.GalatBerkode(400, "GUDANG_KODE_SUDAH_ADA", f"Kode gudang '{n['code']}' sudah dipakai.", "code")
             resp = {"success": True, "message": "Gudang disimpan", "data": (await _data(conn, ctx["tenant_id"], row)).model_dump(mode="json")}
