@@ -27,3 +27,8 @@ def test_penentu_flag_dan_hanya_penambahan():
 def test_total_diisi_half_up_2dp():
     harga = Decimal("1333.335").quantize(SS.SEN2, rounding=SS.ROUND_HALF_UP)
     assert harga == Decimal("1333.34") and (Decimal(3) * harga).quantize(SS.SEN2) == Decimal("4000.02")
+
+
+def test_ubah_draf_juga_menerima_unit_cost():
+    from app.schemas.stock_adjustments import StockAdjustmentItemUpdate as U
+    assert U(product_id="p", quantity_adjustment=Decimal(1), unit_cost=Decimal(10)).unit_cost == Decimal(10)

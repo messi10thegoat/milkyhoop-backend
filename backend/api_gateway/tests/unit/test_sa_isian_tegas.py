@@ -1,4 +1,4 @@
-"""Isian tak dikenal di Penyesuaian = 422 (dulu diabaikan diam-diam); batch_id/unit_cost/total_value diberi arah."""
+"""Isian tak dikenal di Penyesuaian = 422 (dulu diabaikan diam-diam); batch_id/total_value diberi arah (unit_cost = isian sah sejak nilai_penyesuaian_v1)."""
 import pytest
 from pydantic import ValidationError
 
@@ -8,7 +8,7 @@ from app.services import galat_validasi as GV
 IT = {"product_id": "p1", "quantity_adjustment": 1}
 
 
-@pytest.mark.parametrize("k", ["batch_id", "unit_cost", "total_value"])
+@pytest.mark.parametrize("k", ["batch_id", "total_value"])
 def test_isian_salah_diberi_arah(k):
     with pytest.raises(ValidationError) as e:
         S.StockAdjustmentItemCreate(**IT, **{k: 1})

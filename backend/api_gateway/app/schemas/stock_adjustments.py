@@ -20,7 +20,6 @@ from .aksi_tersedia import AksiTersediaPeta
 # Isian tak dikenal = 422 (dulu diabaikan diam-diam: TESTER kirim batch_id/unit_cost -> batch 0, harga 0). Yang sering salah diberi arah.
 ARAH_ISIAN = {
     "batch_id": "Penyesuaian ini tidak memilih batch; pakai Penyesuaian Batch di halaman Batch.",
-    "unit_cost": "Harga pokok ditentukan server (rata-rata terakhir, cadangan harga beli); isi Harga beli barang bila kosong.",
     "total_value": "Nilai dihitung server dari jumlah x harga pokok.",
 }
 
@@ -72,6 +71,7 @@ class StockAdjustmentItemUpdate(_Tegas):
     source_transfer_id: Optional[str] = None      # BUG-261
     unit: Optional[str] = Field(None, max_length=50)   # BUG-123: satuan jumlah baris; kosong = satuan dasar
     serials: Optional[List[str]] = Field(None, max_length=10000)   # Serial S1
+    unit_cost: Optional[Decimal] = Field(None, ge=0)   # nilai satuan Penambahan (flag nilai_penyesuaian_v1); kosong = HPP rata-rata
 
 
 # =============================================================================
