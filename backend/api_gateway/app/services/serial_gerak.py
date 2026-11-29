@@ -145,12 +145,14 @@ async def balik(conn, tenant_id: str, ledger_asal, ledger_id, ref: dict) -> None
     """Pulihkan serial baris asal. Serial yang punya taut LEBIH BARU dari baris asal (sudah bergerak lagi) -> 409, void ditolak."""
     taut = await conn.fetch(
         """SELECT t.serial_id, t.arah, t.status_sebelum, t.gudang_sebelum, s.serial_number, s.status, s.warehouse_id,
-                  EXISTS (SELECT 1 FROM inventory_ledger_serials t2 JOIN inventory_ledger l2 ON l2.id = t2.ledger_id
-                          WHERE t2.serial_id = t.serial_id AND t2.tenant_id = t.tenant_id AND t2.created_at > t.created_at
-                          AND l2.source_id IS DISTINCT FROM l.source_id) AS bergerak
+                  -- BUG-467: gerak sesudahnya yang SUDAH dibatalkan (jejak pembalik GERAK_BALIK) tidak dihitung: bersih = gerak - pembalik
+                  (SELECT COUNT(*) FILTER (WHERE m.movement_type <> $3) - COUNT(*) FILTER (WHERE m.movement_type = $3)
+                     FROM serial_movements m
+                    WHERE m.serial_id = t.serial_id AND m.tenant_id = t.tenant_id AND m.created_at > t.created_at
+                      AND m.reference_type IS NOT NULL AND m.reference_id IS DISTINCT FROM l.source_id) > 0 AS bergerak
            FROM inventory_ledger_serials t JOIN item_serials s ON s.id = t.serial_id AND s.tenant_id = t.tenant_id
            JOIN inventory_ledger l ON l.id = t.ledger_id
-           WHERE t.ledger_id = $1 AND t.tenant_id = $2 FOR UPDATE OF s""", ledger_asal, tenant_id)
+           WHERE t.ledger_id = $1 AND t.tenant_id = $2 FOR UPDATE OF s""", ledger_asal, tenant_id, GERAK_BALIK)
     lanjut = [t["serial_number"] for t in taut if t["bergerak"]]
     if lanjut:
         raise GalatBerkode(409, "SERIAL_SUDAH_BERGERAK", "Dokumen tidak bisa dibatalkan: nomor seri " + ", ".join(lanjut)

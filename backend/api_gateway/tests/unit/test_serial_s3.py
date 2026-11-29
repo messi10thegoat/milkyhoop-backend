@@ -15,7 +15,7 @@ def test_status_pindah_transit_dan_masuk_menerima_transit():
 
 def test_balik_abaikan_taut_dokumen_sama():
     src = inspect.getsource(SG.balik)
-    assert "l2.source_id IS DISTINCT FROM l.source_id" in src
+    assert "m.reference_id IS DISTINCT FROM l.source_id" in src   # BUG-467: dasar jejak serial_movements
 
 
 class Kon:
