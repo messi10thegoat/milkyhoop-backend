@@ -353,11 +353,13 @@ async def rencana_terima(conn, po, receive_date, items: Optional[list], hari_ini
                       "sudah_diterima": _d(r["quantity_received"]), "sisa": sisa, "akan_diterima": akan.get(k, NOL),
                       "akan_ditolak": tolak.get(k, NOL), "sisa_sesudah": max(sisa - akan.get(k, NOL), NOL),
                       "lebih": max(akan.get(k, NOL) - sisa, NOL), "toleransi_persen": toleransi})
+    seri = {str(i["po_item_id"]): i["serials"] for i in items or [] if i.get("serials") is not None}
     payload = {"receive_date": receive_date.isoformat(),
                "items": [{"po_item_id": k, "quantity_received": str(akan.get(k, NOL)),
                           **({"quantity_rejected": str(tolak[k])} if tolak.get(k, NOL) > NOL else {}),
                           **({"reject_reason": alasan[k]} if k in alasan else {}),
-                          **batch_masuk.get(k, {})}   # BUG-438: batch penerimaan ikut payload (pratinjau -> tulis apa adanya)
+                          **batch_masuk.get(k, {}),   # BUG-438: batch penerimaan ikut payload (pratinjau -> tulis apa adanya)
+                          **({"serials": seri[k]} if k in seri else {})}   # BUG-462: nomor seri ikut payload (dulu hilang -> tulis SERIAL_WAJIB)
                          for k in dict.fromkeys([*akan, *tolak]) if akan.get(k, NOL) > NOL or tolak.get(k, NOL) > NOL]}
     # GRN-SJ-VENDOR (2 Nov 2026): payload = badan /receive LENGKAP (catatan + No. SJ vendor); tanpa nilai = kunci tak ditambahkan
     if notes is not None:
@@ -368,7 +370,7 @@ async def rencana_terima(conn, po, receive_date, items: Optional[list], hari_ini
             "toleransi_persen": toleransi, "tolak": tolak, "alasan": alasan,
             # (D) PO yang sudah ditagih: status penagihan tetap (penerimaan tak menurunkannya; po_daftar.sinkron_tagih -- tagih menang)
             "status_sesudah": po["status"] if aturan_d else ("received" if lengkap else "partial_received"), "payload": payload, "akan": akan, "batch": batch_masuk,
-            "serials": {str(i["po_item_id"]): i["serials"] for i in items or [] if i.get("serials") is not None},   # BUG-449 masukan seri (dinilai grn_rencana)
+            "serials": seri,   # BUG-449 masukan seri (dinilai grn_rencana)
             "semua": semua}
 
 

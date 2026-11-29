@@ -303,12 +303,14 @@ _is_production = settings.ENVIRONMENT == "production"
 from .utils.log_tautan import pasang as _pasang_saring_log_tautan
 _pasang_saring_log_tautan()
 
-from fastapi import Depends as _Depends, Request as _Request  # noqa: E402
+from fastapi import Depends as _Depends  # noqa: E402
+from starlette.requests import HTTPConnection as _Conn  # noqa: E402
 from .services import akses_gudang as _AG  # noqa: E402
 
 
-async def _ag_ctx(request: _Request) -> None:
-    """PARITAS-4b 4b-3: ctx pengguna aktif untuk penentu akses gudang (contextvar; flag mati = tanpa efek)."""
+async def _ag_ctx(request: _Conn) -> None:
+    """PARITAS-4b 4b-3: ctx pengguna aktif untuk penentu akses gudang (contextvar; flag mati = tanpa efek).
+    HTTPConnection (bukan Request): dependensi aplikasi juga dipanggil untuk rute WebSocket (device /ws) -- Request = TypeError."""
     await _AG.pasang_ctx(request)
 
 

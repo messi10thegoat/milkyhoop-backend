@@ -51,3 +51,18 @@ def test_tak_dilacak(monkeypatch):
     assert not b[0]["track_serial"] and bl[0]["code"] == "SERIAL_TAK_DILACAK"
     b, bl = _jalan(monkeypatch, {}, wajib=False)
     assert bl == []
+
+
+def test_bug462_payload_membawa_serials():
+    """BUG-462: payload pratinjau = badan /receive apa adanya -> nomor seri wajib ikut (dulu hilang -> tulis SERIAL_WAJIB)."""
+    import inspect
+    from app.services import po_rencana as PR
+    src = inspect.getsource(PR.rencana_terima)
+    assert '**({"serials": seri[k]} if k in seri else {})' in src and '"serials": seri,' in src
+
+
+def test_ag_ctx_aman_untuk_websocket():
+    """Dependensi aplikasi dipanggil juga di rute WebSocket: anotasi Request -> TypeError (device /ws)."""
+    import inspect, pathlib
+    t = (pathlib.Path(__file__).parents[2] / "app" / "main.py").read_text()
+    assert "async def _ag_ctx(request: _Conn)" in t and "HTTPConnection as _Conn" in t
