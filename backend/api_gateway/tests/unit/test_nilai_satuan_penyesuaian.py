@@ -42,3 +42,18 @@ def test_bug472_pratinjau_meneruskan_unit_cost_diisi():
     assert d["unit_cost_diisi"] is True and d["unit_cost"] == "15000.00" and d["total_value"] == "30000.00"
     b.pop("unit_cost_diisi")
     assert SS._draf_json(b)["unit_cost_diisi"] is False
+
+
+def test_bug475_draf_penyesuaian_wajib_seri(monkeypatch):
+    """Putusan MASTER 29 Nov (BUG-475): Penyesuaian barang wajib seri tanpa nomor -> SERIAL_WAJIB sejak pratinjau DRAF (penentu _blok_seri, Tinjau == tulis)."""
+    import asyncio
+    from app.services import serial_gerak as SG
+    from app.services.bayar_keluar_rencana import Blok
+
+    async def wajib(conn, tid, pid): return True
+    monkeypatch.setattr(SG, "wajib", wajib)
+    bl = Blok(True)
+    asyncio.run(SS._blok_seri(None, "t", "p", "UJI Seri", None, Decimal(-1), "g", bl))
+    assert bl.daftar[0]["code"] == "SERIAL_WAJIB" and bl.daftar[0]["field"] == "serials"
+    src = inspect.getsource(SS.susun_baris)
+    assert 'await _blok_seri(conn, tid, pid, nama, getattr(item, "serials", None), ubah, gid, bl)' in src

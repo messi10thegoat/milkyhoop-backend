@@ -395,13 +395,12 @@ async def susun_baris(conn, tid: str, items, tipe: str, gudang_id, bl: Blok, isy
             harga = Decimal(str(diisi)).quantize(SEN2, rounding=ROUND_HALF_UP)
         if harga == 0 and isyarat is not None:
             isyarat.append(isyarat_tanpa_harga(nama))
-        if getattr(item, "serials", None) is not None:   # Serial S1: nomor seri hanya untuk barang wajib serial (flag serial_v1 + track_serial)
-            from . import serial_gerak
-            if not await serial_gerak.wajib(conn, tid, pid):
-                bl.galat("SERIAL_TAK_DILACAK", 422, f"{nama} tidak memakai nomor seri; kosongkan nomor seri.")
-                continue
-            if ubah != 0:   # BUG-449: nomor yang DIISI dinilai sejak buat/ubah (draf tanpa nomor tetap boleh; wajib isi dinilai saat posting)
-                await _blok_seri(conn, tid, pid, nama, item.serials, ubah, gid, bl)
+        # Serial: penentu SAMA dgn pintu kartu sejak DRAF (putusan MASTER 29 Nov, BUG-475): wajib seri tanpa nomor = SERIAL_WAJIB;
+        # nomor pada barang tak dilacak = SERIAL_TAK_DILACAK; kembar/jumlah/tersedia (pengurangan) dinilai _blok_seri.
+        n0 = len(bl.daftar)
+        await _blok_seri(conn, tid, pid, nama, getattr(item, "serials", None), ubah, gid, bl)
+        if len(bl.daftar) > n0:
+            continue
         hasil.append({"product_id": pid, "product_code": p["code"], "product_name": nama, "unit": p["unit"],
                       "quantity_before": sebelum, "quantity_adjustment": ubah, "quantity_after": fisik if fisik is not None else sebelum + ubah,
                       **({"unit_cost": int(harga), "total_value": (abs(ubah) * harga).quantize(Decimal("1"))} if diisi is None else
