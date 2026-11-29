@@ -1,7 +1,7 @@
 """Unggah GAMBAR barang (28 Nov 2026; GO pemilik via MASTER; tanpa migrasi: kolom products.image_url sudah ada). Flag gelap `gambar_barang_v1`.
 Keamanan: JPEG/PNG/WebP saja, ditentukan dari TANDA TANGAN BYTE (bukan nama/Content-Type klien); maks 2 MB; nama acak sha256 isi; disimpan di
 MinIO <tenant>/barang/ (bukan disk kontainer, tak pernah dieksekusi/dirender server). image_url tersimpan = "s3:<path>"; keluaran = URL bertanda tangan
-berumur 1 jam (url lama non-s3 dikembalikan apa adanya)."""
+berumur 1 jam (url lama non-s3 dikembalikan apa adanya).\nBUG-478: keluaran = path gateway /api/items/{id}/image (stream ber-auth), bukan presign MinIO."""
 import hashlib
 from typing import Optional
 
@@ -29,11 +29,20 @@ def jalur(tid: str, isi: bytes, ext: str) -> str:
     return f"{tid}/barang/{hashlib.sha256(isi).hexdigest()}{ext}"
 
 
-async def url_tampil(nilai: Optional[str]) -> Optional[str]:
+async def url_tampil(nilai: Optional[str], item_id=None) -> Optional[str]:
+    """BUG-478: s3 -> path relatif gateway /api/items/{id}/image?v=<sha12> (MinIO :9000 tertutup; presign = IP bocor + mixed content).
+    Non-s3 (url lama) dikembalikan apa adanya."""
     if not nilai or not str(nilai).startswith(AWALAN):
         return nilai
-    from .storage_service import get_storage_service
-    try:
-        return await get_storage_service().generate_signed_url(nilai[len(AWALAN):])
-    except Exception:
+    if item_id is None:
         return None
+    nama = str(nilai)[len(AWALAN):].rsplit("/", 1)[-1]
+    return f"/api/items/{item_id}/image?v={nama.split('.')[0][:12]}"
+
+
+def tipe_dari_jalur(path: str) -> str:
+    """Content-Type dari ekstensi yang DITETAPKAN server saat unggah (dari tanda tangan byte, lihat tentukan())."""
+    for ct, ext, _ in _TIPE:
+        if path.endswith(ext):
+            return ct
+    return "application/octet-stream"

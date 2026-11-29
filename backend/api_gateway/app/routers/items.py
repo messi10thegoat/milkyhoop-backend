@@ -562,7 +562,7 @@ async def list_items(
                     default_expiry_days=row.get("default_expiry_days"),
                     sales_price=row.get("sales_price") or row.get("harga_jual"),
                     purchase_price=row.get("purchase_price"),
-                    image_url=await GB.url_tampil(row.get("image_url")),
+                    image_url=await GB.url_tampil(row.get("image_url"), row["id"]),
                     berat_text=DIMB.teks(row)["berat_text"],   # V517
                     reorder_level=row["reorder_level"]
                     if row.get("reorder_level")
@@ -3847,7 +3847,7 @@ async def get_item(request: Request, item_id: UUID):
                 "track_serial": bool(row.get("track_serial") or False),   # form Barang: lacak nomor seri
                 "track_expiry": row.get("track_expiry", False),
                 "default_expiry_days": row.get("default_expiry_days"),
-                "image_url": await GB.url_tampil(row.get("image_url")),   # gambar_barang_v1: s3: -> URL bertanda tangan 1 jam
+                "image_url": await GB.url_tampil(row.get("image_url"), item_id),   # BUG-478: path gateway
                 **DIMB.mentah(row), **DIMB.teks(row, row.get("base_unit") or row["satuan"]),   # V517
                 "reorder_level": row["reorder_level"]
                 if row.get("reorder_level")
@@ -4582,9 +4582,40 @@ async def unggah_gambar_barang(request: Request, item_id: UUID, file: _UploadFil
         from ..services.storage_service import get_storage_service
         await get_storage_service().upload_bytes(isi, path, ct)
         await conn.execute("UPDATE products SET image_url = $3, updated_at = NOW() WHERE id = $1 AND tenant_id = $2", str(item_id), tenant_id, GB.AWALAN + path)
-        return {"success": True, "data": {"image_url": await GB.url_tampil(GB.AWALAN + path)}}
+        return {"success": True, "data": {"image_url": await GB.url_tampil(GB.AWALAN + path, item_id)}}
     finally:
         await conn.close()
+
+
+@router.get("/items/{item_id}/image")
+async def baca_gambar_barang(request: Request, item_id: UUID):
+    """BUG-478: stream gambar barang lewat gateway (MinIO tetap tertutup). Pagar tenant: barang + objek milik tenant penanya; lain -> 404."""
+    tenant_id = get_tenant_id(request)
+    conn = await get_db_connection()
+    try:
+        nilai = await conn.fetchval("SELECT image_url FROM products WHERE id = $1 AND tenant_id = $2", str(item_id), tenant_id)
+    finally:
+        await conn.close()
+    path = str(nilai)[len(GB.AWALAN):] if nilai and str(nilai).startswith(GB.AWALAN) else None
+    if not path or not path.startswith(f"{tenant_id}/barang/"):
+        raise _GB_Galat(404, "GAMBAR_TIDAK_ADA", "Gambar barang tidak ditemukan.")
+    from fastapi.responses import StreamingResponse
+    from ..services.storage_service import get_storage_service
+    st = get_storage_service()
+    try:
+        obj = st.client.get_object(Bucket=st.config.bucket, Key=path)
+    except Exception:
+        raise _GB_Galat(404, "GAMBAR_TIDAK_ADA", "Gambar barang tidak ditemukan.")
+    body = obj["Body"]
+
+    def isi():
+        try:
+            while chunk := body.read(65536):
+                yield chunk
+        finally:
+            body.close()
+    return StreamingResponse(isi(), media_type=GB.tipe_dari_jalur(path),
+                             headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
 
 
 @router.delete("/items/{item_id}/image")

@@ -99,3 +99,46 @@ def test_bug477_tinjau_buat_rinci_dimensi():
     assert "min_qty_beli" not in r and r["berat"]["dari"] == ""
     f = inspect.getsource(R.preview_create_item)
     assert '"dimensi_rinci": dimensi_rinci' in f and "DIMB.nyala(" in f and "BA.rinci_dimensi(" in f
+
+
+def test_bug478_url_gateway_bukan_presign():
+    u = jalan(GB.url_tampil("s3:t1/barang/abcdef0123456789ffff.png", "ID1"))
+    assert u == "/api/items/ID1/image?v=abcdef012345" and ":9000" not in u
+    assert GB.tipe_dari_jalur("t/barang/x.webp") == "image/webp" and GB.tipe_dari_jalur("x.svg") == "application/octet-stream"
+
+
+def test_bug478_stream_pagar_tenant(monkeypatch):
+    """Kontrol: barang tenant lain (fetchval None) dan path s3 milik tenant lain -> 404; milik sendiri -> stream ber-Content-Type."""
+    from app.routers import items as R
+
+    class Kon:
+        def __init__(self, v): self.v = v
+        async def fetchval(self, sql, *a):
+            assert "tenant_id = $2" in sql
+            return self.v
+        async def close(self): pass
+
+    class Body:
+        def __init__(self): self.d = [b"\x89PNG", b""]
+        def read(self, n): return self.d.pop(0)
+        def close(self): pass
+
+    class St:
+        class config: bucket = "b"
+        class client:
+            @staticmethod
+            def get_object(Bucket, Key): return {"Body": Body()}
+
+    import app.services.storage_service as SS
+    monkeypatch.setattr(SS, "get_storage_service", lambda: St)
+    monkeypatch.setattr(R, "get_tenant_id", lambda req: "t1")
+    for v in (None, "s3:t2/barang/x.png", "https://luar/x.png"):
+        async def k(v=v): return Kon(v)
+        monkeypatch.setattr(R, "get_db_connection", k)
+        with pytest.raises(Exception) as e:
+            jalan(R.baca_gambar_barang(None, "00000000-0000-0000-0000-000000000001"))
+        assert getattr(e.value, "status_code", None) == 404, v
+    async def k(): return Kon("s3:t1/barang/x.png")
+    monkeypatch.setattr(R, "get_db_connection", k)
+    r = jalan(R.baca_gambar_barang(None, "00000000-0000-0000-0000-000000000001"))
+    assert r.media_type == "image/png" and r.headers["cache-control"].startswith("private")
