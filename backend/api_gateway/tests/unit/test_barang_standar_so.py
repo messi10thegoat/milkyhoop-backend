@@ -127,6 +127,8 @@ class _Conn:
 
     async def fetch(self, sql, *a):
         self._cek(sql, a)
+        if "product_units" in sql:   # kamus satuan (satuan[] per barang): bukan baris barang
+            return []
         return self.rows
 
     async def close(self):
