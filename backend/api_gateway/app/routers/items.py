@@ -883,7 +883,7 @@ async def preview_create_item(request: Request, body: dict):
         peringatan.append("Jasa dan barang non-stok tidak melacak stok; tidak ada stok awal, kartu stok, atau HPP.")
     kat_terakhir = KAK.terakhir()
     rencana = {"name": b.name, "item_type": b.item_type, "track_inventory": b.track_inventory, "bisa_dikirim": b.bisa_dikirim,
-               "base_unit": b.base_unit, "sales_price": b.sales_price, "item_code": kode[0], "sku": kode[1], "efek": efek, "dimensi_rinci": dimensi_rinci,
+               "base_unit": b.base_unit, "sales_price": b.sales_price, "item_code": kode[0], "sku": kode[1], "efek": efek, "dimensi_rinci": dimensi_rinci, "merek_rinci": BA.rinci_merek(b.merek),
                "kategori": b.kategori, "kategori_diisi_bawaan": bool(b.kategori) and not kat_awal,
                "kategori_text": (f"Kategori '{b.kategori}' diisi otomatis (kategori bawaan usaha)." if (b.kategori and not kat_awal) else None),
                "berlaku": berlaku, "peringatan": peringatan, "stok_awal_tanggal": sa["tanggal"].isoformat() if sa and sa["tanggal"] else None,

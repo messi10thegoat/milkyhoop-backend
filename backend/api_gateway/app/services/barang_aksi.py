@@ -325,6 +325,12 @@ def _baris_dimensi(medan: str, dari: str, ke: str) -> dict:
     return {**LR.baris(medan, LABEL_MEDAN.get(medan, medan), dari, ke, dari, ke), "medan": medan, "dari": dari, "ke": ke}
 
 
+def rinci_merek(merek) -> list:
+    """Tinjau BUAT: baris 'Merek' (label server, ke = teks merek, dipangkas); kosong = tak ditampilkan. Bentuk sama dgn rinci_dimensi."""
+    m = merek.strip() if isinstance(merek, str) else ""
+    return [_baris_dimensi("merek", "", m)] if m else []
+
+
 def rinci_dimensi(lama: dict, baru: dict) -> list:
     """V517: perubahan Berat / Dimensi / Min jual / Min beli sebagai teks server ("2 kg", "10 × 20 × 5 cm", "6 Pcs"). Hanya medan terkirim yang berbeda."""
     from . import dimensi_barang as DIMB
