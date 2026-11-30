@@ -388,6 +388,7 @@ class ItemListItem(BaseModel):
     transaction_count: int = 0  # dulu dikirim router tapi tak dideklarasi -> dibuang diam (pola BUG-097)
     # Unit conversions
     conversions: List[ItemListConversion] = []
+    satuan: List[dict] = []  # kamus satuan per barang untuk parser FE (satuan_dasar.satuan_barang); aditif
     created_at: datetime
     updated_at: datetime
     # Standar SO (7 Nov 2026): kunci aksi (urut desak), teks posisi server, bisa dijual (stok - dipesan SO terbuka)

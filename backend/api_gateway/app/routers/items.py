@@ -16,6 +16,7 @@ Endpoints:
 - GET  /items/taxes        - Get tax options
 """
 
+from ..services import satuan_dasar as SD_
 from ..services.cari_kata import syarat_kata
 from fastapi import APIRouter, HTTPException, Request, Query, Response, UploadFile, File
 from typing import Literal, Optional
@@ -519,6 +520,7 @@ async def list_items(
         stok_halaman = (await SB.hitung(conn, tenant_id, dilacak_ids, await tanggal_dokumen(conn, tenant_id)))["barang"] \
             if dilacak_ids else {}
 
+        _kamus = await SD_.kamus_satuan(conn, tenant_id) if rows else []   # satu kueri per halaman
         # Transform rows to response
         items = []
         for row in rows:
@@ -584,6 +586,7 @@ async def list_items(
                     transaction_count=int(row.get("transaction_count", 0)),
                     low_stock=row.get("low_stock", False),
                     conversions=conversions,
+                    satuan=SD_.satuan_barang(row.get("base_unit") or row.get("satuan"), [(c["conversion_unit"], c["conversion_factor"]) for c in conversions_data], _kamus),
                     created_at=row["created_at"],
                     updated_at=row["updated_at"],
                     aksi_semua=BD.aksi_semua(row, row.get("current_stock")),
@@ -3923,6 +3926,7 @@ async def get_item(request: Request, item_id: UUID):
                 "keadaan": BA.keadaan(row), "keadaan_text": BA.keadaan_text(row),
                 "aksi_tersedia": BA.aksi_tersedia_detail(row),
                 "conversions": conversions,
+                "satuan": SD_.satuan_barang(row.get("base_unit") or row["satuan"], [(c["conversion_unit"], c["conversion_factor"]) for c in conversion_rows if c.get("is_active", True) and (c["conversion_factor"] or 0) > 0], await SD_.kamus_satuan(conn, tenant_id)),
                 "harga_daftar": await HDF.harga_daftar_barang(conn, tenant_id, item_id, row.get("base_unit") or row.get("satuan"), await tanggal_dokumen(conn, tenant_id)),  # BUG-337
                 "created_at": row["created_at"].isoformat()
                 if row["created_at"]

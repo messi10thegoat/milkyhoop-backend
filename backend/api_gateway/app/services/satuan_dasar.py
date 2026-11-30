@@ -277,3 +277,28 @@ def faktor_sah(v) -> Decimal:
 def faktor_json(v) -> float:
     """Bentuk BACA tunggal faktor (get/list/detail): angka JSON (float), bukan campuran int/float."""
     return float(v)
+
+
+async def kamus_satuan(conn, tid: str) -> list:
+    """Kamus satuan tenant aktif [{id, name, abbreviation}] (SATU kueri per respons)."""
+    return [dict(r) for r in await conn.fetch(
+        "SELECT id::text AS id, name, abbreviation FROM product_units WHERE tenant_id = $1 AND COALESCE(is_active, true) ORDER BY name, id", tid)]
+
+
+def satuan_barang(dasar, konversi, kamus) -> list:
+    """Kamus satuan UNTUK SATU BARANG (parser FE kenaliSatuan): [{id, nama, singkatan, faktor_ke_dasar, dasar, ambigu}] -- dasar dulu lalu konversi.
+    Cocok ke kamus tenant lewat nama ATAU singkatan (tanpa beda huruf/spasi); nama persis didahulukan. id = id satuan kamus (penanda unik bila dua satuan
+    senama); ambigu=true bila >1 baris kamus cocok (FE minta pilih). Satuan tanpa baris kamus: nama = teks barang, singkatan/id null. Aditif (medan lama tetap)."""
+    hasil, lihat = [], set()
+    for unit, faktor, adalah_dasar in [(dasar, SATU, True), *[(u, f, False) for u, f in (konversi or [])]]:
+        k = normal(unit)
+        if not k or k in lihat:
+            continue
+        lihat.add(k)
+        cocok = [x for x in kamus if k in (normal(x["name"]), normal(x["abbreviation"]))]
+        pilih = next((x for x in cocok if normal(x["name"]) == k), cocok[0] if cocok else None)
+        f = Decimal(str(faktor))
+        hasil.append({"id": pilih["id"] if pilih else None, "nama": (pilih["name"] if pilih else str(unit).strip()),
+                      "singkatan": (pilih["abbreviation"] or None) if pilih else None,
+                      "faktor_ke_dasar": str(f.normalize() if f == f.to_integral_value() else f), "dasar": adalah_dasar, "ambigu": len(cocok) > 1})
+    return hasil
