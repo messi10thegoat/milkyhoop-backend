@@ -247,7 +247,7 @@ def test_nilai_enum_tool_baca_ada_di_router(t):
 def test_paket_baca_hanya_read_dan_dimuat_semua():
     assert all(t.kelas == Kelas.READ for t in pb.TOOLS)
     nama = [p.modul for p in semua_paket()]
-    assert nama == ["penawaran", "penjualan_baca"]
+    assert nama == ["penawaran", "penjualan_baca", "pembelian"]
     r = Registri(semua_paket())
     for kata in ("menunggu_pembayaran", "belum_diterapkan", "perlu_difaktur", "Jangan menghitung sisa"):
         assert kata in r.pengetahuan()

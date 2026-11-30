@@ -81,6 +81,20 @@ async def _flag(tenant_id: str) -> bool:
         return FLAG in await fitur_aktif(conn, tenant_id)
 
 
+async def _fitur(tenant_id: str) -> list:
+    """Flag tenant (paket berfitur, mis. milkybook_pembelian_v1). Absen = mati."""
+    from ..services.db_pool import get_db_pool
+    from ..services.tenant_features import fitur_aktif
+    async with (await get_db_pool()).acquire() as conn:
+        return await fitur_aktif(conn, tenant_id)
+
+
+@lru_cache(maxsize=1)
+def _gudang():
+    from .inti.lampiran import GudangMinio
+    return GudangMinio()
+
+
 async def _hari_ini(tenant_id: str) -> date:
     from ..services.db_pool import get_db_pool
     from ..utils.tanggal_tenant import tanggal_dokumen
@@ -141,6 +155,6 @@ def milkybook_router():
     from .inti.router import buat_router
     from .v2.router import buat_router_v2
     r = buat_router(_putaran, _PenyimpananMalas(), app_fn=_app, izin_fn_untuk=_izin_untuk,
-                    flag_fn=_flag, hari_ini_fn=_hari_ini)
+                    flag_fn=_flag, hari_ini_fn=_hari_ini, fitur_fn=_fitur, gudang_fn=_gudang)
     r.include_router(buat_router_v2(flag_fn=_flag_v2, conn_fn=_koneksi, izin_fn=_izin_v2, tafsir_fn=_tafsir_v2), prefix="/v2")  # flag milkybook_v2 (31 Okt)
     return r

@@ -58,3 +58,18 @@ class PelaksanaASGI:
         except ValueError:
             isi = {"teks": r.text[:2000]}
         return JawabanBE(r.status_code, isi, {k.lower(): v for k, v in r.headers.items()})
+
+    async def kirim_berkas(self, jalur: str, nama: str, jenis: str, isi: bytes) -> JawabanBE:
+        """POST multipart satu berkas (medan `file`) ke rute BE yang SAMA dengan FE (izin & pagar rute tetap berlaku)."""
+        import httpx
+
+        h = {"Authorization": self._otorisasi, "X-Milkybook": "1"}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self._app), base_url="http://milkybook.internal", timeout=self._batas
+        ) as c:
+            r = await c.post(jalur, files={"file": (nama, isi, jenis)}, headers=h)
+        try:
+            data = r.json()
+        except ValueError:
+            data = {"teks": r.text[:2000]}
+        return JawabanBE(r.status_code, data, {k.lower(): v for k, v in r.headers.items()})

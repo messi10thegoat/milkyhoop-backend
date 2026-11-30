@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 
 class Kelas(str, Enum):
@@ -68,6 +68,14 @@ class Tool:
     # jejak None saat mulai; sesudah tool = {"isi": respons BE, "dokumen": ringkasan kartu}. Nomor dokumen HANYA dari
     # jejak (data server), bukan dari masukan model. Hanya dipancarkan hidup; tidak masuk audit/tampilan.
     objek: Optional[Callable[[dict, Optional[dict]], Optional[str]]] = None
+    # WRITE (paket pembelian, 30 Nov): penjaga paket atas masukan SEBELUM pratinjau -> None = sah, teks = tolak ke model.
+    periksa: Optional[Callable[[dict], Optional[str]]] = None
+    # WRITE dokumen BARU (tanpa GET): async fn(payload, isi_pratinjau, pelaksana) -> (dokumen ringkas | None, masalah | None).
+    # masalah != None = kartu TIDAK lahir (mis. vendor/barang tak terbaca di tenant ini). Angka hanya dari pratinjau server.
+    dokumen_pratinjau: Optional[Callable] = None
+    # WRITE: lampiran sesi (berkas yang diunggah pengguna) dipasang sesudah Setuju sukses: fn(hasil_server) -> jalur POST
+    # multipart (mis. /api/bills/{id}/attachments) atau None. Gagal pasang = dokumen TETAP tersimpan + pesan jujur.
+    lampiran_ke: Optional[Callable[[Any], Optional[str]]] = None
 
     def param_jalur(self) -> List[str]:
         return _PARAM_JALUR.findall(self.jalur)

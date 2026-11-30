@@ -3,5 +3,5 @@
 
 def semua():
     """Paket yang dimuat pilot (urutan tetap: prefiks cache stabil)."""
-    from . import penawaran, penjualan_baca
-    return [penawaran.paket(), penjualan_baca.paket()]
+    from . import pembelian, penawaran, penjualan_baca
+    return [penawaran.paket(), penjualan_baca.paket(), pembelian.paket()]

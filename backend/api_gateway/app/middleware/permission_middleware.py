@@ -31,6 +31,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     # Milkybook (24 Okt 2026, CONVERSATIONAL, paket aktivasi): percakapan = membaca/mengusulkan; setiap aksi BE di baliknya
     # dijalankan sebagai permintaan internal dengan token pengguna dan diperiksa pola rutenya sendiri. Huruf masuk = quote R (pilot).
     (r"^/api/milkybook/(sesi|sesi/[^/]+/pesan|kartu/[^/]+/(setuju|tolak|ubah))$", ["POST"], "quote", "R"),
+    (r"^/api/milkybook/sesi/[^/]+/pesan-dokumen$", ["POST"], "quote", "R"),  # 30 Nov pembelian: izin = /pesan (butir 6)
     (r"^/api/milkybook/sesi/[^/]+$", ["GET"], "quote", "R"),  # #7 pulihkan percakapan (READ-authz: GET tak terpetakan = tertutup)
     (r"^/api/milkybook/sesi/[^/]+/antre/[^/]+$", ["DELETE"], "quote", "R"),  # #10 Esc: batalkan pesan antre (izin = pesan)
     (r"^/api/milkybook/sesi/[^/]+/berhenti$", ["POST"], "quote", "R"),  # tombol stop (izin = pesan)

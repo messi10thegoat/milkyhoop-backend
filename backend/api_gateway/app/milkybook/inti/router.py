@@ -23,11 +23,12 @@ import logging
 import uuid
 from typing import Callable, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import aliran
+from . import lampiran as LAMP
 from .audit import BarisAudit
 from .pelaksana import PelaksanaASGI
 from .penyimpanan import AntreanPenuh, SesiSibuk
@@ -35,6 +36,7 @@ from .penyimpanan import AntreanPenuh, SesiSibuk
 logger = logging.getLogger(__name__)
 
 FLAG = "milkybook_v1"
+BATAS_GILIRAN_BERKAS = 60  # detik; giliran baca dokumen DIBATALKAN (bukan hanya respons diputus) sesudah ini
 MAKS_TAMPILAN = 400  # peristiwa tampilan per sesi (sesi hidup 6 jam); lebih = yang tertua dibuang
 _TUGAS: set = set()  # rujukan tugas latar (tanpa ini asyncio boleh membuangnya)
 
@@ -56,12 +58,31 @@ class UbahKartu(BaseModel):
     payload: dict  # payload kartu LENGKAP sesudah diedit FE (#8)
 
 
+def izin_berfitur(izin, fitur: set):
+    """Rute tulis paket pembelian (paket/pembelian.RUTE_FLAG) hanya diizinkan bila flag tenant nyala (absen = mati)."""
+    from ..paket import pembelian as _PB
+    if _PB.FLAG in fitur:
+        return izin
+
+    async def izin_saring(jalur, metode):
+        hasil = await izin(jalur, metode)
+        return {j: (v and (metode, j) not in _PB.RUTE_FLAG) for j, v in hasil.items()}
+    return izin_saring
+
+
 def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_untuk: Callable,
-                flag_fn: Callable, hari_ini_fn: Callable) -> APIRouter:
+                flag_fn: Callable, hari_ini_fn: Callable, fitur_fn: Optional[Callable] = None,
+                gudang_fn: Optional[Callable] = None) -> APIRouter:
     """putaran_fn() -> Putaran (dibuat malas: kunci API & model dari env saat permintaan pertama);
     app_fn() -> app FastAPI; izin_fn_untuk(user) -> IzinFn; flag_fn(tenant_id) -> awaitable bool;
     hari_ini_fn(tenant_id) -> awaitable date (tanggal bisnis tenant)."""
     r = APIRouter()
+    from ..paket import pembelian as _PB  # flag + rute tulis paket pembelian (impor ringan, tanpa DB)
+
+    async def _fitur(tenant_id: str) -> set:
+        return set(await fitur_fn(tenant_id)) if fitur_fn else set()
+
+    _izin_berfitur = izin_berfitur
 
     async def _pengguna(request: Request) -> dict:
         user = getattr(request.state, "user", None)
@@ -69,12 +90,13 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
             raise HTTPException(401, "Tidak terautentikasi")
         if not await flag_fn(user["tenant_id"]):
             raise HTTPException(404, "Tidak ditemukan")
+        request.state.mb_fitur = await _fitur(user["tenant_id"])
         return user
 
     def _alat(request: Request, user: dict):
-        """Pelaksana + izin yang tetap sah sesudah permintaan selesai (tugas latar)."""
+        """Pelaksana + izin yang tetap sah sesudah permintaan selesai (tugas latar). Izin disaring flag fitur paket."""
         auth = request.headers.get("Authorization", "")
-        return lambda: PelaksanaASGI(app_fn(), auth), izin_fn_untuk(user)
+        return lambda: PelaksanaASGI(app_fn(), auth), _izin_berfitur(izin_fn_untuk(user), getattr(request.state, "mb_fitur", set()))
 
     async def _sesi(user, sesi_id):
         s = await penyimpanan.ambil(user["tenant_id"], user["user_id"], sesi_id)
@@ -308,6 +330,55 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
             await _proses_antre_berkunci(tenant_id, user_id, sesi_id, a, alat)
         finally:
             aliran.lepas(token)
+
+    @r.post("/sesi/{sesi_id}/pesan-dokumen")
+    async def pesan_dokumen(sesi_id: str, request: Request, teks: str = Form(""), id_pesan: Optional[str] = Form(None),
+                            berkas: list[UploadFile] = File(...)):
+        """Pesan + lampiran (paket pembelian). Flag `milkybook_pembelian_v1` absen = 404. Sesi sibuk = 409 (tak antre: berkas
+        tak disimpan). Tipe dari tanda tangan byte; isi berkas hanya untuk giliran ini (riwayat model = penanda)."""
+        user = await _pengguna(request)
+        if _PB.FLAG not in request.state.mb_fitur or gudang_fn is None:
+            raise HTTPException(404, {"kode": "fitur_mati", "detail": "Tidak ditemukan"})
+        if id_pesan is not None and not __import__("re").fullmatch(r"[A-Za-z0-9-]{8,64}", id_pesan):
+            raise HTTPException(422, {"kode": "masukan_tidak_sah", "detail": "id_pesan tidak sah."})
+        teks = (teks or "").strip()[:8000] or "Catat pembelian dari dokumen ini."
+        mentah = []
+        for f in berkas[: LAMP.MAKS_BERKAS + 1]:
+            mentah.append((f.filename, await f.read(LAMP.MAKS_BYTE + 1)))
+        try:
+            daftar = LAMP.periksa_berkas(mentah if len(berkas) <= LAMP.MAKS_BERKAS else mentah + [("x", b"")])
+        except LAMP.GalatLampiran as g:
+            raise HTTPException(g.status, {"kode": g.kode, "detail": g.pesan})
+        s0 = await _sesi(user, sesi_id)
+        if id_pesan and id_pesan in s0.diproses_id:
+            return _duplikat(request)
+        gudang = gudang_fn()
+        putaran_fn().gudang = gudang
+        nama = [d["nama"] for d in daftar]
+        masuk = {"jenis": "pengguna", "teks": teks, "berkas": nama, **({"id_pesan": id_pesan} if id_pesan else {})}
+        buat_pelaksana, izin = _alat(request, user)
+
+        async def kerja(s):
+            meta = await LAMP.simpan_ke_sesi(gudang, s, daftar)
+            blok = [LAMP.blok_model(d) for d in daftar]
+            pen = LAMP.penanda(meta)
+            try:
+                return await asyncio.wait_for(
+                    putaran_fn().giliran(s, teks, buat_pelaksana(), izin, blok_berkas=blok, penanda_berkas=pen),
+                    BATAS_GILIRAN_BERKAS)
+            except asyncio.TimeoutError:
+                from .putaran import buang_blok_berkas
+                buang_blok_berkas(s, pen)  # jaga-jaga: giliran dibatalkan sebelum finally-nya jalan
+                return [{"jenis": "galat", "kode": "batas_waktu",
+                         "pesan": "Membaca dokumen melewati 60 detik dan dihentikan; tidak ada yang tersimpan. Coba lagi atau kirim berkas yang lebih kecil."},
+                        {"jenis": "selesai", "galat": True}]
+            finally:
+                for d in daftar:
+                    d["isi"] = b""  # lepas rujukan isi berkas dari memori secepatnya
+        try:
+            return await _jalankan(request, user, sesi_id, kerja, masuk, boleh_sisip=False)
+        except SesiSibuk:
+            raise HTTPException(409, {"kode": "sesi_sibuk", "detail": "Milkybook sedang memproses percakapan ini. Tunggu lalu kirim ulang."})
 
     @r.post("/sesi/{sesi_id}/berhenti")
     async def berhenti(sesi_id: str, request: Request):

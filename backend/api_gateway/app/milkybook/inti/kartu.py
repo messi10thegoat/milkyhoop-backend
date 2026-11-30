@@ -54,6 +54,8 @@ class Kartu:
     tool_use_id: Optional[str] = None
     # Ringkasan dokumen dari server saat kartu lahir (registri.Tool.ringkasan_dari); None = tak ada / baca gagal.
     dokumen: Optional[dict] = None
+    # Lampiran sesi yang akan dipasang ke dokumen sesudah Setuju (id lampiran Sesi.lampiran); di luar payload/hash.
+    lampiran: list = field(default_factory=list)
 
     def __post_init__(self):
         self.badan: bytes = badan_kanonik(self.payload)
@@ -69,4 +71,5 @@ class Kartu:
             "pratinjau": self.pratinjau,
             "status": self.status.value,
             "dokumen": self.dokumen,
+            "lampiran": list(self.lampiran),
         }

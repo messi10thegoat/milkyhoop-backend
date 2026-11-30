@@ -147,6 +147,9 @@ class Sesi:
     ubah_idem: Dict[str, List[dict]] = field(default_factory=dict)
     # Meteran konteks: token masukan panggilan model TERAKHIR (input + cache baca + cache tulis) = ukuran konteks nyata.
     konteks_token: int = 0
+    # Unggahan pengguna (paket pembelian, 30 Nov): [{id, nama, jenis, ukuran, sha256, path, status}] status staging|terpasang|gagal.
+    # HANYA metadata + path gudang ber-tenant; isi berkas TIDAK pernah masuk sesi/riwayat model/audit.
+    lampiran: List[dict] = field(default_factory=list)
 
     def kartu_menunggu(self) -> Optional[Kartu]:
         for k in self.kartu.values():
@@ -253,6 +256,22 @@ def buang_medan_tak_berubah(payload: dict, sekarang: dict) -> dict:
     return hasil
 
 
+_JENIS_BLOK_BERKAS = ("image", "document")
+
+
+def buang_blok_berkas(sesi, penanda: str) -> int:
+    """Ganti SEMUA blok image/document di riwayat dengan satu teks penanda per pesan. -> jumlah blok yang dibuang."""
+    n = 0
+    for m in sesi.messages:
+        if m.get("role") != "user" or not isinstance(m.get("content"), list):
+            continue
+        sisa = [b for b in m["content"] if not (isinstance(b, dict) and b.get("type") in _JENIS_BLOK_BERKAS)]
+        if len(sisa) != len(m["content"]):
+            n += len(m["content"]) - len(sisa)
+            m["content"] = [{"type": "text", "text": penanda or "[lampiran sudah dibaca; isinya tidak disimpan]"}, *sisa]
+    return n
+
+
 def _ucapan_pengguna(sesi, n: int = 4) -> str:
     """Teks ucapan pengguna terakhir (bukan catatan aplikasi [sistem]/[penjaga]/[konteks] ...)."""
     hasil = []
@@ -319,6 +338,7 @@ class Putaran:
         ringkas_pada: int = RINGKAS_PADA_BAWAAN,
     ):
         self.registri = registri
+        self.gudang = None  # Gudang lampiran (inti/lampiran.py); diisi konfigurasi produksi / tes
         self.pemanggil = pemanggil
         self.audit = audit
         self.model_nama = model_nama
@@ -364,18 +384,28 @@ class Putaran:
                 self._selesai(sesi)]
 
     # ------------------------------------------------------------------ giliran pengguna
-    async def giliran(self, sesi: Sesi, teks: str, pelaksana: Pelaksana, izin_fn: IzinFn) -> List[dict]:
+    async def giliran(self, sesi: Sesi, teks: str, pelaksana: Pelaksana, izin_fn: IzinFn,
+                      blok_berkas: Optional[List[dict]] = None, penanda_berkas: str = "") -> List[dict]:
+        """blok_berkas (opsional): blok image/document base64 untuk GILIRAN INI saja. Sesudah giliran (juga bila galat/batal)
+        blok diganti `penanda_berkas` (teks) supaya isi berkas tak tersimpan dan tak dikirim ulang ke model (koreksi MASTER 30 Nov)."""
         if await self._lewat_batas(sesi):
             return self._tolak_batas(sesi)  # pesan TIDAK masuk riwayat model (tidak diproses)
         biaya_awal = sesi.biaya_usd  # biaya peringkasan ikut baris 'giliran' (pagar biaya #11)
         diringkas = await self._ringkas_bila_perlu(sesi)
         if not sesi.messages and sesi.konteks:
             teks = f"[konteks] {sesi.konteks}\n\n{teks}"
-        sesi.messages.append({"role": "user", "content": teks})
+        pesan = {"role": "user", "content": ([*blok_berkas, {"type": "text", "text": teks}] if blok_berkas else teks)}
+        sesi.messages.append(pesan)
         sesi.sumber_angka.append(teks)
         if sesi.kartu_menunggu() is not None:
             sesi.mode_tulis = True
-        return diringkas + await self._putar(sesi, pelaksana, izin_fn, biaya_awal=biaya_awal)
+        if sesi.lampiran and sesi.mode_tulis is False and blok_berkas:
+            sesi.mode_tulis = True  # dokumen dilampirkan = alur tulis (model penulis membaca berkas)
+        try:
+            return diringkas + await self._putar(sesi, pelaksana, izin_fn, biaya_awal=biaya_awal)
+        finally:
+            if blok_berkas:
+                buang_blok_berkas(sesi, penanda_berkas)
 
     # ------------------------------------------------------------------ (c) peringkasan otomatis
     async def _ringkas_bila_perlu(self, sesi: Sesi) -> List[dict]:
@@ -464,12 +494,53 @@ class Putaran:
         ))
         peristiwa = [{"jenis": "kartu_status", "kartu_id": k.kartu_id, "status": k.status.value, "hasil": k.hasil}]
         aliran.pancar(peristiwa[0])  # #10: status kartu SEBELUM penjelasan model (urutan aliran = urutan JSON)
+        if k.status == StatusKartu.SELESAI and k.lampiran:
+            ev_lamp, catatan_lamp = await self._pasang_lampiran(sesi, k, pelaksana)
+            aliran.pancar(ev_lamp)
+            peristiwa.append(ev_lamp)
+            pesan += catatan_lamp
         sesi.messages.append({"role": "user", "content": pesan})
         sesi.mode_tulis = True  # lanjutan sesudah Setuju = alur tulis
         if await self._lewat_batas(sesi):  # tulis SUDAH jalan (keputusan pengguna); penjelasan model dilewati
             return peristiwa + self._tolak_batas(sesi)
         return peristiwa + await self._putar(sesi, pelaksana, izin_fn,
                                              sesudah_setuju=k.status == StatusKartu.SELESAI)
+
+    async def _pasang_lampiran(self, sesi: Sesi, k: Kartu, pelaksana: Pelaksana):
+        """Sesudah tulis SUKSES: pasang lampiran sesi ke dokumen lewat rute lampiran BE yang sama dengan FE. Gagal = dokumen
+        TETAP tersimpan (bukan rollback) + pesan jujur (pagar MASTER 30 Nov). -> (peristiwa, catatan untuk model)."""
+        t = self.registri.ambil(k.tool)
+        jalur = t.lampiran_ke(k.hasil) if t and t.lampiran_ke else None
+        hasil = []
+        for lid in k.lampiran:
+            x = next((a for a in sesi.lampiran if a["id"] == lid), None)
+            if x is None or x.get("status") == "terpasang":
+                continue
+            ok = False
+            try:
+                if jalur and self.gudang is not None:
+                    isi = await self.gudang.ambil(x["path"])
+                    jb = await pelaksana.kirim_berkas(jalur, x["nama"], x["jenis"], isi)
+                    ok = jb.status < 400
+            except Exception:  # noqa: BLE001 -- dicatat sebagai gagal; isi berkas tak pernah dicatat
+                ok = False
+            x["status"] = "terpasang" if ok else "gagal"
+            if ok:
+                try:
+                    await self.gudang.hapus(x["path"])  # salinan resmi kini milik lampiran dokumen (ikut retensinya)
+                except Exception:  # noqa: BLE001
+                    pass
+            hasil.append({"id": lid, "nama": x["nama"], "ok": ok})
+        gagal = [h["nama"] for h in hasil if not h["ok"]]
+        await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "lampiran", tool=k.tool, kartu_id=k.kartu_id,
+                                          hasil=f"terpasang={len(hasil) - len(gagal)} gagal={len(gagal)}"))
+        ev = {"jenis": "lampiran", "kartu_id": k.kartu_id, "berkas": hasil,
+              **({"pesan": "Lampiran gagal dipasang; faktur tetap tersimpan sebagai draf. Coba unggah ulang di halaman faktur."}
+                 if gagal else {})}
+        catatan = (f" Lampiran GAGAL dipasang ({', '.join(gagal)}); dokumen TETAP tersimpan. Sampaikan ke pengguna: "
+                   "coba unggah ulang lampiran di halaman dokumen." if gagal else
+                   f" Lampiran terpasang: {', '.join(h['nama'] for h in hasil)}." if hasil else "")
+        return ev, catatan
 
     # ------------------------------------------------------------------ #8 ubah isian langsung di kartu (tanpa model)
     def periksa_ubah(self, sesi: Sesi, kartu_id: str, payload: Any):
@@ -521,6 +592,10 @@ class Putaran:
             if jb_now.status < 400 and isinstance(sekarang, dict):
                 sisa = buang_medan_tak_berubah(sisa, sekarang)
                 dok_sekarang = sekarang if t.pembanding == t.ringkasan_dari else None
+        alasan = t.periksa(sisa) if t.periksa else None
+        if alasan:
+            return [{"jenis": "galat", "kode": "pratinjau_menolak", "kartu_id": kartu_id, "blocks": [],
+                     "pesan": f"{alasan} Kartu lama tetap menunggu."}, selesai]
         pr = self.registri.ambil(t.pratinjau)
         jbp = await pelaksana.kirim(pr.metode, pr.jalur_konkret(masukan)[0], badan=badan_kanonik(sisa))
         if jbp.status >= 400 or _ada_blok(jbp.isi) or not sisa:
@@ -528,12 +603,21 @@ class Putaran:
                      "blocks": _uk.blok_pratinjau(jbp.status, jbp.isi) if sisa else [],
                      "pesan": "Isian baru ditolak server; kartu lama tetap menunggu." if sisa else
                               "Tidak ada perubahan dibanding dokumen sekarang."}, selesai]
-        dokumen = await self._dokumen_kartu(t, masukan, pelaksana, dok_sekarang)
+        if t.dokumen_pratinjau:
+            try:
+                dokumen, masalah = await t.dokumen_pratinjau(sisa, jbp.isi, pelaksana)
+            except Exception as ex:  # noqa: BLE001
+                dokumen, masalah = None, f"Ringkasan Tinjau gagal dibaca ({type(ex).__name__})."
+            if masalah:
+                return [{"jenis": "galat", "kode": "pratinjau_menolak", "kartu_id": kartu_id, "blocks": [],
+                         "pesan": f"{masalah} Kartu lama tetap menunggu."}, selesai]
+        else:
+            dokumen = await self._dokumen_kartu(t, masukan, pelaksana, dok_sekarang)
         k.status = StatusKartu.BASI
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_basi",
                                           tool=k.tool, kartu_id=k.kartu_id, payload_hash=k.payload_hash, hasil="ubah_di_kartu"))
         baru = Kartu(sesi_id=sesi.sesi_id, tool=k.tool, metode=k.metode, jalur=jalur, payload=sisa, pratinjau=jbp.isi,
-                     judul=k.judul, tool_use_id=None, dokumen=dokumen)
+                     judul=k.judul, tool_use_id=None, dokumen=dokumen, lampiran=list(k.lampiran))
         sesi.kartu[baru.kartu_id] = baru
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_lahir", tool=k.tool, kelas="WRITE",
                                           payload_hash=baru.payload_hash, kunci_idempotensi=baru.kunci, kartu_id=baru.kartu_id,
@@ -852,6 +936,10 @@ class Putaran:
         # WRITE: usulkan saja.
         if write_dipakai:
             return "Satu usulan tulis per langkah. Tunggu keputusan pengguna atas kartu sebelumnya.", True, write_dipakai
+        if t.periksa:
+            alasan = t.periksa(sisa)
+            if alasan:
+                return f"Tidak ada kartu: {alasan}", True, write_dipakai
         pr = self.registri.ambil(t.pratinjau)
         try:
             pr_jalur, _ = pr.jalur_konkret(c.masukan)
@@ -874,7 +962,15 @@ class Putaran:
             return _ringkas({"status": jbp.status, "pratinjau": jbp.isi,
                              "catatan": "Pratinjau menolak; tidak ada kartu. Jelaskan alasannya ke pengguna."}), True, True
 
-        dokumen = await self._dokumen_kartu(t, c.masukan, pelaksana, dok_sekarang)
+        if t.dokumen_pratinjau:
+            try:
+                dokumen, masalah = await t.dokumen_pratinjau(sisa, jbp.isi, pelaksana)
+            except Exception as ex:  # noqa: BLE001 -- ringkasan wajib untuk kartu ini: gagal = tanpa kartu (bukan kartu buta)
+                dokumen, masalah = None, f"ringkasan Tinjau gagal dibaca ({type(ex).__name__})"
+            if masalah:
+                return _ringkas({"pratinjau": jbp.isi, "catatan": f"Tidak ada kartu: {masalah} Jelaskan ke pengguna."}), True, True
+        else:
+            dokumen = await self._dokumen_kartu(t, c.masukan, pelaksana, dok_sekarang)
         jejak.update(isi=jbp.isi, dokumen=dokumen)
         lama = sesi.kartu_menunggu()
         if lama is not None:
@@ -883,7 +979,8 @@ class Putaran:
             await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_basi",
                                               tool=lama.tool, kartu_id=lama.kartu_id, payload_hash=lama.payload_hash))
         k = Kartu(sesi_id=sesi.sesi_id, tool=t.nama, metode=t.metode, jalur=jalur, payload=sisa,
-                  pratinjau=jbp.isi, judul=t.judul_kartu or t.nama, tool_use_id=c.id, dokumen=dokumen)
+                  pratinjau=jbp.isi, judul=t.judul_kartu or t.nama, tool_use_id=c.id, dokumen=dokumen,
+                  lampiran=[x["id"] for x in sesi.lampiran if x.get("status") == "staging"] if t.lampiran_ke else [])
         tak_dicatat = _cek_tak_didukung(t, sesi)
         sesi.kartu[k.kartu_id] = k
         ev_kartu = {"jenis": "kartu", **k.untuk_klien(), "ubah": _uk.daftar_medan(t.skema, k.payload, t.param_jalur())}
