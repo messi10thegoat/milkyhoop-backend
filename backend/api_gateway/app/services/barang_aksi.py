@@ -319,6 +319,12 @@ def rencana_ubah(lama: Optional[dict], baru: dict) -> dict:
     return _hasil([], {"perubahan": perubahan, "efek": []}, per)
 
 
+def _baris_dimensi(medan: str, dari: str, ke: str) -> dict:
+    """medan = kunci kolom (tetap); label = teks tampil (LABEL_MEDAN, seragam detail) + bentuk LR.baris."""
+    from . import label_rencana as LR
+    return {**LR.baris(medan, LABEL_MEDAN.get(medan, medan), dari, ke, dari, ke), "medan": medan, "dari": dari, "ke": ke}
+
+
 def rinci_dimensi(lama: dict, baru: dict) -> list:
     """V517: perubahan Berat / Dimensi / Min jual / Min beli sebagai teks server ("2 kg", "10 × 20 × 5 cm", "6 Pcs"). Hanya medan terkirim yang berbeda."""
     from . import dimensi_barang as DIMB
@@ -332,10 +338,10 @@ def rinci_dimensi(lama: dict, baru: dict) -> list:
     hasil = []
     for medan, kunci in (("berat", "berat_text"), ("dimensi", "dimensi_text")):
         if (t0[kunci] or "") != (t1[kunci] or ""):
-            hasil.append({"medan": medan, "dari": t0[kunci] or "", "ke": t1[kunci] or ""})
+            hasil.append(_baris_dimensi(medan, t0[kunci] or "", t1[kunci] or ""))
     for medan in ("min_qty_jual", "min_qty_beli"):
         if medan in kirim and qty(lama.get(medan)) != qty(kirim[medan]):
-            hasil.append({"medan": medan, "dari": qty(lama.get(medan)), "ke": qty(kirim[medan])})
+            hasil.append(_baris_dimensi(medan, qty(lama.get(medan)), qty(kirim[medan])))
     return hasil
 
 

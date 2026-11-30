@@ -1,7 +1,8 @@
 """Unggah GAMBAR barang (28 Nov 2026; GO pemilik via MASTER; tanpa migrasi: kolom products.image_url sudah ada). Flag gelap `gambar_barang_v1`.
 Keamanan: JPEG/PNG/WebP saja, ditentukan dari TANDA TANGAN BYTE (bukan nama/Content-Type klien); maks 2 MB; nama acak sha256 isi; disimpan di
 MinIO <tenant>/barang/ (bukan disk kontainer, tak pernah dieksekusi/dirender server). image_url tersimpan = "s3:<path>"; keluaran = URL bertanda tangan
-berumur 1 jam (url lama non-s3 dikembalikan apa adanya).\nBUG-478: keluaran = path gateway /api/items/{id}/image (stream ber-auth), bukan presign MinIO."""
+berumur 1 jam (url lama non-s3 dikembalikan apa adanya).
+BUG-478: keluaran = path gateway /api/items/{id}/image (stream ber-auth), bukan presign MinIO."""
 import hashlib
 from typing import Optional
 

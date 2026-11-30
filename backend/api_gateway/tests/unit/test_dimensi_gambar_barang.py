@@ -142,3 +142,12 @@ def test_bug478_stream_pagar_tenant(monkeypatch):
     monkeypatch.setattr(R, "get_db_connection", k)
     r = jalan(R.baca_gambar_barang(None, "00000000-0000-0000-0000-000000000001"))
     assert r.media_type == "image/png" and r.headers["cache-control"].startswith("private")
+
+
+def test_rinci_dimensi_label_tampil_r174():
+    """TESTER r174: Tinjau menampilkan kunci kolom mentah; tiap baris wajib memuat label tampil, medan tetap."""
+    from app.services.barang_aksi import rinci_dimensi
+    r = rinci_dimensi({"base_unit": "Pcs"}, {"weight": 1.5, "weight_unit": "kg", "min_qty_jual": 12})
+    lab = {b["medan"]: b["label"] for b in r}
+    assert lab.get("berat") == "Berat" and lab.get("min_qty_jual") == "Min jual"
+    assert all(b["after_text"] == b["ke"] for b in r)
