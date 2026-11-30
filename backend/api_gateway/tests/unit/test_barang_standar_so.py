@@ -178,7 +178,7 @@ def test_bisa_dijual_satu_hitung_per_halaman_bukan_n_plus_1(monkeypatch):
         jumlah[n] = len(c.panggil)
         assert len(hit) == 1 and len(hit[0]) == n   # hanya barang dilacak, satu panggilan
         assert all(x.bisa_dijual is None for x in r.items if x.item_type == "non_inventory")
-    assert jumlah[1] == jumlah[40] == 2             # hitung + halaman, tak tumbuh dengan jumlah baris
+    assert jumlah[1] == jumlah[40] == 3             # hitung + halaman + kamus satuan (satu kueri tetap), tak tumbuh dengan jumlah baris
 
 
 def test_stok_baris_kueri_tetap_untuk_banyak_barang():
