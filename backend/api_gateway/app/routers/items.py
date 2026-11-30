@@ -1090,7 +1090,7 @@ async def tulis_barang_baru(conn, ctx: dict, body: CreateItemRequest, user_id, u
             body.sales_price,
             body.purchase_price,
             body.sales_price,  # harga_jual = sales_price for backwards compat
-            body.image_url,
+            None,  # image_url: hanya lewat POST /items/{id}/image
             body.reorder_level,
             body.preferred_vendor_id,
             body.sales_account_id,
@@ -1521,7 +1521,7 @@ async def update_item(request: Request, item_id: UUID, body: UpdateItemRequest, 
                 "purchase_tax_id": "purchase_tax_id",
                 "sales_price": "sales_price",
                 "purchase_price": "purchase_price",
-                "image_url": "image_url",
+                # image_url: hanya lewat POST/DELETE /items/{id}/image (server penentu; PUT tak menimpa)
                 "reorder_level": "reorder_level",
                 "preferred_vendor_id": "preferred_vendor_id",
                 # New fields for QB/Xero/Zoho compatibility
