@@ -96,7 +96,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def _is_milkybook_pekerja(self, path: str, method: str) -> bool:
         """Rute MESIN pekerja Mac MilkyBook (mode langganan; PEMILIK LANGSUNG 1 Des via MASTER): tanpa token PENGGUNA; rute itu sendiri
         mewajibkan X-Pekerja-Token (banding waktu-konstan). HANYA POST pada 3 pola persis ini."""
-        return method == "POST" and bool(re.match(r"^/api/milkybook/pekerja/(ambil|detak|hasil/[0-9a-f]{32})$", path))
+        return method == "POST" and bool(re.match(r"^/api/milkybook/pekerja/(ambil|detak|hasil/[^/]+)$", path))
 
     def _is_device_ws_endpoint(self, path: str) -> bool:
         """Check if path matches Device WebSocket endpoint"""
