@@ -374,3 +374,35 @@ async def test_galat_model_ditulis_ke_log(caplog):
         ev = await _giliran(p, s, be_beli())
     assert any(e.get("kode") == "model_lain" for e in ev)
     assert any("galat model sesi=s11" in r.getMessage() and "AuthenticationError 401" in r.getMessage() for r in caplog.records)
+
+
+# ---------------------------------------------------------------- BUG-491: duplikat nomor faktur vendor = PERINGATAN (ikut Accurate)
+def _be_daftar(isi, status=200):
+    be = be_beli()
+    be.rute[("GET", "/api/bills")] = JawabanBE(status, isi)
+    return be
+
+
+async def _kartu_dengan(be):
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau")])
+    s = Sesi("s12", "kaos-biru-konveksi", "u1")
+    await _giliran(p, s, be)
+    return s.kartu_menunggu()
+
+
+async def test_bug491_ref_vendor_sama_peringatan_tinggi_kartu_tetap_lahir():
+    be = _be_daftar({"items": [{"id": "b0", "invoice_number": "PI-2611-0001", "ref_no": " inv-77 ", "status": "draft"}]})
+    k = await _kartu_dengan(be)
+    assert k is not None
+    pr = k.dokumen["peringatan"]
+    assert len(pr) == 1 and pr[0]["kode"] == "DUPLIKAT_REF_VENDOR" and pr[0]["tingkat"] == "tinggi" and "PI-2611-0001" in pr[0]["pesan"]
+    q = next(c for c in be.panggilan if c["jalur"] == "/api/bills")["query"]
+    assert q["vendor_id"] == VID and q["search"] == "INV-77"
+
+
+async def test_bug491_batal_atau_ref_mirip_atau_tanpa_izin_tanpa_peringatan():
+    for isi, st in [({"items": [{"invoice_number": "PI-1", "ref_no": "INV-77", "status": "void"}]}, 200),
+                    ({"items": [{"invoice_number": "PI-2", "ref_no": "INV-770", "status": "draft"}]}, 200),
+                    ({"detail": "Forbidden"}, 403)]:
+        k = await _kartu_dengan(_be_daftar(isi, st))
+        assert k is not None and k.dokumen["peringatan"] == []

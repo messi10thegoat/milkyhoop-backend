@@ -93,10 +93,36 @@ async def dokumen_pembelian(payload: dict, pratinjau: dict, pelaksana) -> tuple:
         baris.append({"nama": nama, "kode": m.get("item_code") or m.get("sku") or None,
                       "qty": h.get("qty"), "satuan": it.get("unit"), "harga": h.get("price"),
                       "subtotal": h.get("total") if h.get("total") is not None else h.get("subtotal")})
+    peringatan = [p for p in (d.get("peringatan") or []) if isinstance(p, dict)]
+    dup = await _cek_duplikat(payload, pelaksana)
+    if dup:
+        peringatan.append(dup)
     return {"vendor": {"nama": v.get("name"), "kode": v.get("code")}, "ref_no": payload.get("ref_no"),
             "issue_date": payload.get("issue_date"), "due_date": payload.get("due_date"), "baris": baris,
             "subtotal": d.get("subtotal"), "diskon": d.get("discount_amount"), "pajak": d.get("tax_amount"),
-            "total": d.get("total_amount", d.get("grand_total"))}, None
+            "total": d.get("total_amount", d.get("grand_total")), "peringatan": peringatan}, None
+
+
+async def _cek_duplikat(payload: dict, pelaksana) -> Optional[dict]:
+    """BUG-491 (ikut Accurate: PERINGATAN, tak memblok): vendor yang sama + nomor faktur vendor (ref_no) sama persis (abaikan huruf
+    besar/spasi) pada tagihan yang tidak batal -> peringatan tingkat tinggi di kartu. Baca gagal/tanpa izin = tanpa peringatan."""
+    ref = (payload.get("ref_no") or "").strip()
+    if not ref:
+        return None
+    try:
+        jb = await pelaksana.kirim("GET", "/api/bills", query={"vendor_id": payload["vendor_id"], "search": ref, "limit": 20})
+    except Exception:  # noqa: BLE001
+        return None
+    isi = jb.isi if isinstance(jb.isi, dict) else {}
+    daftar = isi.get("items") or _data(isi).get("items") or []
+    norm = lambda x: " ".join(str(x or "").split()).casefold()  # noqa: E731
+    sama = [b for b in daftar if isinstance(b, dict) and norm(b.get("ref_no")) == norm(ref)
+            and str(b.get("status") or "").lower() not in ("void", "voided", "batal", "cancelled")]
+    if jb.status >= 400 or not sama:
+        return None
+    nomor = ", ".join(str(b.get("invoice_number") or b.get("id")) for b in sama[:3])
+    return {"kode": "DUPLIKAT_REF_VENDOR", "medan": "ref_no", "tingkat": "tinggi",
+            "pesan": f"Nomor faktur vendor {ref} sudah tercatat untuk vendor ini: {nomor}. Pastikan bukan faktur ganda."}
 
 
 SKEMA_VENDOR = _obj({
