@@ -45,6 +45,8 @@ SKEMA_DRAF = _obj({
     "notes": S("Catatan singkat, mis. nama berkas sumber"),
     "status": {"type": "string", "enum": ["draft"], "description": "Selalu draft"},
     "items": {"type": "array", "items": _BARIS},
+    "lampiran_ids": {"type": "array", "items": {"type": "string"},
+                     "description": "Id dokumen sumber faktur INI saja (dari [lampiran_id: ...] di pesan). Satu faktur per dokumen."},
 }, ["vendor_id", "due_date", "status", "items"])
 
 

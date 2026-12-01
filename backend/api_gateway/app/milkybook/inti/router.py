@@ -360,7 +360,7 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
 
         async def kerja(s):
             meta = await LAMP.simpan_ke_sesi(gudang, s, daftar)
-            blok = [LAMP.blok_model(d) for d in daftar]
+            blok = [x for d, m in zip(daftar, meta) for x in (LAMP.label_id(m), LAMP.blok_model(d))]
             pen = LAMP.penanda(meta)
             try:
                 return await asyncio.wait_for(

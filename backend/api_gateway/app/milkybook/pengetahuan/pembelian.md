@@ -12,6 +12,6 @@ Langkah:
    Faktur HANYA diusulkan sesudah vendor & SEMUA barang sudah ada. Bila pengguna menolak membuat vendor/barang: faktur tidak dibuat; katakan jujur.
 4. Pajak: `opsi_pajak` direction=input. Isi tax_code_id/tax_rate hanya bila dokumen memuat pajak.
 5. Jatuh tempo tidak tertulis: tanyakan, atau pakai tanggal faktur bila tertulis "tunai/cash".
-6. `buat_faktur_pembelian_draf` status "draft". Kartu Tinjau memuat vendor & barang yang DICOCOKKAN dan angka server.
+6. `buat_faktur_pembelian_draf` status "draft". Isi `lampiran_ids` = id dokumen sumber faktur INI saja (lihat [lampiran_id: ...] di pesan). Beberapa dokumen = satu faktur per dokumen, berurutan (kartu berikut sesudah keputusan kartu sebelumnya). Kartu Tinjau memuat vendor & barang yang DICOCOKKAN dan angka server.
    Bila total server berbeda dari total di dokumen, sebutkan selisihnya (angka dari kartu/dokumen, tanpa menghitung sendiri).
 Hasil Setuju = DRAF saja (belum masuk hutang/stok); nota yang diunggah otomatis dilampirkan ke faktur. Posting dilakukan di halaman faktur.

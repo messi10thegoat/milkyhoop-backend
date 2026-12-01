@@ -64,8 +64,14 @@ def blok_model(b: dict) -> dict:
     return {"type": "image", "source": {"type": "base64", "media_type": b["jenis"], "data": data}}
 
 
+def label_id(m: dict) -> dict:
+    """Teks pendamping SEBELUM tiap blok berkas: id lampiran untuk `lampiran_ids` tool tulis (BUG-489). Teks, jadi TETAP di riwayat
+    sesudah blok berkas dibuang -> model tetap tahu id tiap dokumen di giliran berikutnya."""
+    return {"type": "text", "text": f"[lampiran_id: {m['id']} · {m['nama']}]"}
+
+
 def penanda(daftar: List[dict]) -> str:
-    return "[lampiran sudah dibaca; isinya tidak disimpan: " + ", ".join(f"{d['nama']} ({d['jenis']}, {d['ukuran']} B)" for d in daftar) + "]"
+    return "[lampiran sudah dibaca; isinya tidak disimpan: " + ", ".join(f"{d['nama']} ({d['jenis']}, {d['ukuran']} B, lampiran_id {d['id']})" for d in daftar) + "]"
 
 
 class Gudang(Protocol):

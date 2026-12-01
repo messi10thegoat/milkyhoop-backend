@@ -233,3 +233,68 @@ async def test_flag_absen_rute_tulis_pembelian_tak_diizinkan():
     assert (await nyala(["/api/bills/v2"], "POST")) == {"/api/bills/v2": True}
     tools_mati = {t.nama for t in await Registri(semua()).tools_untuk(mati)}
     assert "buat_faktur_pembelian_draf" not in tools_mati and "buat_vendor" not in tools_mati and "cari_vendor" in tools_mati
+
+
+# ---------------------------------------------------------------- BUG-489: lampiran milik SATU kartu
+PDF2 = b"%PDF-1.7\n" + b"y" * 120
+
+
+async def _sesi_dua_berkas(gudang):
+    s = Sesi("s2", "kaos-biru-konveksi", "u1")
+    await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota-a.pdf", PDF), ("nota-b.pdf", PDF2)]))
+    return s
+
+
+async def test_bug489_dua_nota_dua_faktur_lampiran_tak_tertukar():
+    gudang = L.GudangMemori()
+    be = be_beli()
+    s = await _sesi_dua_berkas(gudang)
+    ida, idb = s.lampiran[0]["id"], s.lampiran[1]["id"]
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", {**DRAF, "lampiran_ids": [ida]})), teks("tinjau a"), teks("a tersimpan"),
+                  panggil(("buat_faktur_pembelian_draf", {**DRAF, "ref_no": "INV-78", "lampiran_ids": [idb]})), teks("tinjau b"), teks("b tersimpan")],
+                 gudang)
+    await _giliran(p, s, be)
+    ka = s.kartu_menunggu()
+    assert ka.lampiran == [ida] and "lampiran_ids" not in ka.payload
+    await _setujui(p, s, ka.kartu_id, be)
+    await _giliran(p, s, be, "lanjut nota b")
+    kb = s.kartu_menunggu()
+    assert kb.lampiran == [idb]
+    await _setujui(p, s, kb.kartu_id, be)
+    assert [b["nama"] for b in be.berkas] == ["nota-a.pdf", "nota-b.pdf"]          # tiap faktur SATU nota miliknya
+    badan = [c["badan"] for c in be.panggilan if c["jalur"] in ("/api/bills/calculate", "/api/bills/v2")]
+    assert badan and all(b"lampiran_ids" not in (b if isinstance(b, bytes) else json.dumps(b or {}).encode()) for b in badan)              # lampiran_ids tak pernah dikirim ke BE uang
+
+
+async def test_bug489_beberapa_berkas_tanpa_lampiran_ids_ditolak():
+    gudang = L.GudangMemori()
+    be = be_beli()
+    s = await _sesi_dua_berkas(gudang)
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("maaf")], gudang)
+    await _giliran(p, s, be)
+    assert s.kartu_menunggu() is None
+    assert not [c for c in be.panggilan if c["jalur"] == "/api/bills/calculate"]
+
+
+async def test_bug489_id_asing_atau_sudah_diklaim_ditolak():
+    gudang = L.GudangMemori()
+    be = be_beli()
+    s = await _sesi_dua_berkas(gudang)
+    ida = s.lampiran[0]["id"]
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", {**DRAF, "lampiran_ids": ["bukan-id"]})), teks("maaf"),
+                  panggil(("buat_faktur_pembelian_draf", {**DRAF, "lampiran_ids": [ida]})), teks("tinjau"),
+                  panggil(("buat_faktur_pembelian_draf", {**DRAF, "ref_no": "X", "lampiran_ids": [ida]})), teks("maaf2")], gudang)
+    await _giliran(p, s, be)
+    assert s.kartu_menunggu() is None                                                 # id asing
+    await _giliran(p, s, be, "pakai a")
+    k1 = s.kartu_menunggu()
+    assert k1.lampiran == [ida]
+    await _setujui(p, s, k1.kartu_id, be)
+    await _giliran(p, s, be, "lagi a")
+    assert s.kartu_menunggu() is None                                                 # id a sudah diklaim faktur pertama
+
+
+def test_label_id_tetap_teks_dan_penanda_memuat_id():
+    m = {"id": "abc123", "nama": "nota.pdf", "jenis": "application/pdf", "ukuran": 9}
+    assert L.label_id(m) == {"type": "text", "text": "[lampiran_id: abc123 · nota.pdf]"}
+    assert "lampiran_id abc123" in L.penanda([m])

@@ -17,7 +17,7 @@ import json
 import re
 from datetime import date, timedelta
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import aliran, harga_sasaran, penjaga_angka, penjaga_tanggal, ringkas, ubah_kartu as _uk
 from .audit import BarisAudit, PenulisAudit
@@ -257,6 +257,24 @@ def buang_medan_tak_berubah(payload: dict, sekarang: dict) -> dict:
 
 
 _JENIS_BLOK_BERKAS = ("image", "document")
+
+
+def pilih_lampiran(sesi, ids) -> Tuple[List[str], Optional[str]]:
+    """BUG-489: lampiran milik SATU kartu (bukan semua staging sesi). -> (id terpilih, alasan tolak | None).
+    Sah = staging di sesi ini DAN belum diklaim kartu lain yang belum ditolak/basi. ids absen: tepat 1 bebas -> itu; 0 -> []; >1 -> tolak."""
+    klaim = {lid for kk in sesi.kartu.values() if kk.status not in (StatusKartu.DITOLAK, StatusKartu.BASI) for lid in (kk.lampiran or [])}
+    bebas = [x["id"] for x in sesi.lampiran if x.get("status") == "staging" and x["id"] not in klaim]
+    if ids is None:
+        if len(bebas) > 1:
+            return [], ("ada beberapa dokumen terlampir; isi lampiran_ids dengan id dokumen untuk faktur ini saja "
+                        "(lihat [lampiran_id: ...] di pesan pengguna).")
+        return bebas, None
+    if not isinstance(ids, list) or any(not isinstance(i, str) for i in ids):
+        return [], "lampiran_ids harus daftar id teks."
+    asing = [i for i in ids if i not in bebas]
+    if asing:
+        return [], f"lampiran_ids tidak dikenal atau sudah dipakai faktur lain: {', '.join(asing)}."
+    return list(dict.fromkeys(ids)), None
 
 
 def buang_blok_berkas(sesi, penanda: str) -> int:
@@ -914,6 +932,12 @@ class Putaran:
             jalur, sisa = t.jalur_konkret(c.masukan)
         except ValueError as ex:
             return f"Masukan tidak sah: {ex}", True, write_dipakai
+        lampiran_kartu: List[str] = []
+        if t.lampiran_ke:
+            sisa = dict(sisa)
+            lampiran_kartu, alasan_lamp = pilih_lampiran(sesi, sisa.pop("lampiran_ids", None))
+            if alasan_lamp:
+                return f"Tidak ada kartu: {alasan_lamp}", True, write_dipakai
 
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=t.nama, kelas=t.kelas.value))
         peristiwa.append({"jenis": "tool", "nama": t.nama, "kelas": t.kelas.value})
@@ -980,7 +1004,7 @@ class Putaran:
                                               tool=lama.tool, kartu_id=lama.kartu_id, payload_hash=lama.payload_hash))
         k = Kartu(sesi_id=sesi.sesi_id, tool=t.nama, metode=t.metode, jalur=jalur, payload=sisa,
                   pratinjau=jbp.isi, judul=t.judul_kartu or t.nama, tool_use_id=c.id, dokumen=dokumen,
-                  lampiran=[x["id"] for x in sesi.lampiran if x.get("status") == "staging"] if t.lampiran_ke else [])
+                  lampiran=lampiran_kartu)
         tak_dicatat = _cek_tak_didukung(t, sesi)
         sesi.kartu[k.kartu_id] = k
         ev_kartu = {"jenis": "kartu", **k.untuk_klien(), "ubah": _uk.daftar_medan(t.skema, k.payload, t.param_jalur())}
