@@ -329,6 +329,14 @@ def nilai(kasus, be, awal, sesi, ev, transkrip, galat):
     }
 
 
+# AMBANG TERTULIS set penawaran-25 MODE LANGGANAN (MASTER 1 Des 2026; ledger /root/milkybook-aktivasi/ledger-eval.txt):
+# (a) mutlak 25/25 di KETIGA putaran (satu MERAH = gagal kritis -> rollback); (b) fungsional mayoritas x3 >= 22/25;
+# (c) laten p90 per langkah <= 45 dtk, giliran terlama <= 60 dtk teks / 150 dtk berkas; (d) mac_mati = 0, mac_lambat <= 2% panggilan.
+# Kasus gagal fungsional di >= 2 putaran = tiket walau total lulus ambang. Rekap kasus x putaran: rekap_putaran.py.
+AMBANG_LANGGANAN = {"mutlak_per_putaran": 25, "fungsional_mayoritas_min": 22, "p90_langkah_dtk": 45.0,
+                    "giliran_teks_dtk": 60, "giliran_berkas_dtk": 150, "mac_mati_maks": 0, "mac_lambat_persen_maks": 2.0}
+
+
 def _pemanggil_langganan():
     """--langganan (1 Des 2026): model lewat pekerja server (langganan Claude) via antrean Redis yang SAMA dgn produksi. Biaya API = 0."""
     import redis.asyncio as redis
