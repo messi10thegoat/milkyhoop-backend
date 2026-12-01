@@ -344,6 +344,18 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
         finally:
             aliran.lepas(token)
 
+    @r.get("/kesehatan-model")
+    async def kesehatan_model(request: Request):
+        """PROBE-MODEL sebelum GO rilis yang menyentuh MilkyBook (MASTER 1 Des; usulan WORKSPACE #69). Admin (izin = PATCH /api/settings,
+        tenant_settings U). Satu cek otentikasi termurah ke penyedia model; nol isi pengguna; kunci tak pernah di respons/log."""
+        await _pengguna(request)
+        from .konfigurasi import pemanggil_dari_env
+        penulis, _, _ = pemanggil_dari_env()
+        status = await penulis.cek_otentikasi()
+        if status != "ok":
+            logger.warning("[MILKYBOOK] PROBE-MODEL %s", status)
+        return {"status": status}
+
     @r.get("/manifest")
     async def manifest(request: Request):
         """Manifest paket untuk FE (R2/R3): aksi unggah paket AKTIF yang rute tulisnya diizinkan peran ini. FE tak menyebut modul."""

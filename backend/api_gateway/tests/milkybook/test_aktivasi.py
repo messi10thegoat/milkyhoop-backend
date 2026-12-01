@@ -21,7 +21,8 @@ def test_main_memasang_router_milkybook():
     assert re.search(r'app\.include_router\(milkybook_router\(\), prefix="/api/milkybook"', _src("app/main.py"))
 
 
-IZIN_V2 = {"/api/milkybook/sesi/{sesi_id}/pesan-dokumen": ("purchase_invoice", "C"),  # F pemilik LANGSUNG 1 Des: izin modul tujuan
+IZIN_V2 = {"/api/milkybook/kesehatan-model": ("tenant_settings", "U"),  # PROBE-MODEL admin = PATCH /api/settings
+           "/api/milkybook/sesi/{sesi_id}/pesan-dokumen": ("purchase_invoice", "C"),  # F pemilik LANGSUNG 1 Des: izin modul tujuan
            "/api/milkybook/v2/pelanggan": ("customer", "R"),  # data master: izin modulnya sendiri
            "/api/milkybook/v2/barang": ("item", "R"),
            "/api/milkybook/v2/penawaran": ("quote", "C"),

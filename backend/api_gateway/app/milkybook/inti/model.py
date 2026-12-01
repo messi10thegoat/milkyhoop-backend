@@ -140,6 +140,16 @@ class PemanggilAnthropic:
         self.ttl_prefiks = ttl_prefiks
         self._client = anthropic.AsyncAnthropic(api_key=api_key) if api_key else anthropic.AsyncAnthropic()
 
+    async def cek_otentikasi(self) -> str:
+        """PROBE-MODEL (MASTER 1 Des): cek kunci termurah (daftar model, nol token, nol isi pengguna). -> "ok" | "galat:<jenis>".
+        Kunci tak pernah dikembalikan/dicatat."""
+        try:
+            await self._client.models.list(limit=1)
+            return "ok"
+        except Exception as e:  # noqa: BLE001
+            g = pilah_galat_sdk(e)
+            return f"galat:{g.jenis if g else 'lain'}:{(g.rinci if g else type(e).__name__)}"[:80]
+
     async def __call__(self, *, system, messages, tools, effort="medium") -> HasilModel:
         kw: Dict[str, Any] = dict(
             model=self.model,

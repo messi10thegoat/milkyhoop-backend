@@ -447,3 +447,32 @@ async def test_tool_tanpa_amplop_kartu_tanpa_medan_dokumen_kartu():
     ev = await _giliran(p, s, be)
     kartu_ev = next(e for e in ev if e["jenis"] == "kartu")
     assert "dokumen_kartu" not in kartu_ev
+
+
+
+# ---------------------------------------------------------------- PROBE-MODEL (MASTER 1 Des): kunci tak pernah keluar
+def test_cek_otentikasi_ok_dan_galat_tanpa_kunci():
+    import asyncio
+    from app.milkybook.inti.model import PemanggilAnthropic
+
+    class _Daftar:
+        def __init__(self, galat=None):
+            self.galat = galat
+
+        async def list(self, limit=1):
+            if self.galat:
+                raise self.galat
+
+    class _Klien:
+        def __init__(self, galat=None):
+            self.models = _Daftar(galat)
+
+    p = PemanggilAnthropic.__new__(PemanggilAnthropic)
+    p._client = _Klien()
+    assert asyncio.run(p.cek_otentikasi()) == "ok"
+    import anthropic
+    import httpx
+    galat = anthropic.AuthenticationError("invalid x-api-key sk-ant-RAHASIA", response=httpx.Response(401, request=httpx.Request("GET", "https://x")), body=None)
+    p._client = _Klien(galat)
+    hasil = asyncio.run(p.cek_otentikasi())
+    assert hasil.startswith("galat:") and "401" in hasil and "sk-ant" not in hasil and "RAHASIA" not in hasil

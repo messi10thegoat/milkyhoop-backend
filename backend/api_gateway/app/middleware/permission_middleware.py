@@ -37,7 +37,8 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/milkybook/sesi/[^/]+/antre/[^/]+$", ["DELETE"], "quote", "R"),  # #10 Esc: batalkan pesan antre (izin = pesan)
     (r"^/api/milkybook/sesi/[^/]+/berhenti$", ["POST"], "quote", "R"),  # tombol stop (izin = pesan)
     (r"^/api/milkybook/sesi$", ["GET"], "quote", "R"),  # daftar percakapan
-    (r"^/api/milkybook/manifest$", ["GET"], "quote", "R"),  # manifest paket (aksi unggah) — izin = daftar percakapan (butir 6)
+    (r"^/api/milkybook/manifest$", ["GET"], "quote", "R"),
+    (r"^/api/milkybook/kesehatan-model$", ["GET"], "tenant_settings", "U"),  # PROBE-MODEL: admin = izin PATCH /api/settings (butir 6)  # manifest paket (aksi unggah) — izin = daftar percakapan (butir 6)
     (r"^/api/milkybook/sesi/[^/]+$", ["PATCH"], "quote", "R"),  # ganti nama / arsip percakapan
     (r"^/api/milkybook/v2/pelanggan$", ["GET"], "customer", "R"),
     (r"^/api/milkybook/v2/barang$", ["GET"], "item", "R"),  # v2 cari barang + harga master + ukuran (flag milkybook_v2)
