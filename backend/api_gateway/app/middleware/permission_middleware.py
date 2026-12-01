@@ -31,7 +31,8 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     # Milkybook (24 Okt 2026, CONVERSATIONAL, paket aktivasi): percakapan = membaca/mengusulkan; setiap aksi BE di baliknya
     # dijalankan sebagai permintaan internal dengan token pengguna dan diperiksa pola rutenya sendiri. Huruf masuk = quote R (pilot).
     (r"^/api/milkybook/(sesi|sesi/[^/]+/pesan|kartu/[^/]+/(setuju|tolak|ubah))$", ["POST"], "quote", "R"),
-    (r"^/api/milkybook/sesi/[^/]+/pesan-dokumen$", ["POST"], "quote", "R"),  # 30 Nov pembelian: izin = /pesan (butir 6)
+    # F (PEMILIK LANGSUNG 1 Des, tabel 14 peran): unggah dokumen = izin MODUL TUJUAN paket penerima berkas (pembelian = Faktur Pembelian C).
+    (r"^/api/milkybook/sesi/[^/]+/pesan-dokumen$", ["POST"], "purchase_invoice", "C"),
     (r"^/api/milkybook/sesi/[^/]+$", ["GET"], "quote", "R"),  # #7 pulihkan percakapan (READ-authz: GET tak terpetakan = tertutup)
     (r"^/api/milkybook/sesi/[^/]+/antre/[^/]+$", ["DELETE"], "quote", "R"),  # #10 Esc: batalkan pesan antre (izin = pesan)
     (r"^/api/milkybook/sesi/[^/]+/berhenti$", ["POST"], "quote", "R"),  # tombol stop (izin = pesan)
@@ -1382,6 +1383,35 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/employee-advances/[^/]+/history$", ["GET"], "payroll", "R"),
 ]
 
+# F2 (PEMILIK LANGSUNG 1 Des, tabel 14 peran): rute agen MilkyBook BERSAMA = SALAH SATU izin modul paket aktif (penawaran R ATAU
+# faktur pembelian C). Diperiksa SEBELUM ROUTE_PERMISSIONS; baris lama (quote R) tetap ada di sana sebagai cadangan/penanda pola tulis.
+# Tool di balik percakapan tetap diperiksa per rute BE-nya sendiri (izin_rute_pengguna), jadi ATAU di sini tak memperluas TULIS apa pun.
+MILKYBOOK_ATAU: Tuple[Tuple[str, str], ...] = (("quote", "R"), ("purchase_invoice", "C"))
+ROUTE_PERMISSIONS_ATAU: List[Tuple[str, List[str], Tuple[Tuple[str, str], ...]]] = [
+    (r"^/api/milkybook/(sesi|sesi/[^/]+/pesan|kartu/[^/]+/(setuju|tolak|ubah))$", ["POST"], MILKYBOOK_ATAU),
+    (r"^/api/milkybook/sesi/[^/]+$", ["GET", "PATCH"], MILKYBOOK_ATAU),
+    (r"^/api/milkybook/sesi/[^/]+/antre/[^/]+$", ["DELETE"], MILKYBOOK_ATAU),
+    (r"^/api/milkybook/sesi/[^/]+/berhenti$", ["POST"], MILKYBOOK_ATAU),
+    (r"^/api/milkybook/sesi$", ["GET"], MILKYBOOK_ATAU),
+    (r"^/api/milkybook/manifest$", ["GET"], MILKYBOOK_ATAU),
+]
+_ATAU_TERKOMPILASI = [(re.compile(p), m, alt) for p, m, alt in ROUTE_PERMISSIONS_ATAU]
+
+
+def izin_atau_untuk_jalur(path: str, method: str) -> Optional[Tuple[Tuple[str, str], ...]]:
+    """Alternatif (modul, aksi) bila rute termasuk ROUTE_PERMISSIONS_ATAU; None = pakai ROUTE_PERMISSIONS biasa."""
+    for pola, metode, alt in _ATAU_TERKOMPILASI:
+        if method in metode and pola.match(path):
+            return alt
+    return None
+
+
+async def boleh_salah_satu(pe, ctx, alternatif) -> bool:
+    for modul, aksi in alternatif:
+        if await pe.can(ctx, aksi, modul):
+            return True
+    return False
+
 # READ default-open allowlist — for the STEP 2 default-closed flip (not yet built).
 # documents + document-intake are MULTI-DOCTYPE reads whose correct gate is per-doctype
 # handler-side READ filtering (mirrors the per-doctype write check in WRITE_EXEMPT); that
@@ -1587,8 +1617,10 @@ class PermissionMiddleware(BaseHTTPMiddleware):
                         },
                     )
 
-                # Check permission
-                allowed = await policy_engine.can(context, action, module)
+                # Check permission (F2: rute ATAU = salah satu izin modul paket aktif)
+                alternatif = izin_atau_untuk_jalur(path, method)
+                allowed = (await boleh_salah_satu(policy_engine, context, alternatif) if alternatif
+                           else await policy_engine.can(context, action, module))
 
                 if not allowed:
                     logger.warning(
@@ -1761,6 +1793,10 @@ async def izin_rute_pengguna(user: dict, jalur: List[str], method: str = "GET") 
     for j in jalur:
         if not ctx.membership_active or ctx.business_role_id is None:
             hasil[j] = False
+            continue
+        alternatif = izin_atau_untuk_jalur(j, method)
+        if alternatif:
+            hasil[j] = await boleh_salah_satu(pe, ctx, alternatif)
             continue
         perlu = izin_untuk_jalur(j, method)
         if perlu is None:

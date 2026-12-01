@@ -21,7 +21,8 @@ def test_main_memasang_router_milkybook():
     assert re.search(r'app\.include_router\(milkybook_router\(\), prefix="/api/milkybook"', _src("app/main.py"))
 
 
-IZIN_V2 = {"/api/milkybook/v2/pelanggan": ("customer", "R"),  # data master: izin modulnya sendiri
+IZIN_V2 = {"/api/milkybook/sesi/{sesi_id}/pesan-dokumen": ("purchase_invoice", "C"),  # F pemilik LANGSUNG 1 Des: izin modul tujuan
+           "/api/milkybook/v2/pelanggan": ("customer", "R"),  # data master: izin modulnya sendiri
            "/api/milkybook/v2/barang": ("item", "R"),
            "/api/milkybook/v2/penawaran": ("quote", "C"),
            "/api/milkybook/v2/biaya/pratinjau": ("expense", "R"),  # catat biaya: izin modul pengeluaran
@@ -53,3 +54,36 @@ def test_sdk_anthropic_dipin_sama_dengan_eval():
                   "opentelemetry-api==1.45.1", "truststore==0.10.5"):
         assert re.search(rf"^{re.escape(baris)}$", s, re.M), baris
     assert re.search(r"^idna==3\.20\b", s, re.M)
+
+
+
+# ---------------------------------------------------------------- F2 (pemilik LANGSUNG 1 Des): rute bersama = quote R ATAU purchase_invoice C
+class _Ctx:
+    business_role_code = "X"
+
+
+class _PE:
+    def __init__(self, izin):
+        self.izin = izin
+
+    async def can(self, ctx, aksi, modul):
+        return (modul, aksi) in self.izin
+
+
+def test_f2_rute_bersama_atau_dan_pesan_dokumen_modul_tujuan():
+    import asyncio
+    from app.middleware import permission_middleware as PM
+    alt = PM.izin_atau_untuk_jalur("/api/milkybook/sesi", "POST")
+    assert alt == (("quote", "R"), ("purchase_invoice", "C"))
+    for j, m in [("/api/milkybook/sesi", "GET"), ("/api/milkybook/manifest", "GET"), ("/api/milkybook/sesi/abc", "GET"),
+                 ("/api/milkybook/sesi/abc", "PATCH"), ("/api/milkybook/sesi/abc/pesan", "POST"), ("/api/milkybook/kartu/k1/setuju", "POST"),
+                 ("/api/milkybook/sesi/abc/berhenti", "POST"), ("/api/milkybook/sesi/abc/antre/x", "DELETE")]:
+        assert PM.izin_atau_untuk_jalur(j, m) == alt, (j, m)
+    assert PM.izin_atau_untuk_jalur("/api/milkybook/sesi/abc/pesan-dokumen", "POST") is None
+    assert PM.izin_untuk_jalur("/api/milkybook/sesi/abc/pesan-dokumen", "POST") == ("purchase_invoice", "C")
+    assert PM.izin_atau_untuk_jalur("/api/milkybook/v2/penawaran", "POST") is None
+
+    def jalan(izin):
+        return asyncio.run(PM.boleh_salah_satu(_PE(izin), _Ctx(), alt))
+    assert jalan({("quote", "R")}) and jalan({("purchase_invoice", "C")})
+    assert not jalan({("purchase_invoice", "R")}) and not jalan(set())
