@@ -122,9 +122,19 @@ class Tool:
 
 @dataclass
 class Paket:
+    """Paket modul = PLUG-IN (gold reference 1 Des): inti tak tahu nama modul. Modul baru = paket/<modul>.py + pengetahuan + 1 baris
+    paket/__init__.py; berkas inti/ tersentuh = 0."""
     modul: str
     tools: List[Tool]
-    pengetahuan: str = ""  # isi kartu pengetahuan (markdown), dimuat utuh di system
+    pengetahuan: str = ""  # isi kartu pengetahuan (markdown), dimuat di system HANYA bila paket aktif
+    # flag tenant (tenant_features); None = selalu aktif. Paket mati: tool, pengetahuan, rute_flag, dan terima_berkas tak berlaku.
+    flag: Optional[str] = None
+    # (metode, jalur) rute TULIS milik paket yang ditolak bila flag paket absen (izin_berfitur).
+    rute_flag: frozenset = frozenset()
+    # Paket menerima lampiran berkas (pesan-dokumen): {"teks_bawaan", "aksi": {"id","judul"}, "rute_izin": (metode, jalur)}.
+    terima_berkas: Optional[dict] = None
+    # Modul izin tujuan (putusan pemilik LANGSUNG 1 Des: izin MilkyBook = izin modul tujuan per paket), mis. ("purchase_invoice", "C").
+    izin_modul: Optional[Tuple[str, str]] = None
 
     def __post_init__(self):
         nama = [t.nama for t in self.tools]
@@ -199,8 +209,24 @@ class Registri:
     def ambil(self, nama: str) -> Optional[Tool]:
         return self._indeks.get(nama)
 
-    def pengetahuan(self) -> str:
-        return "\n\n".join(p.pengetahuan for p in self.paket if p.pengetahuan)
+    def aktif(self, fitur: Optional[Iterable[str]] = None) -> List[Paket]:
+        """Paket aktif untuk himpunan flag tenant. fitur None = tak diketahui (tes/alat) -> semua paket (perilaku lama)."""
+        if fitur is None:
+            return list(self.paket)
+        f = set(fitur)
+        return [p for p in self.paket if p.flag is None or p.flag in f]
+
+    def pengetahuan(self, fitur: Optional[Iterable[str]] = None) -> str:
+        return "\n\n".join(p.pengetahuan for p in self.aktif(fitur) if p.pengetahuan)
+
+    def rute_mati(self, fitur: Iterable[str]) -> set:
+        """Rute tulis paket yang flag-nya absen."""
+        hidup = {p.modul for p in self.aktif(fitur)}
+        return {r for p in self.paket if p.modul not in hidup for r in p.rute_flag}
+
+    def penerima_berkas(self, fitur: Iterable[str]) -> Optional[Paket]:
+        """Paket aktif pertama yang menerima lampiran berkas (urutan paket tetap); None = pesan-dokumen mati."""
+        return next((p for p in self.aktif(fitur) if p.terima_berkas), None)
 
     async def tools_untuk(self, izin_fn: IzinFn, gap_mendarat: Sequence[str] = ()) -> List[Tool]:
         """Daftar tool efektif untuk satu pengguna pada satu giliran.
@@ -212,7 +238,7 @@ class Registri:
         """
         mendarat = set(gap_mendarat)
         kandidat: List[Tool] = []
-        for p in self.paket:
+        for p in self.aktif(getattr(izin_fn, "fitur", None)):
             for t in p.tools:
                 belum = [g for g in t.butuh if g not in mendarat]
                 if belum and t.kelas == Kelas.WRITE:

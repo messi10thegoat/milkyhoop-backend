@@ -145,6 +145,12 @@ TOOLS = [
 _BERKAS_PENGETAHUAN = os.path.join(os.path.dirname(__file__), "..", "pengetahuan", "pembelian.md")
 
 
+TERIMA_BERKAS = {"teks_bawaan": "Catat pembelian dari dokumen ini.",
+                 "aksi": {"id": "fbeli", "judul": "Catat faktur pembelian"},
+                 "rute_izin": ("POST", "/api/bills/v2")}
+
+
 def paket() -> Paket:
     with open(_BERKAS_PENGETAHUAN, encoding="utf-8") as f:
-        return Paket("pembelian", TOOLS, f.read())
+        return Paket("pembelian", TOOLS, f.read(), flag=FLAG, rute_flag=frozenset(RUTE_FLAG), terima_berkas=TERIMA_BERKAS,
+                     izin_modul=("purchase_invoice", "C"))

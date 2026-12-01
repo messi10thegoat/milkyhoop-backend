@@ -58,15 +58,29 @@ class UbahKartu(BaseModel):
     payload: dict  # payload kartu LENGKAP sesudah diedit FE (#8)
 
 
-def izin_berfitur(izin, fitur: set):
-    """Rute tulis paket pembelian (paket/pembelian.RUTE_FLAG) hanya diizinkan bila flag tenant nyala (absen = mati)."""
-    from ..paket import pembelian as _PB
-    if _PB.FLAG in fitur:
-        return izin
+_REGISTRI_RUTE = None
+
+
+def _registri_rute():
+    """Registri paket untuk keputusan rute (flag/berkas) TANPA membuat Putaran (tanpa kunci model). Dibuat sekali."""
+    global _REGISTRI_RUTE
+    if _REGISTRI_RUTE is None:
+        from ..paket import semua
+        from .registri import Registri
+        _REGISTRI_RUTE = Registri(semua())
+    return _REGISTRI_RUTE
+
+
+def izin_berfitur(izin, fitur: set, registri=None):
+    """Generik per paket (plug-in): rute tulis paket yang flag-nya absen ditolak; fungsi izin MEMBAWA `.fitur` supaya registri
+    menyaring tool DAN pengetahuan paket per tenant (pengetahuan paket mati tak masuk prompt)."""
+    reg = registri or _registri_rute()
+    mati = reg.rute_mati(fitur)
 
     async def izin_saring(jalur, metode):
         hasil = await izin(jalur, metode)
-        return {j: (v and (metode, j) not in _PB.RUTE_FLAG) for j, v in hasil.items()}
+        return {j: (v and (metode, j) not in mati) for j, v in hasil.items()}
+    izin_saring.fitur = frozenset(fitur)
     return izin_saring
 
 
@@ -77,7 +91,6 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
     app_fn() -> app FastAPI; izin_fn_untuk(user) -> IzinFn; flag_fn(tenant_id) -> awaitable bool;
     hari_ini_fn(tenant_id) -> awaitable date (tanggal bisnis tenant)."""
     r = APIRouter()
-    from ..paket import pembelian as _PB  # flag + rute tulis paket pembelian (impor ringan, tanpa DB)
 
     async def _fitur(tenant_id: str) -> set:
         return set(await fitur_fn(tenant_id)) if fitur_fn else set()
@@ -331,17 +344,36 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
         finally:
             aliran.lepas(token)
 
+    @r.get("/manifest")
+    async def manifest(request: Request):
+        """Manifest paket untuk FE (R2/R3): aksi unggah paket AKTIF yang rute tulisnya diizinkan peran ini. FE tak menyebut modul."""
+        user = await _pengguna(request)
+        fitur = request.state.mb_fitur
+        _, izin = _alat(request, user)
+        hasil = []
+        for p in _registri_rute().aktif(fitur):
+            tb = p.terima_berkas
+            if not tb:
+                continue
+            metode, jalur = tb["rute_izin"]
+            boleh = (await izin([jalur], metode)).get(jalur, False)
+            if boleh:
+                hasil.append({"modul": p.modul, "aksi_unggah": {"id": tb["aksi"]["id"], "judul": tb["aksi"]["judul"],
+                                                                 "teks_bawaan": tb["teks_bawaan"]}})
+        return {"paket": hasil}
+
     @r.post("/sesi/{sesi_id}/pesan-dokumen")
     async def pesan_dokumen(sesi_id: str, request: Request, teks: str = Form(""), id_pesan: Optional[str] = Form(None),
                             berkas: list[UploadFile] = File(...)):
-        """Pesan + lampiran (paket pembelian). Flag `milkybook_pembelian_v1` absen = 404. Sesi sibuk = 409 (tak antre: berkas
-        tak disimpan). Tipe dari tanda tangan byte; isi berkas hanya untuk giliran ini (riwayat model = penanda)."""
+        """Pesan + lampiran untuk paket AKTIF yang `terima_berkas` (plug-in; kini paket pembelian). Tak ada paket aktif = 404
+        fitur_mati. Sesi sibuk = 409 (tak antre: berkas tak disimpan). Tipe dari tanda tangan byte; isi berkas hanya untuk giliran ini."""
         user = await _pengguna(request)
-        if _PB.FLAG not in request.state.mb_fitur or gudang_fn is None:
+        penerima = _registri_rute().penerima_berkas(request.state.mb_fitur)
+        if penerima is None or gudang_fn is None:
             raise HTTPException(404, {"kode": "fitur_mati", "detail": "Tidak ditemukan"})
         if id_pesan is not None and not __import__("re").fullmatch(r"[A-Za-z0-9-]{8,64}", id_pesan):
             raise HTTPException(422, {"kode": "masukan_tidak_sah", "detail": "id_pesan tidak sah."})
-        teks = (teks or "").strip()[:8000] or "Catat pembelian dari dokumen ini."
+        teks = (teks or "").strip()[:8000] or penerima.terima_berkas["teks_bawaan"]
         mentah = []
         for f in berkas[: LAMP.MAKS_BERKAS + 1]:
             mentah.append((f.filename, await f.read(LAMP.MAKS_BYTE + 1)))

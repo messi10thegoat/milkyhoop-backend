@@ -231,8 +231,36 @@ async def test_flag_absen_rute_tulis_pembelian_tak_diizinkan():
     assert hasil == {"/api/bills/v2": False, "/api/sales-orders": True}
     nyala = izin_berfitur(izin_semua, {PB.FLAG})
     assert (await nyala(["/api/bills/v2"], "POST")) == {"/api/bills/v2": True}
-    tools_mati = {t.nama for t in await Registri(semua()).tools_untuk(mati)}
-    assert "buat_faktur_pembelian_draf" not in tools_mati and "buat_vendor" not in tools_mati and "cari_vendor" in tools_mati
+    reg = Registri(semua())
+    tools_mati = {t.nama for t in await reg.tools_untuk(mati)}
+    tools_nyala = {t.nama for t in await reg.tools_untuk(nyala)}
+    nama_beli = {t.nama for t in PB.TOOLS}
+    # paket mati (plug-in, gold reference 1 Des): SEMUA tool paket tak terlihat (dulu READ cari_vendor tetap tampil)
+    assert not (nama_beli & tools_mati) and {"cari_vendor", "buat_faktur_pembelian_draf", "buat_vendor"} <= tools_nyala
+    assert "buat_penawaran" in tools_mati                                            # paket tanpa flag tetap aktif
+
+
+def test_pengetahuan_paket_mati_tak_dimuat_ke_prompt():
+    reg = Registri(semua())
+    pb = next(p for p in reg.paket if p.modul == "pembelian")
+    kalimat = pb.pengetahuan.splitlines()[0]
+    assert kalimat not in reg.pengetahuan(set()) and kalimat in reg.pengetahuan({PB.FLAG})
+    p = _putaran([])
+    s_mati, _, h_mati = p._system_untuk(set())
+    s_nyala, _, h_nyala = p._system_untuk({PB.FLAG})
+    assert kalimat not in s_mati[0]["text"] and kalimat in s_nyala[0]["text"] and h_mati != h_nyala
+
+
+def test_paket_pembelian_plugin_dan_inti_tanpa_impor_pembelian():
+    reg = Registri(semua())
+    assert reg.penerima_berkas(set()) is None and reg.penerima_berkas({PB.FLAG}).modul == "pembelian"
+    pb = reg.penerima_berkas({PB.FLAG})
+    assert pb.flag == PB.FLAG and pb.izin_modul == ("purchase_invoice", "C") and pb.terima_berkas["aksi"]["id"] == "fbeli"
+    import pathlib
+    inti = pathlib.Path(__file__).resolve().parents[2] / "app" / "milkybook" / "inti"
+    for f in inti.glob("*.py"):
+        isi = f.read_text(encoding="utf-8")
+        assert "paket import pembelian" not in isi and "paket.pembelian" not in isi, f.name    # metrik: inti/ tak tahu modul
 
 
 # ---------------------------------------------------------------- BUG-489: lampiran milik SATU kartu

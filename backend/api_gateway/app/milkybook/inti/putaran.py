@@ -363,10 +363,8 @@ class Putaran:
         self.gap_mendarat = tuple(gap_mendarat)
         self.maks_langkah = maks_langkah
         self.effort = effort
-        teks = ATURAN_SISTEM + "\n\n# Pengetahuan modul\n\n" + registri.pengetahuan()
-        self.system = [{"type": "text", "text": teks}]
-        self.system_baca = [{"type": "text", "text": teks + ATURAN_MODE_BACA}]
-        self.prompt_hash = hashlib.sha256(teks.encode()).hexdigest()
+        self._system_cache: Dict[tuple, tuple] = {}
+        self.system, self.system_baca, self.prompt_hash = self._system_untuk(None)
         # Hibrida (24 Okt, syarat MASTER): model murah hanya untuk giliran BACA; tool WRITE tak pernah dikirim ke sana.
         self.pemanggil_baca = pemanggil_baca
         # Saklar mundur cepat (syarat MASTER): dibaca SETIAP giliran; False = Sonnet saja tanpa deploy kode.
@@ -375,6 +373,16 @@ class Putaran:
         self.batas_bulan = batas_bulan or (lambda tenant_id: None)
         # Meteran konteks: 100% = ambang peringkasan otomatis (bukan jendela model; pembukuan jauh lebih pendek dari coding).
         self.ringkas_pada = ringkas_pada
+
+    def _system_untuk(self, fitur) -> tuple:
+        """(system, system_baca, prompt_hash) untuk paket AKTIF (pengetahuan paket ber-flag mati TIDAK dimuat). Satu varian per
+        kombinasi paket aktif (cache prompt tetap stabil per tenant)."""
+        kunci = tuple(p.modul for p in self.registri.aktif(fitur))
+        if kunci not in self._system_cache:
+            teks = ATURAN_SISTEM + "\n\n# Pengetahuan modul\n\n" + self.registri.pengetahuan(fitur)
+            self._system_cache[kunci] = ([{"type": "text", "text": teks}], [{"type": "text", "text": teks + ATURAN_MODE_BACA}],
+                                        hashlib.sha256(teks.encode()).hexdigest())
+        return self._system_cache[kunci]
 
     def meter(self, sesi: Sesi) -> dict:
         n = sesi.konteks_token
@@ -664,6 +672,7 @@ class Putaran:
     async def _putar(self, sesi: Sesi, pelaksana: Pelaksana, izin_fn: IzinFn, sesudah_setuju: bool = False,
                      biaya_awal: Optional[float] = None) -> List[dict]:
         tools_semua = [t for t in await self.registri.tools_untuk(izin_fn, self.gap_mendarat) if t.tampil_ke_model]
+        system, system_baca, prompt_hash = self._system_untuk(getattr(izin_fn, "fitur", None))
         peristiwa: List[dict] = aliran.Peristiwa()  # #10: anggota baru ikut dipancarkan ke pendengar aktif
         sudah_dikoreksi = False
         menulis_di_giliran = False
@@ -689,7 +698,7 @@ class Putaran:
             pemanggil = self.pemanggil_baca if baca else self.pemanggil
             try:
                 ok, hasil = await aliran.atau_berhenti(pemanggil(
-                    system=self.system_baca if baca else self.system, messages=sesi.messages, tools=api_tools,
+                    system=system_baca if baca else system, messages=sesi.messages, tools=api_tools,
                     effort=self.effort))
                 if not ok:  # dibatalkan selama panggilan model: jawaban dibuang, riwayat tetap berakhir di user
                     dihentikan = True
@@ -700,7 +709,7 @@ class Putaran:
                     raise  # bukan galat API model (bug): tetap naik
                 # Riwayat tetap sah: pesan terakhir = user (teks atau tool_result); giliran berikut melanjutkan dari sana.
                 await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "model",
-                                                  model=self.model_nama, prompt_hash=self.prompt_hash,
+                                                  model=self.model_nama, prompt_hash=prompt_hash,
                                                   hasil=f"galat:{g.jenis}:{g.rinci}"[:500]))
                 pesan = PESAN_GALAT_MODEL.get(g.jenis, PESAN_GALAT_MODEL["lain"])
                 if sesudah_setuju:
@@ -717,7 +726,7 @@ class Putaran:
             pengantar = bool(calls and teks)
             await self.audit.tulis(BarisAudit(
                 sesi.tenant_id, sesi.user_id, sesi.sesi_id, "model", model=hasil.model or self.model_nama,
-                prompt_hash=self.prompt_hash,
+                prompt_hash=prompt_hash,
                 payload_hash=hashlib.sha256(teks.encode()).hexdigest() if pengantar else None,
                 hasil=f"{hasil.stop_reason};pengantar_disembunyikan:{len(teks)}" if pengantar else hasil.stop_reason,
                 token_masuk=hasil.usage.get("input_tokens", 0), token_keluar=hasil.usage.get("output_tokens", 0),
