@@ -476,3 +476,22 @@ def test_cek_otentikasi_ok_dan_galat_tanpa_kunci():
     p._client = _Klien(galat)
     hasil = asyncio.run(p.cek_otentikasi())
     assert hasil.startswith("galat:") and "401" in hasil and "sk-ant" not in hasil and "RAHASIA" not in hasil
+
+
+
+async def test_bug489_lampiran_kartu_gagal_tetap_diklaim_tak_diambil_faktur_baru():
+    """Kartu GAGAL (tulis tak pasti, 5xx berulang): lampirannya tetap staging tapi MILIK kartu itu -> faktur baru tak boleh mengambilnya."""
+    gudang = L.GudangMemori()
+    be = be_beli()
+    be.rute[("POST", "/api/bills/v2")] = JawabanBE(503, {"detail": "sibuk"})
+    s = Sesi("s15", "kaos-biru-konveksi", "u1")
+    await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("gagal"),
+                  panggil(("buat_faktur_pembelian_draf", {**DRAF, "ref_no": "INV-99"})), teks("tinjau 2")], gudang)
+    await _giliran(p, s, be)
+    k1 = s.kartu_menunggu()
+    await _setujui(p, s, k1.kartu_id, be)
+    assert k1.status == StatusKartu.GAGAL and s.lampiran[0]["status"] == "staging"
+    await _giliran(p, s, be, "faktur lain")
+    k2 = s.kartu_menunggu()
+    assert k2 is not None and k2.lampiran == []                                       # nota milik kartu GAGAL tak diambil

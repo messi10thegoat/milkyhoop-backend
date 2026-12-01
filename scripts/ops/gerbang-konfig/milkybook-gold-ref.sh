@@ -1,6 +1,7 @@
 # Konfig gerbang MilkyBook gold reference LANGKAH 2 (1 Des 2026; kontrak rantai/KONTRAK-BE-milkybook-gold-ref-langkah2-20261201.md; MASTER GO A–E,G; F+F2 PEMILIK LANGSUNG).
+# WORKTREE GERBANG TERPISAH (MASTER 1 Des): W = /root/mbgold-gerbang (dibuat per sha, TAK disentuh selama gerbang); kerja di /root/milkyhoop-dev-mbgold.
 # A BUG-489 lampiran_ids · B R3 plug-in · C R1 dokumen-kartu/1 · D BUG-491 · E BUG-490 + PROBE-MODEL · F/F2 izin. Tanpa migrasi. Pemisah "|", sed "@".
-W=/root/milkyhoop-dev-mbgold; CABANG=feat/milkybook-gold-ref; NAMA_JENDELA=milkybook-gold-ref
+W=/root/mbgold-gerbang; CABANG=feat/milkybook-gold-ref; NAMA_JENDELA=milkybook-gold-ref
 POLA_UNIT='milkybook|izin_rute|izin_rute_pratinjau|pagar_rute|t50_rbac'
 HARNESS=scripts/ops/uji-salinan-milkybook-gold-ref.sh
 PENANDA_BERKAS=app/milkybook/inti/putaran.py; PENANDA='def pilih_lampiran('
