@@ -44,7 +44,7 @@ def test_kode_tanpa_akun_dikirim_null_bukan_string_kosong():
 class _K:
     def __init__(self, coa=None):
         self.coa = coa if coa is not None else {"1-10100": uuid.uuid4(), "1-10200": uuid.uuid4()}
-        self.sql, self.tulis = [], []
+        self.sql, self.tulis, self.kas = [], [], []
 
     async def fetchval(self, sql, *a):
         self.sql.append((" ".join(sql.split()), a))
@@ -52,7 +52,7 @@ class _K:
 
     async def execute(self, sql, *a):
         q = " ".join(sql.split())
-        self.tulis.append((q, a))
+        (self.tulis if q.startswith("INSERT") else self.kas).append((q, a))   # 1 Des: UPDATE is_cash dicatat terpisah
         return "INSERT 0 1"
 
 
@@ -70,6 +70,8 @@ def test_rekening_awal_kas_default_dan_bank():
     assert (kas[3], bank[3]) == ("cash", "bank") and (kas[4], bank[4]) == (True, False)   # hanya Kas default (putusan MASTER)
     assert kas[5] == bank[5] == UID
     assert all(a[0] == "t-baru" for _, a in k.sql)            # CoA dicari bertenant
+    assert [a for _, a in k.kas] == [("t-baru", k.coa["1-10100"]), ("t-baru", k.coa["1-10200"])]   # akun tertaut = kas (is_cash)
+    assert all("is_cash = true" in q and "tenant_id = $1" in q and not re.search(r"journal", q, re.I) for q, _ in k.kas)
 
 
 def test_rekening_awal_nol_jurnal_idempoten_dan_saldo_nol():

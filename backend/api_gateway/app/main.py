@@ -442,6 +442,11 @@ app.add_middleware(TenantValidationMiddleware)
 # 6b. Permission-based RBAC (business role + user overrides)
 app.add_middleware(PermissionMiddleware)
 
+# 6c. Invalidasi cache dasbor sesudah TULIS dokumen keuangan sukses (1 Des 2026: middleware ini ada sejak lama tapi TAK PERNAH didaftarkan
+#     -> dasbor basi s.d. TTL 60 dtk sesudah void/post). Fire-and-forget; membaca request.state.user (diisi Auth) sesudah call_next.
+from .middleware.dashboard_cache_middleware import DashboardCacheInvalidationMiddleware  # noqa: E402
+app.add_middleware(DashboardCacheInvalidationMiddleware)
+
 # 7. (dulu RBACMiddleware tier-langganan) DILEPAS 25 Sep 2026 (#50): izin = SATU sumber,
 #    PermissionMiddleware. Tier JWT (User.role) bukan izin; signup/undangan selalu ADMIN
 #    sehingga ia hanya pernah menolak akun uji FREE. Bukti banding: tests/unit/test_t50_rbac_dilepas.py.

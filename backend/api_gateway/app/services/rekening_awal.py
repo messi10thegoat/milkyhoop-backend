@@ -10,6 +10,9 @@ Akun CoA tak ada -> rekening itu dilewati (seperti seed_default_account_roles), 
 REKENING_AWAL = (("Kas", "cash", "1-10100", True), ("Bank", "bank", "1-10200", False))
 
 SQL_AKUN = "SELECT id FROM chart_of_accounts WHERE tenant_id = $1 AND account_code = $2"
+# Akun CoA yang ditaut rekening kas/bank WAJIB is_cash=true: Uang tersedia dasbor + kas & setara kas Neraca = compute_balance(is_cash).
+# Dulu seed menaut tanpa is_cash -> tenant baru: Uang tersedia 0 padahal Bank bersaldo (1 Des 2026, tenant demo). Tanpa sentuh jurnal.
+SQL_KAS = "UPDATE chart_of_accounts SET is_cash = true WHERE tenant_id = $1 AND id = $2 AND is_cash IS DISTINCT FROM true"
 SQL_SISIP = """INSERT INTO bank_accounts (tenant_id, account_name, coa_id, account_type, is_default, opening_balance, current_balance, created_by)
     VALUES ($1, $2, $3, $4, $5, 0, 0, $6::uuid) ON CONFLICT DO NOTHING"""
 
@@ -21,6 +24,7 @@ async def seed_rekening_awal(conn, tenant_id: str, user_id: str) -> int:
         coa_id = await conn.fetchval(SQL_AKUN, tenant_id, kode)
         if coa_id is None:
             continue
+        await conn.execute(SQL_KAS, tenant_id, coa_id)   # 1 Des: akun tertaut rekening = kas & setara kas (sama dgn kasbank_rekening.tulis_coa)
         status = await conn.execute(SQL_SISIP, tenant_id, nama, coa_id, tipe, utama, user_id)
         dibuat += 1 if str(status).endswith(" 1") else 0
     return dibuat
