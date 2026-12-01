@@ -25,6 +25,19 @@ def harga(x) -> Optional[str]:
     return None if x is None else tg.angka_laporan(_d(x), 2)
 
 
+def hpp_satuan(x) -> Optional[str]:
+    """BUG-487a: HPP per satuan SELALU 2 desimal tetap ("12.000,00"), agar sebaris tak campur bulat/berdesimal. Hanya penyajian."""
+    if x is None:
+        return None
+    d = abs(_d(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    teks = tg.angka_laporan(d, 2)
+    if "," not in teks:
+        teks += ",00"
+    elif len(teks.split(",")[1]) == 1:
+        teks += "0"
+    return f"({teks})" if _d(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) < 0 else teks
+
+
 def qty(x, satuan: Optional[str] = None) -> Optional[str]:
     if x is None:
         return None
@@ -102,8 +115,8 @@ def tambah_teks_kartu_stok(hasil: dict, satuan: Optional[str], presisi: int, kon
                  perubahan_text=(f"+{qty(masuk - keluar, satuan)}" if masuk - keluar > 0 else qty(masuk - keluar, satuan)),
                  quantity_in_campur_text=campur(masuk, satuan, konversi) if masuk else None, quantity_out_campur_text=campur(keluar, satuan, konversi) if keluar else None,
                  quantity_balance_campur_text=campur(m["quantity_balance"], satuan, konversi),
-                 quantity_balance_text=qty(m["quantity_balance"], satuan), unit_cost_text=harga(m["unit_cost"]), total_cost_text=uang(m["total_cost"], presisi),
-                 average_cost_text=harga(m["average_cost"]) if m["average_cost"] is not None else None)
+                 quantity_balance_text=qty(m["quantity_balance"], satuan), unit_cost_text=hpp_satuan(m["unit_cost"]), total_cost_text=uang(m["total_cost"], presisi),
+                 average_cost_text=hpp_satuan(m["average_cost"]) if m["average_cost"] is not None else None)
     rg = hasil.get("ringkasan")
     if rg:
         rg.update(saldo_awal_text=qty(rg["saldo_awal"], satuan), total_masuk_text=qty(rg["total_masuk"], satuan), total_keluar_text=qty(rg["total_keluar"], satuan),
