@@ -1,9 +1,9 @@
 # Konfig gerbang GABUNGAN (MASTER 1 Des): pengetahuan pembelian kartu-langsung (temuan TESTER) + pekerja MilkyBook PARALEL (putusan pemilik 1 Des: 3 slot). Hanya ops/ + tes + skrip pasang; TANPA ubah app/ (harness).
 # Worktree gerbang TERPISAH, cabang gerbang sendiri (nama baru per sha, tanpa push -f): git worktree add -b feat/milkybook-pekerja-paralel-gerbang /root/mbpar-gerbang <sha>.
-W=/root/mbgab-gerbang; CABANG=feat/milkybook-beli-paralel-gerbang; NAMA_JENDELA=milkybook-beli-paralel
+W=/root/mbgab-gerbang; CABANG=feat/milkybook-beli-paralel-gerbang-r2; NAMA_JENDELA=milkybook-beli-paralel
 POLA_UNIT='pekerja_mac|langganan|pengetahuan_pembelian'
 HARNESS=scripts/ops/uji-salinan-milkybook-pekerja-paralel.sh
-PENANDA_BERKAS=ops/milkybook_pekerja/pekerja.py; PENANDA='def loop_pekerja('
+PENANDA_BERKAS=milkybook/pengetahuan/pembelian.md; PENANDA="JANGAN bertanya dulu"  # relatif app/ (ops/ di luar app/ → REFUSE r1)
 P=backend/api_gateway/ops/milkybook_pekerja/pekerja.py
 K=tests/milkybook/test_pekerja_mac.py
 SAB=(
