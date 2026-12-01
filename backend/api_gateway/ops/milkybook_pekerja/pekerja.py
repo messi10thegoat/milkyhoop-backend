@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Pekerja Mac MilkyBook (mode LANGGANAN; putusan pemilik LANGSUNG 1 Des 2026; kontrak rantai/KONTRAK-milkybook-langganan-mac-20261201.md).
+Mac = HANYA model: ambil tugas dari server -> `claude -p` (langganan Claude, tanpa simpan sesi) -> kirim JSON {teks, panggil[]}.
+Stdlib saja. Data pengguna: berkas dokumen HANYA di dir sementara selama satu tugas, DIHAPUS di finally; log hanya id/durasi/status/ukuran.
+Konfig: ~/.config/milkybook-pekerja/env (chmod 600): MILKYBOOK_URL=https://milkyhoop.com, MILKYBOOK_PEKERJA_TOKEN=..., opsional CLAUDE_BIN.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+KONFIG = os.path.expanduser("~/.config/milkybook-pekerja/env")
+DETAK_DTK = 30
+BATAS_CLAUDE_DTK = 40  # < batas langkah server 45 dtk
+
+
+def baca_konfig(jalur: str = KONFIG) -> dict:
+    k = {}
+    with open(jalur, encoding="utf-8") as f:
+        for b in f:
+            b = b.strip()
+            if b and not b.startswith("#") and "=" in b:
+                kunci, nilai = b.split("=", 1)
+                k[kunci.strip()] = nilai.strip()
+    return k
+
+
+def log(**medan) -> None:
+    """HANYA medan aman (id, durasi, status, ukuran, versi) — tak pernah isi tugas/transkrip/berkas/teks."""
+    aman = {k: v for k, v in medan.items() if k in ("peristiwa", "id", "durasi_ms", "status", "ukuran", "versi", "rc")}
+    print(json.dumps({"t": int(time.time()), **aman}), flush=True)
+
+
+def kirim(url: str, token: str, jalur: str, badan: dict, batas: int = 35) -> dict:
+    req = urllib.request.Request(url.rstrip("/") + "/api/milkybook/pekerja/" + jalur, data=json.dumps(badan).encode(),
+                                 headers={"Content-Type": "application/json", "X-Pekerja-Token": token}, method="POST")
+    with urllib.request.urlopen(req, timeout=batas) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def versi_cli(claude: str) -> tuple:
+    try:
+        r = subprocess.run([claude, "--version"], capture_output=True, text=True, timeout=15)
+        return r.returncode == 0, (r.stdout or r.stderr).strip()[:60]
+    except Exception as e:  # noqa: BLE001
+        return False, type(e).__name__
+
+
+def jalankan_claude(claude: str, tugas: dict, cwd: str) -> dict:
+    """Satu langkah model. -> {"keluaran": {...}} | {"galat": "..."}."""
+    alat = json.dumps(tugas.get("alat") or [], ensure_ascii=False)
+    sistem = (tugas.get("system") or "") + "\n\n# Alat (JANGAN dijalankan; tulis di `panggil`)\n" + alat
+    arg = [claude, "-p", "--no-session-persistence", "--output-format", "json",
+           "--json-schema", json.dumps(tugas.get("skema_keluaran") or {}), "--system-prompt", sistem,
+           "--tools", "Read", "--allowedTools", "Read", "--permission-mode", "default", "--model", tugas.get("model") or "sonnet"]
+    r = subprocess.run(arg, input=tugas.get("transkrip") or "", cwd=cwd, capture_output=True, text=True, timeout=BATAS_CLAUDE_DTK)
+    if r.returncode != 0:
+        return {"galat": f"claude rc={r.returncode}"}
+    try:
+        out = json.loads(r.stdout)
+    except ValueError:
+        return {"galat": "keluaran claude bukan JSON"}
+    if out.get("is_error"):
+        return {"galat": f"claude galat: {out.get('subtype', '')}"[:120]}
+    so = out.get("structured_output")
+    if not isinstance(so, dict):
+        return {"galat": "tanpa structured_output"}
+    return {"keluaran": so}
+
+
+def kerjakan(tugas: dict, claude: str, jalankan=jalankan_claude, dasar_tmp=None) -> dict:
+    """Tulis berkas ke dir SEMENTARA, jalankan model, HAPUS dir (finally). -> hasil untuk server."""
+    d = tempfile.mkdtemp(prefix="mbp-", dir=dasar_tmp)
+    try:
+        for b in tugas.get("berkas") or []:
+            nama = os.path.basename(b.get("nama") or "berkas.bin")
+            with open(os.path.join(d, nama), "wb") as f:
+                f.write(base64.b64decode(b.get("data_b64") or ""))
+        return jalankan(claude, tugas, d)
+    except subprocess.TimeoutExpired:
+        return {"galat": "claude melewati batas waktu"}
+    except Exception as e:  # noqa: BLE001
+        return {"galat": type(e).__name__}
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def loop_detak(url, token, claude, berhenti: threading.Event):
+    while not berhenti.is_set():
+        ok, v = versi_cli(claude)
+        try:
+            kirim(url, token, "detak", {"cli_ok": ok, "cli": v, "versi": "pekerja-1"}, batas=15)
+        except Exception as e:  # noqa: BLE001
+            log(peristiwa="detak_gagal", status=type(e).__name__)
+        berhenti.wait(DETAK_DTK)
+
+
+def utama() -> int:
+    k = baca_konfig()
+    url, token = k["MILKYBOOK_URL"], k["MILKYBOOK_PEKERJA_TOKEN"]
+    claude = k.get("CLAUDE_BIN") or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
+    berhenti = threading.Event()
+    threading.Thread(target=loop_detak, args=(url, token, claude, berhenti), daemon=True).start()
+    log(peristiwa="mulai", versi="pekerja-1")
+    while True:
+        try:
+            t = kirim(url, token, "ambil", {}, batas=35).get("tugas")
+        except Exception as e:  # noqa: BLE001
+            log(peristiwa="ambil_gagal", status=type(e).__name__)
+            time.sleep(5)
+            continue
+        if not t:
+            continue
+        mulai = time.time()
+        hasil = kerjakan(t, claude)
+        try:
+            kirim(url, token, "hasil/" + t["id"], hasil, batas=20)
+        except Exception as e:  # noqa: BLE001
+            log(peristiwa="hasil_gagal", id=t.get("id"), status=type(e).__name__)
+        log(peristiwa="tugas", id=t.get("id"), durasi_ms=int((time.time() - mulai) * 1000),
+            status="galat" if hasil.get("galat") else "ok", ukuran=len(json.dumps(t)))
+
+
+if __name__ == "__main__":
+    sys.exit(utama())
