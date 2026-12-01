@@ -93,6 +93,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
         info_pattern = r"^/api/tenant/[^/]+/info/?$"
         return bool(re.match(info_pattern, path))
 
+    def _is_milkybook_pekerja(self, path: str, method: str) -> bool:
+        """Rute MESIN pekerja Mac MilkyBook (mode langganan; PEMILIK LANGSUNG 1 Des via MASTER): tanpa token PENGGUNA; rute itu sendiri
+        mewajibkan X-Pekerja-Token (banding waktu-konstan). HANYA POST pada 3 pola persis ini."""
+        return method == "POST" and bool(re.match(r"^/api/milkybook/pekerja/(ambil|detak|hasil/[0-9a-f]{32})$", path))
+
     def _is_device_ws_endpoint(self, path: str) -> bool:
         """Check if path matches Device WebSocket endpoint"""
         # /api/devices/ws/{device_id} - WebSocket for remote scan & force logout
@@ -179,6 +184,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
             # Allow Device WebSocket endpoint (auth via device_id in path)
             if self._is_device_ws_endpoint(path):
                 logger.info(f"Bypassing auth for Device WebSocket: {path}")
+                return await _forward()
+
+            if self._is_milkybook_pekerja(path, request.method):
                 return await _forward()
 
             # Allow signup verify-link endpoint (dynamic token in URL)

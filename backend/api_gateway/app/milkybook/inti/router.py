@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 FLAG = "milkybook_v1"
 BATAS_GILIRAN_BERKAS = 60  # detik; giliran baca dokumen DIBATALKAN (bukan hanya respons diputus) sesudah ini
+BATAS_GILIRAN_BERKAS_LANGGANAN = 150  # mode langganan Mac (putusan MASTER 1 Des): maks 150 dtk + progres jujur per langkah
 MAKS_TAMPILAN = 400  # peristiwa tampilan per sesi (sesi hidup 6 jam); lebih = yang tertua dibuang
 _TUGAS: set = set()  # rujukan tugas latar (tanpa ini asyncio boleh membuangnya)
 
@@ -86,7 +87,8 @@ def izin_berfitur(izin, fitur: set, registri=None):
 
 def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_untuk: Callable,
                 flag_fn: Callable, hari_ini_fn: Callable, fitur_fn: Optional[Callable] = None,
-                gudang_fn: Optional[Callable] = None) -> APIRouter:
+                gudang_fn: Optional[Callable] = None, antrean_fn: Optional[Callable] = None,
+                token_pekerja_fn: Optional[Callable] = None) -> APIRouter:
     """putaran_fn() -> Putaran (dibuat malas: kunci API & model dari env saat permintaan pertama);
     app_fn() -> app FastAPI; izin_fn_untuk(user) -> IzinFn; flag_fn(tenant_id) -> awaitable bool;
     hari_ini_fn(tenant_id) -> awaitable date (tanggal bisnis tenant)."""
@@ -344,13 +346,57 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
         finally:
             aliran.lepas(token)
 
+    # ------------------------------------------------------------------ rute MESIN pekerja Mac (mode langganan)
+    def _cek_mesin(request: Request):
+        """X-Pekerja-Token banding WAKTU-KONSTAN (hmac.compare_digest). Token tak terpasang = rute mati (404). Token tak pernah dicatat."""
+        import hmac
+        token = (token_pekerja_fn() if token_pekerja_fn else "") or ""
+        if not token or antrean_fn is None:
+            raise HTTPException(404, "Tidak ditemukan")
+        diberi = request.headers.get("X-Pekerja-Token", "")
+        if not hmac.compare_digest(diberi.encode(), token.encode()):
+            raise HTTPException(401, "Token pekerja tidak sah")
+        return antrean_fn()
+
+    @r.post("/pekerja/detak")
+    async def pekerja_detak(request: Request):
+        antrean = _cek_mesin(request)
+        try:
+            b = await request.json()
+        except Exception:  # noqa: BLE001
+            b = {}
+        info = {"cli_ok": bool(b.get("cli_ok")), "cli": str(b.get("cli", ""))[:60], "versi": str(b.get("versi", ""))[:30]}
+        await antrean.detak(info)
+        return {"ok": True}
+
+    @r.post("/pekerja/ambil")
+    async def pekerja_ambil(request: Request):
+        antrean = _cek_mesin(request)
+        t = await antrean.ambil(25)
+        return {"tugas": t}
+
+    @r.post("/pekerja/hasil/{id_tugas}")
+    async def pekerja_hasil(id_tugas: str, request: Request):
+        antrean = _cek_mesin(request)
+        if not __import__("re").fullmatch(r"[0-9a-f]{32}", id_tugas):
+            raise HTTPException(422, "id tugas tidak sah")
+        mentah = await request.body()
+        if len(mentah) > 1_000_000:
+            raise HTTPException(413, "hasil terlalu besar")
+        try:
+            b = json.loads(mentah or b"{}")
+        except ValueError:
+            raise HTTPException(422, "hasil bukan JSON")
+        await antrean.kirim_hasil(id_tugas, {"keluaran": b.get("keluaran"), "galat": (str(b["galat"])[:200] if b.get("galat") else None)})
+        return {"ok": True}
+
     @r.get("/kesehatan-model")
     async def kesehatan_model(request: Request):
         """PROBE-MODEL sebelum GO rilis yang menyentuh MilkyBook (MASTER 1 Des; usulan WORKSPACE #69). Admin (izin = PATCH /api/settings,
         tenant_settings U). Satu cek otentikasi termurah ke penyedia model; nol isi pengguna; kunci tak pernah di respons/log."""
         await _pengguna(request)
         from .konfigurasi import pemanggil_dari_env
-        penulis, _, _ = pemanggil_dari_env()
+        penulis, _, _ = pemanggil_dari_env(antrean_fn=antrean_fn)
         status = await penulis.cek_otentikasi()
         if status != "ok":
             logger.warning("[MILKYBOOK] PROBE-MODEL %s", status)
@@ -409,7 +455,7 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
             try:
                 return await asyncio.wait_for(
                     putaran_fn().giliran(s, teks, buat_pelaksana(), izin, blok_berkas=blok, penanda_berkas=pen),
-                    BATAS_GILIRAN_BERKAS)
+                    BATAS_GILIRAN_BERKAS_LANGGANAN if getattr(putaran_fn().pemanggil, "jarak_jauh", False) else BATAS_GILIRAN_BERKAS)
             except asyncio.TimeoutError:
                 from .putaran import buang_blok_berkas
                 buang_blok_berkas(s, pen)  # jaga-jaga: giliran dibatalkan sebelum finally-nya jalan

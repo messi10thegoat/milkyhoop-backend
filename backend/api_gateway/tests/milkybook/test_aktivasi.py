@@ -35,6 +35,8 @@ def test_setiap_rute_terpetakan_izin_quote_r_pola_pertama():
     tabel = next(ast.literal_eval(n.value) for n in pohon.body
                  if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "ROUTE_PERMISSIONS")
     for jalur, metode in _rute():
+        if jalur.startswith("/api/milkybook/pekerja/"):
+            continue  # rute MESIN (tanpa pengguna): dijaga SKIP + WRITE_EXEMPT + token di rute -> test_rute_mesin_pekerja
         konkret = re.sub(r"\{[a-z_]+\}", "00000000-0000-4000-8000-000000000000", jalur)
         pertama = next(((m, a) for p, ms, m, a in tabel if metode in ms and re.match(p, konkret)), None)
         assert pertama == IZIN_V2.get(jalur, ("quote", "R")), (jalur, pertama)
@@ -88,3 +90,19 @@ def test_f2_rute_bersama_atau_dan_pesan_dokumen_modul_tujuan():
         return asyncio.run(PM.boleh_salah_satu(_PE(izin), _Ctx(), alt))
     assert jalan({("quote", "R")}) and jalan({("purchase_invoice", "C")})
     assert not jalan({("purchase_invoice", "R")}) and not jalan(set())
+
+
+
+# ---------------------------------------------------------------- rute MESIN pekerja Mac (mode langganan; PEMILIK LANGSUNG 1 Des)
+def test_rute_mesin_pekerja_hanya_pola_persis_di_skip_dan_exempt():
+    from app.middleware import permission_middleware as PM
+    pola = r"^/api/milkybook/pekerja/(ambil|detak|hasil/[0-9a-f]{32})$"
+    assert pola in PM.SKIP_PATTERNS and pola in [p for p, _ in PM.WRITE_EXEMPT]
+    lain = [p for p in PM.SKIP_PATTERNS + [p for p, _ in PM.WRITE_EXEMPT] if "milkybook" in p and p != pola]
+    assert lain == []                                                                   # HANYA pola pekerja yang dikecualikan
+    for j in ("/api/milkybook/pekerja/ambil", "/api/milkybook/pekerja/detak", "/api/milkybook/pekerja/hasil/" + "a" * 32):
+        assert re.match(pola, j)
+    for j in ("/api/milkybook/pekerja/hasil/xyz", "/api/milkybook/pekerja/lain", "/api/milkybook/sesi", "/api/milkybook/pekerja/ambil/x"):
+        assert not re.match(pola, j)
+    am = _src("app/middleware/auth_middleware.py")
+    assert 'method == "POST" and bool(re.match(r"' + pola + '", path))' in am

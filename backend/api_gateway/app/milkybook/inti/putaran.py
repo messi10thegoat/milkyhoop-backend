@@ -89,6 +89,9 @@ PESAN_GALAT_MODEL = {
     "batas": "Asisten sedang mencapai batas pemakaian. Coba lagi beberapa menit lagi.",
     "koneksi": "Asisten tidak bisa dihubungi. Coba lagi sebentar lagi.",
     "lain": "Asisten sedang tidak tersedia. Coba lagi nanti.",
+    # mode langganan (pekerja Mac, 1 Des): jujur soal penyebab, tanpa tulis
+    "mac_mati": "MilkyBook sedang tidak aktif: perangkat pemrosesnya mati atau tidur. Coba lagi nanti.",
+    "mac_lambat": "MilkyBook sedang lambat. Coba lagi sebentar lagi.",
 }
 # Penjaga kartu (eval 25 Okt PNW-008): model menulis "sudah saya siapkan untuk Tinjau ... tekan Setuju" TANPA memanggil
 # tool tulis -> tak ada kartu. Frasa ajakan masa kini saja (kalimat lampau sesudah Setuju sah; jalur sesudah Setuju dilewati).
@@ -724,14 +727,24 @@ class Putaran:
                 break
             await self._sisipkan_antre(sesi, peristiwa)
             pemanggil = self.pemanggil_baca if baca else self.pemanggil
+            langkah_model = None
+            if getattr(pemanggil, "jarak_jauh", False):  # progres JUJUR per langkah model (mode langganan; putusan MASTER 1 Des)
+                n_langkah = sum(1 for m in sesi.messages if m.get("role") == "assistant") + 1
+                langkah_model = {"jenis": "langkah", "id": f"model-{sesi.sesi_id[:8]}-{len(sesi.messages)}", "nama": "model",
+                                 "status": "mulai", "label": f"Berpikir (langkah {n_langkah})"}
+                aliran.pancar(langkah_model)
             try:
                 ok, hasil = await aliran.atau_berhenti(pemanggil(
                     system=system_baca if baca else system, messages=sesi.messages, tools=api_tools,
                     effort=self.effort))
+                if langkah_model:
+                    aliran.pancar({**langkah_model, "status": "selesai"})
                 if not ok:  # dibatalkan selama panggilan model: jawaban dibuang, riwayat tetap berakhir di user
                     dihentikan = True
                     break
             except Exception as e:
+                if langkah_model:
+                    aliran.pancar({**langkah_model, "status": "galat"})
                 g = e if isinstance(e, GalatModel) else pilah_galat_sdk(e)
                 if g is None:
                     raise  # bukan galat API model (bug): tetap naik

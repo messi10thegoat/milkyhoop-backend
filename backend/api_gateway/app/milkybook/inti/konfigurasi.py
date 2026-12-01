@@ -28,8 +28,14 @@ def saklar_baca_dari_env(env=os.environ) -> Callable[[], bool]:
     return lambda: model_baca_dari_env(env) is not None
 
 
-def pemanggil_dari_env(env=os.environ) -> Tuple[object, Optional[object], str]:
-    """(pemanggil penulis, pemanggil baca atau None, effort). Impor SDK malas lewat PemanggilAnthropic."""
+def pemanggil_dari_env(env=os.environ, antrean_fn=None) -> Tuple[object, Optional[object], str]:
+    """(pemanggil penulis, pemanggil baca atau None, effort). Impor SDK malas lewat PemanggilAnthropic.
+    MILKYBOOK_MODE=langganan (putusan pemilik LANGSUNG 1 Des): model via pekerja Mac (langganan Claude); tanpa model baca terpisah."""
+    if (env.get("MILKYBOOK_MODE") or "api").strip().lower() == "langganan":
+        from .langganan import PemanggilLangganan
+        if antrean_fn is None:
+            raise RuntimeError("mode langganan butuh antrean")
+        return PemanggilLangganan(antrean_fn(), model=env.get("MILKYBOOK_MODEL_LANGGANAN", "sonnet")), None, env.get("MILKYBOOK_EFFORT", EFFORT_BAWAAN)
     from .model import PemanggilAnthropic
     kunci = env.get("MILKYBOOK_ANTHROPIC_API_KEY") or None
     penulis = PemanggilAnthropic(model=env.get("MILKYBOOK_MODEL", MODEL_BAWAAN), api_key=kunci)
@@ -69,7 +75,7 @@ def ringkas_pada_dari_env(env=os.environ) -> int:
 def buat_putaran_dari_env(registri, audit, env=os.environ, **kw):
     """Putaran siap pakai router: hibrida bawaan (Haiku baca / Sonnet tulis), saklar mundur dibaca tiap giliran."""
     from .putaran import Putaran
-    penulis, baca, effort = pemanggil_dari_env(env)
+    penulis, baca, effort = pemanggil_dari_env(env, kw.pop("antrean_fn", None))
     return Putaran(registri, penulis, audit, model_nama=getattr(penulis, "model", ""), effort=effort,
                    pemanggil_baca=baca, saklar_baca=saklar_baca_dari_env(env), batas_bulan=batas_bulan_dari_env(env),
                    ringkas_pada=ringkas_pada_dari_env(env), **kw)

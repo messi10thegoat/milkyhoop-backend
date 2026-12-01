@@ -212,7 +212,8 @@ def test_pasang_bisa_diimpor_tanpa_db_redis_dan_rute_lengkap():
     from app.milkybook.pasang import milkybook_router
     jalur = sorted((r.path, sorted(r.methods)[0]) for r in milkybook_router().routes)
     assert jalur == [("/kartu/{kartu_id}/setuju", "POST"), ("/kartu/{kartu_id}/tolak", "POST"), ("/kartu/{kartu_id}/ubah", "POST"),
-                     ("/kesehatan-model", "GET"), ("/manifest", "GET"), ("/sesi", "GET"), ("/sesi", "POST"), ("/sesi/{sesi_id}", "GET"), ("/sesi/{sesi_id}", "PATCH"),
+                     ("/kesehatan-model", "GET"), ("/manifest", "GET"),
+                     ("/pekerja/ambil", "POST"), ("/pekerja/detak", "POST"), ("/pekerja/hasil/{id_tugas}", "POST"), ("/sesi", "GET"), ("/sesi", "POST"), ("/sesi/{sesi_id}", "GET"), ("/sesi/{sesi_id}", "PATCH"),
                      ("/sesi/{sesi_id}/antre/{id_pesan}", "DELETE"),
                      ("/sesi/{sesi_id}/berhenti", "POST"), ("/sesi/{sesi_id}/pesan", "POST"), ("/sesi/{sesi_id}/pesan-dokumen", "POST"),
                      ("/v2/barang", "GET"), ("/v2/biaya", "POST"), ("/v2/biaya/pratinjau", "GET"),
