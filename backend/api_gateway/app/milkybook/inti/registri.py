@@ -73,6 +73,8 @@ class Tool:
     # WRITE dokumen BARU (tanpa GET): async fn(payload, isi_pratinjau, pelaksana) -> (dokumen ringkas | None, masalah | None).
     # masalah != None = kartu TIDAK lahir (mis. vendor/barang tak terbaca di tenant ini). Angka hanya dari pratinjau server.
     dokumen_pratinjau: Optional[Callable] = None
+    # R1: dokumen (hasil dokumen_pratinjau) -> amplop "dokumen-kartu/1" (paket mengisi; inti hanya meneruskan). None = tanpa amplop.
+    amplop: Optional[Callable] = None
     # WRITE: lampiran sesi (berkas yang diunggah pengguna) dipasang sesudah Setuju sukses: fn(hasil_server) -> jalur POST
     # multipart (mis. /api/bills/{id}/attachments) atau None. Gagal pasang = dokumen TETAP tersimpan + pesan jujur.
     lampiran_ke: Optional[Callable[[Any], Optional[str]]] = None

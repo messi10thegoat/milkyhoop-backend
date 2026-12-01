@@ -56,6 +56,9 @@ class Kartu:
     dokumen: Optional[dict] = None
     # Lampiran sesi yang akan dipasang ke dokumen sesudah Setuju (id lampiran Sesi.lampiran); di luar payload/hash.
     lampiran: list = field(default_factory=list)
+    # R1 (gold reference 1 Des): amplop berversi "dokumen-kartu/1" (kolom dari server, angka {nilai,teks}, peringatan[]); ADITIF di
+    # samping `dokumen` lama; None = tool tanpa pembentuk amplop.
+    dokumen_kartu: Optional[dict] = None
 
     def __post_init__(self):
         self.badan: bytes = badan_kanonik(self.payload)
@@ -72,4 +75,5 @@ class Kartu:
             "status": self.status.value,
             "dokumen": self.dokumen,
             "lampiran": list(self.lampiran),
+            **({"dokumen_kartu": self.dokumen_kartu} if self.dokumen_kartu is not None else {}),
         }

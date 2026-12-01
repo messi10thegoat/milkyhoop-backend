@@ -262,6 +262,17 @@ def buang_medan_tak_berubah(payload: dict, sekarang: dict) -> dict:
 _JENIS_BLOK_BERKAS = ("image", "document")
 
 
+def _amplop(t, dokumen, lampiran) -> Optional[dict]:
+    """R1: amplop dokumen-kartu/1 dari pembentuk paket; gagal = None + log (kartu tetap lahir dgn `dokumen` lama)."""
+    if not getattr(t, "amplop", None) or not dokumen:
+        return None
+    try:
+        return t.amplop(dokumen, lampiran)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[MILKYBOOK] amplop dokumen-kartu gagal tool=%s: %s", t.nama, type(e).__name__)
+        return None
+
+
 def pilih_lampiran(sesi, ids) -> Tuple[List[str], Optional[str]]:
     """BUG-489: lampiran milik SATU kartu (bukan semua staging sesi). -> (id terpilih, alasan tolak | None).
     Sah = staging di sesi ini DAN belum diklaim kartu lain yang belum ditolak/basi. ids absen: tepat 1 bebas -> itu; 0 -> []; >1 -> tolak."""
@@ -659,7 +670,8 @@ class Putaran:
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_basi",
                                           tool=k.tool, kartu_id=k.kartu_id, payload_hash=k.payload_hash, hasil="ubah_di_kartu"))
         baru = Kartu(sesi_id=sesi.sesi_id, tool=k.tool, metode=k.metode, jalur=jalur, payload=sisa, pratinjau=jbp.isi,
-                     judul=k.judul, tool_use_id=None, dokumen=dokumen, lampiran=list(k.lampiran))
+                     judul=k.judul, tool_use_id=None, dokumen=dokumen, lampiran=list(k.lampiran),
+                     dokumen_kartu=_amplop(t, dokumen, list(k.lampiran)))
         sesi.kartu[baru.kartu_id] = baru
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_lahir", tool=k.tool, kelas="WRITE",
                                           payload_hash=baru.payload_hash, kunci_idempotensi=baru.kunci, kartu_id=baru.kartu_id,
@@ -1031,7 +1043,7 @@ class Putaran:
                                               tool=lama.tool, kartu_id=lama.kartu_id, payload_hash=lama.payload_hash))
         k = Kartu(sesi_id=sesi.sesi_id, tool=t.nama, metode=t.metode, jalur=jalur, payload=sisa,
                   pratinjau=jbp.isi, judul=t.judul_kartu or t.nama, tool_use_id=c.id, dokumen=dokumen,
-                  lampiran=lampiran_kartu)
+                  lampiran=lampiran_kartu, dokumen_kartu=_amplop(t, dokumen, lampiran_kartu))
         tak_dicatat = _cek_tak_didukung(t, sesi)
         sesi.kartu[k.kartu_id] = k
         ev_kartu = {"jenis": "kartu", **k.untuk_klien(), "ubah": _uk.daftar_medan(t.skema, k.payload, t.param_jalur())}

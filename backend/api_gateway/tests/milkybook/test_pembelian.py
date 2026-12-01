@@ -406,3 +406,44 @@ async def test_bug491_batal_atau_ref_mirip_atau_tanpa_izin_tanpa_peringatan():
                     ({"detail": "Forbidden"}, 403)]:
         k = await _kartu_dengan(_be_daftar(isi, st))
         assert k is not None and k.dokumen["peringatan"] == []
+
+
+# ---------------------------------------------------------------- R1: amplop dokumen-kartu/1 (teks dari server, aditif)
+def test_format_tampil_server():
+    from app.milkybook.inti import format_tampil as F
+    assert F.rupiah(1209999.75) == "Rp 1.210.000" and F.rupiah(1092499.4) == "Rp 1.092.499" and F.rupiah("2500") == "Rp 2.500"
+    assert F.rupiah(0.5) == "Rp 1" and F.rupiah(-1500) == "-Rp 1.500" and F.rupiah(None) is None and F.rupiah("x") is None
+    assert F.qty(12.5) == "12,5" and F.qty(1000) == "1.000" and F.qty("3.00") == "3" and F.qty(0.12345) == "0,1235"
+    assert F.tanggal("2026-11-28") == "28 Nov 2026" and F.tanggal("besok") is None
+    assert F.nilai_teks(None, "uang") == {"nilai": None, "teks": "—"}
+
+
+async def test_amplop_dokumen_kartu_di_kartu_dan_pulih_dari_simpanan():
+    gudang = L.GudangMemori()
+    be = _be_daftar({"items": [{"invoice_number": "PI-9", "ref_no": "INV-77", "status": "draft"}]})
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau")], gudang)
+    s = Sesi("s13", "kaos-biru-konveksi", "u1")
+    await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    ev = await _giliran(p, s, be)
+    k = s.kartu_menunggu()
+    a = k.dokumen_kartu
+    assert a["skema"] == "dokumen-kartu/1" and a["pihak"] == {"label": "Vendor", "nama": "CV Benang Jaya", "kode": "V-001"}
+    assert [c["kunci"] for c in a["kolom"]] == ["barang", "qty", "harga", "subtotal"]
+    assert a["baris"][0]["qty"] == {"nilai": 10.0, "teks": "10 pcs"} and a["baris"][0]["harga"]["teks"] == "Rp 25.000"
+    assert a["total"] == {"nilai": 250000.0, "teks": "Rp 250.000"} and a["lampiran"] == {"jumlah": 1}
+    assert a["tanggal"] == [{"label": "Tanggal", "teks": "30 Nov 2026"}, {"label": "Jatuh tempo", "teks": "30 Des 2026"}]
+    assert a["peringatan"][0]["kode"] == "DUPLIKAT_REF_VENDOR" and a["peringatan"][0]["tingkat"] == "tinggi"
+    kartu_ev = next(e for e in ev if e["jenis"] == "kartu")
+    assert kartu_ev["dokumen_kartu"] == a and kartu_ev["dokumen"]["vendor"]["nama"] == "CV Benang Jaya"   # aditif: lama tetap ada
+    s2 = sesi_dari_dict(sesi_ke_dict(s))
+    assert s2.kartu[k.kartu_id].dokumen_kartu == a
+
+
+async def test_tool_tanpa_amplop_kartu_tanpa_medan_dokumen_kartu():
+    be = be_beli()
+    be.rute[("POST", "/api/vendors/preview")] = JawabanBE(200, {"success": True, "data": {"ok": True, "blocks": [], "rencana": "baru", "payload": {}}})
+    p = _putaran([panggil(("buat_vendor", {"name": "CV Baru"})), teks("tinjau")])
+    s = Sesi("s14", "kaos-biru-konveksi", "u1")
+    ev = await _giliran(p, s, be)
+    kartu_ev = next(e for e in ev if e["jenis"] == "kartu")
+    assert "dokumen_kartu" not in kartu_ev

@@ -103,6 +103,32 @@ async def dokumen_pembelian(payload: dict, pratinjau: dict, pelaksana) -> tuple:
             "total": d.get("total_amount", d.get("grand_total")), "peringatan": peringatan}, None
 
 
+def amplop_pembelian(dok: dict, lampiran: list) -> dict:
+    """R1 "dokumen-kartu/1" untuk Faktur Pembelian draf: KOLOM dari server, tiap angka {nilai, teks} (teks = format server),
+    peringatan[] apa adanya. Dibentuk dari `dokumen` (nama master + angka /bills/calculate) — tak ada angka baru."""
+    from ..inti import format_tampil as F
+    kolom = [{"kunci": "barang", "label": "Barang", "jenis": "teks"}, {"kunci": "qty", "label": "Qty", "jenis": "qty"},
+             {"kunci": "harga", "label": "Harga", "jenis": "uang"}, {"kunci": "subtotal", "label": "Subtotal", "jenis": "uang"}]
+    baris = []
+    for b in dok.get("baris") or []:
+        q = F.nilai_teks(b.get("qty"), "qty")
+        if b.get("satuan") and q["teks"] != "—":
+            q["teks"] = f"{q['teks']} {b['satuan']}"
+        baris.append({"barang": {"nilai": b.get("nama"), "teks": b.get("nama") or "—", "kode": b.get("kode")},
+                      "qty": q, "harga": F.nilai_teks(b.get("harga"), "uang"), "subtotal": F.nilai_teks(b.get("subtotal"), "uang")})
+    v = dok.get("vendor") or {}
+    ref = [{"label": "No. nota", "teks": dok["ref_no"]}] if dok.get("ref_no") else []
+    tanggal = [{"label": lbl, "teks": F.tanggal(dok.get(k)) or str(dok.get(k))} for lbl, k in (("Tanggal", "issue_date"), ("Jatuh tempo", "due_date"))
+               if dok.get(k)]
+    ringkasan = [{"label": lbl, **F.nilai_teks(dok.get(k), "uang")} for lbl, k in (("Subtotal", "subtotal"), ("Diskon", "diskon"), ("Pajak", "pajak"))]
+    peringatan = [{"medan": p.get("medan"), "pesan": p.get("pesan") or p.get("message") or "", "tingkat": p.get("tingkat") or "info",
+                   **({"kode": p["kode"]} if p.get("kode") else {})} for p in (dok.get("peringatan") or []) if isinstance(p, dict)]
+    return {"skema": "dokumen-kartu/1", "jenis": "faktur_pembelian", "judul": "Faktur Pembelian draf",
+            "pihak": {"label": "Vendor", "nama": v.get("nama"), "kode": v.get("kode")}, "ref": ref, "tanggal": tanggal,
+            "kolom": kolom, "baris": baris, "ringkasan": ringkasan, "total": F.nilai_teks(dok.get("total"), "uang"),
+            "lampiran": {"jumlah": len(lampiran or [])}, "peringatan": peringatan}
+
+
 async def _cek_duplikat(payload: dict, pelaksana) -> Optional[dict]:
     """BUG-491 (ikut Accurate: PERINGATAN, tak memblok): vendor yang sama + nomor faktur vendor (ref_no) sama persis (abaikan huruf
     besar/spasi) pada tagihan yang tidak batal -> peringatan tingkat tinggi di kartu. Baca gagal/tanpa izin = tanpa peringatan."""
@@ -159,7 +185,8 @@ TOOLS = [
          "Usulkan Faktur Pembelian DRAF (nol jurnal/stok) dari dokumen vendor. Muncul kartu Tinjau; tersimpan hanya bila pengguna Setuju.",
          SKEMA_DRAF, "POST", "/api/bills/v2", pratinjau="pratinjau_faktur_pembelian",
          halaman="/pembelian/faktur", judul_kartu="Faktur Pembelian draf",
-         periksa=periksa_payload, dokumen_pratinjau=dokumen_pembelian, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis),
+         periksa=periksa_payload, dokumen_pratinjau=dokumen_pembelian, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
+         amplop=amplop_pembelian),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",
