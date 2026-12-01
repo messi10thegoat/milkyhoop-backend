@@ -1385,7 +1385,22 @@ async def _alasan_tolak_ubah_tipe(conn, tenant_id, item_id, tipe_lama, lacak_lam
     return await _item_jebakan_ubah_tipe(conn, tenant_id, item_id)
 
 
+STOK_AWAL_MEDAN = ("opening_stock", "opening_stock_rate", "opening_stock_date")
+
+
+def tolak_stok_awal_ubah(body) -> None:
+    """BUG-496: stok awal hanya lewat Buat barang (stok_awal per gudang) atau Penyesuaian (ledger + jurnal; ikut Accurate saldo awal lewat dokumen).
+    PUT/pratinjau Ubah: nilai NON-null -> 422 (dulu: kolom tertimpa tanpa stok/jurnal; tanggal string -> 500). null dibuang diam (form lama mengirim null saat ubah)."""
+    for m in STOK_AWAL_MEDAN:
+        if getattr(body, m, None) is not None:
+            raise HTTPException(status_code=422, detail={"code": "STOK_AWAL_LEWAT_PENYESUAIAN", "field": m,
+                                                         "message": "Stok awal tidak bisa diubah dari Ubah barang. Pakai Penyesuaian persediaan untuk menambah stok."})
+        if m in body.model_fields_set:
+            body.model_fields_set.discard(m)
+
+
 async def _periksa_ubah(conn, ctx: dict, item_id, body):
+    tolak_stok_awal_ubah(body)   # BUG-496 pratinjau == tulis
     await DIMB.cek(conn, ctx["tenant_id"], body)   # V517 pratinjau == tulis
     """SEMUA penghalang ubah barang yang dibaca sebelum menulis (ada, nama/barcode ganda, satuan dasar terkunci, ubah tipe/lacak):
     SATU penentu untuk PUT dan pratinjau /edit/preview. Mengembalikan baris lama; menormalkan body.track_inventory."""
@@ -1532,9 +1547,6 @@ async def update_item(request: Request, item_id: UUID, body: UpdateItemRequest, 
                 "sku": "sku",
                 "inventory_account_id": "inventory_account_id",
                 "cogs_account_id": "cogs_account_id",
-                "opening_stock": "opening_stock",
-                "opening_stock_rate": "opening_stock_rate",
-                "opening_stock_date": "opening_stock_date",
                 "for_sales": "for_sales",
                 "for_purchases": "for_purchases",
                 "warehouse_id": "warehouse_id",
