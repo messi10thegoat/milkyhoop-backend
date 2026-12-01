@@ -159,4 +159,6 @@ def test_rute_mesin_mati_tanpa_token_terpasang_dan_banding_waktu_konstan():
     assert _app_mesin(AntreanPalsu(), token="").post("/api/milkybook/pekerja/ambil", headers={"X-Pekerja-Token": ""}).status_code == 404
     import inspect
     import app.milkybook.inti.router as R
-    assert "hmac.compare_digest" in inspect.getsource(R)                               # banding WAKTU-KONSTAN
+    src = inspect.getsource(R)
+    assert "if not hmac.compare_digest(diberi.encode(), token.encode()):" in src         # banding WAKTU-KONSTAN = satu-satunya pemeriksa
+    assert "diberi != token" not in src and "diberi == token" not in src
