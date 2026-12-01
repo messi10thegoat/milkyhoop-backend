@@ -36,7 +36,7 @@ def baca_konfig(jalur: str = KONFIG) -> dict:
 
 def log(**medan) -> None:
     """HANYA medan aman (id, durasi, status, ukuran, versi) — tak pernah isi tugas/transkrip/berkas/teks."""
-    aman = {k: v for k, v in medan.items() if k in ("peristiwa", "id", "durasi_ms", "status", "ukuran", "versi", "rc")}
+    aman = {k: v for k, v in medan.items() if k in ("peristiwa", "id", "durasi_ms", "status", "ukuran", "versi", "rc", "slot", "paralel")}
     print(json.dumps({"t": int(time.time()), **aman}), flush=True)
 
 
@@ -104,30 +104,56 @@ def loop_detak(url, token, claude, berhenti: threading.Event):
         berhenti.wait(DETAK_DTK)
 
 
-def utama() -> int:
-    k = baca_konfig()
-    url, token = k["MILKYBOOK_URL"], k["MILKYBOOK_PEKERJA_TOKEN"]
-    claude = k.get("CLAUDE_BIN") or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
-    berhenti = threading.Event()
-    threading.Thread(target=loop_detak, args=(url, token, claude, berhenti), daemon=True).start()
-    log(peristiwa="mulai", versi="pekerja-1")
-    while True:
+MAKS_PARALEL = 8
+
+
+def jumlah_paralel(k: dict) -> int:
+    """PEKERJA_PARALEL di konfig (putusan pemilik 1 Des: mulai 3). Dibatasi 1..MAKS_PARALEL; rusak = 1."""
+    try:
+        n = int(k.get("PEKERJA_PARALEL", "3"))
+    except ValueError:
+        return 1
+    return max(1, min(MAKS_PARALEL, n))
+
+
+def loop_pekerja(slot: int, url: str, token: str, claude: str, berhenti: threading.Event, kirim_fn=None, kerjakan_fn=None) -> None:
+    """Satu SLOT: ambil (long-poll) -> kerjakan -> kirim hasil, sampai `berhenti`. Banyak slot aman: antrean server = Redis BLPOP
+    (satu tugas hanya diambil satu slot). Tiap tugas punya dir sementara sendiri (mkdtemp), jadi slot tak berbagi berkas."""
+    kirim_fn = kirim_fn or kirim
+    kerjakan_fn = kerjakan_fn or kerjakan
+    while not berhenti.is_set():
         try:
-            t = kirim(url, token, "ambil", {}, batas=35).get("tugas")
+            t = kirim_fn(url, token, "ambil", {}, batas=35).get("tugas")
         except Exception as e:  # noqa: BLE001
-            log(peristiwa="ambil_gagal", status=type(e).__name__)
-            time.sleep(5)
+            log(peristiwa="ambil_gagal", slot=slot, status=type(e).__name__)
+            berhenti.wait(5)
             continue
         if not t:
             continue
         mulai = time.time()
-        hasil = kerjakan(t, claude)
+        hasil = kerjakan_fn(t, claude)
         try:
-            kirim(url, token, "hasil/" + t["id"], hasil, batas=20)
+            kirim_fn(url, token, "hasil/" + t["id"], hasil, batas=20)
         except Exception as e:  # noqa: BLE001
-            log(peristiwa="hasil_gagal", id=t.get("id"), status=type(e).__name__)
-        log(peristiwa="tugas", id=t.get("id"), durasi_ms=int((time.time() - mulai) * 1000),
+            log(peristiwa="hasil_gagal", slot=slot, id=t.get("id"), status=type(e).__name__)
+        log(peristiwa="tugas", slot=slot, id=t.get("id"), durasi_ms=int((time.time() - mulai) * 1000),
             status="galat" if hasil.get("galat") else "ok", ukuran=len(json.dumps(t)))
+
+
+def utama() -> int:
+    k = baca_konfig()
+    url, token = k["MILKYBOOK_URL"], k["MILKYBOOK_PEKERJA_TOKEN"]
+    claude = k.get("CLAUDE_BIN") or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
+    n = jumlah_paralel(k)
+    berhenti = threading.Event()
+    threading.Thread(target=loop_detak, args=(url, token, claude, berhenti), daemon=True).start()
+    log(peristiwa="mulai", versi="pekerja-2", paralel=n)
+    slot = [threading.Thread(target=loop_pekerja, args=(i + 1, url, token, claude, berhenti), daemon=True) for i in range(n)]
+    for th in slot:
+        th.start()
+    for th in slot:
+        th.join()
+    return 0
 
 
 if __name__ == "__main__":

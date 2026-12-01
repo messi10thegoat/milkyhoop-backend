@@ -53,3 +53,47 @@ def test_claude_tanpa_simpan_sesi_dan_hanya_read(tmp_path, monkeypatch):
     a = tangkap["arg"]
     assert "--no-session-persistence" in a and a[a.index("--tools") + 1] == "Read" and tangkap["kw"]["cwd"] == str(tmp_path)
     assert RAHASIA in tangkap["kw"]["input"] and RAHASIA not in " ".join(a)            # isi lewat stdin, bukan argumen proses
+
+
+
+def test_paralel_tiga_slot_mengerjakan_bersamaan():
+    import threading
+    import time
+    antre = [{"id": f"{i:032x}", "transkrip": "x"} for i in range(3)]
+    kunci = threading.Lock()
+    hasil, aktif, puncak = {}, [0], [0]
+
+    def kirim_palsu(url, token, jalur, badan, batas=35):
+        with kunci:
+            if jalur == "ambil":
+                return {"tugas": antre.pop(0) if antre else None}
+            hasil[jalur] = badan
+            return {"ok": True}
+
+    def kerjakan_palsu(t, claude):
+        with kunci:
+            aktif[0] += 1
+            puncak[0] = max(puncak[0], aktif[0])
+        time.sleep(0.4)
+        with kunci:
+            aktif[0] -= 1
+        return {"keluaran": {"teks": t["id"], "panggil": []}}
+
+    berhenti = threading.Event()
+    th = [threading.Thread(target=PK.loop_pekerja, args=(i + 1, "u", "t", "c", berhenti, kirim_palsu, kerjakan_palsu)) for i in range(3)]
+    t0 = time.time()
+    for x in th:
+        x.start()
+    while len(hasil) < 3 and time.time() - t0 < 3:
+        time.sleep(0.02)
+    berhenti.set()
+    for x in th:
+        x.join(2)
+    assert len(hasil) == 3 and puncak[0] == 3                                    # 3 tugas, dikerjakan BERSAMAAN
+    assert {b["keluaran"]["teks"] for b in hasil.values()} == {f"{i:032x}" for i in range(3)}   # tiap tugas tepat sekali
+
+
+def test_jumlah_paralel_dibatasi():
+    assert PK.jumlah_paralel({}) == 3 and PK.jumlah_paralel({"PEKERJA_PARALEL": "5"}) == 5
+    assert PK.jumlah_paralel({"PEKERJA_PARALEL": "99"}) == PK.MAKS_PARALEL and PK.jumlah_paralel({"PEKERJA_PARALEL": "0"}) == 1
+    assert PK.jumlah_paralel({"PEKERJA_PARALEL": "x"}) == 1
