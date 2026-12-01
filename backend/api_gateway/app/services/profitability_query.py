@@ -323,6 +323,8 @@ async def get_item_profitability(
         "unique_items": summary_row["unique_items"],
         "unique_invoices": summary_row["unique_invoices"],
         "total_retur": _r2(summary_row["total_retur"]),
+        # Sama aturan dgn is_loss_making per baris (pendapatan - HPP < 0); FE tak menebak dari teks.
+        "is_loss_making": (summary_row["total_gross_profit"] or 0) < 0,
     }
 
     count_row = await conn.fetchrow(ITEMS_COUNT_QUERY, tenant_id, start_date, end_date)
