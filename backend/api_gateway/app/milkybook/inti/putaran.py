@@ -13,6 +13,7 @@ Jaminan (dikunci tests/unit/test_milkybook_inti.py):
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import re
 from datetime import date, timedelta
@@ -25,6 +26,8 @@ from .kartu import Kartu, StatusKartu, badan_kanonik
 from .model import GalatModel, HasilModel, PemanggilModel, biaya_usd, pilah_galat_sdk
 from .pelaksana import JawabanBE, Pelaksana
 from .registri import IzinFn, Kelas, Registri, Tool, buang_null
+
+logger = logging.getLogger(__name__)
 
 BATAS_HASIL_TOOL = 20_000  # karakter JSON per tool_result
 RINGKAS_PADA_BAWAAN = 60_000  # token konteks; 100% meteran = ambang peringkasan otomatis (env MILKYBOOK_RINGKAS_TOKEN)
@@ -486,6 +489,16 @@ class Putaran:
                          "pesan": "Kartu ini sudah disetujui dan tersimpan sebelumnya; tidak ada tulisan baru."}]
             return [{"jenis": "galat", "kode": "kartu_tidak_menunggu", "kartu_id": k.kartu_id,
                      "pesan": f"Kartu sudah {k.status.value}; tidak ada tulisan baru."}]
+        # BUG-490: jejak keputusan WAJIB tercatat SEBELUM tulis uang (fail-closed). Gagal = nol tulisan, kartu tetap menunggu.
+        tulis_wajib = getattr(self.audit, "tulis_wajib", None) or self.audit.tulis
+        try:
+            await tulis_wajib(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_disetujui", tool=k.tool, kelas="WRITE",
+                                         payload_hash=k.payload_hash, kunci_idempotensi=k.kunci, kartu_id=k.kartu_id,
+                                         disetujui_oleh=sesi.user_id))
+        except Exception as e:  # noqa: BLE001
+            logger.error("[MILKYBOOK] setujui ditolak: audit wajib gagal sesi=%s kartu=%s: %s", sesi.sesi_id, k.kartu_id, type(e).__name__)
+            return [{"jenis": "galat", "kode": "audit_gagal", "kartu_id": k.kartu_id,
+                     "pesan": "Jejak persetujuan gagal dicatat; tidak ada yang disimpan. Coba Setuju lagi."}]
         k.status = StatusKartu.DIJALANKAN
         jb: Optional[JawabanBE] = None
         galat = None
@@ -557,6 +570,9 @@ class Putaran:
                 except Exception:  # noqa: BLE001
                     pass
             hasil.append({"id": lid, "nama": x["nama"], "ok": ok})
+            # BUG-490: rantai bukti — sidik berkas per lampiran (bukan isi)
+            await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "lampiran_berkas", tool=k.tool, kartu_id=k.kartu_id,
+                                              payload_hash=x.get("sha256"), hasil=f"{'ok' if ok else 'gagal'}:{lid}"))
         gagal = [h["nama"] for h in hasil if not h["ok"]]
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "lampiran", tool=k.tool, kartu_id=k.kartu_id,
                                           hasil=f"terpasang={len(hasil) - len(gagal)} gagal={len(gagal)}"))
@@ -711,6 +727,8 @@ class Putaran:
                 await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "model",
                                                   model=self.model_nama, prompt_hash=prompt_hash,
                                                   hasil=f"galat:{g.jenis}:{g.rinci}"[:500]))
+                logger.warning("[MILKYBOOK] galat model sesi=%s tenant=%s jenis=%s rinci=%s", sesi.sesi_id, sesi.tenant_id, g.jenis,
+                               str(g.rinci)[:200])  # 1 Des: 401 kunci hanya ke audit, tak terlihat di log (MASTER)
                 pesan = PESAN_GALAT_MODEL.get(g.jenis, PESAN_GALAT_MODEL["lain"])
                 if sesudah_setuju:
                     pesan = f"{PESAN_SESUDAH_SETUJU} {pesan}"

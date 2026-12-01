@@ -37,6 +37,8 @@ class BarisAudit:
 
 class PenulisAudit(Protocol):
     async def tulis(self, baris: BarisAudit) -> None: ...
+    # BUG-490: jalur UANG (sebelum tulis) — galat NAIK (fail-closed), bukan ditelan.
+    async def tulis_wajib(self, baris: BarisAudit) -> None: ...
 
 
 def awal_bulan_utc(t: Optional[float] = None) -> float:
@@ -51,6 +53,9 @@ class AuditMemori:
         self.baris: List[BarisAudit] = []
 
     async def tulis(self, baris: BarisAudit) -> None:
+        self.baris.append(baris)
+
+    async def tulis_wajib(self, baris: BarisAudit) -> None:
         self.baris.append(baris)
 
     async def biaya_bulan_ini(self, tenant_id: str) -> float:
@@ -86,6 +91,9 @@ class AuditPostgres:
         """#11 pagar biaya: SUM biaya_usd baris 'giliran' bulan ini (indeks asisten_aksi_giliran (tenant_id, dibuat))."""
         async with self._pool.acquire() as conn:
             return float(await conn.fetchval(_SQL_BIAYA, tenant_id) or 0)
+
+    async def tulis_wajib(self, b: BarisAudit) -> None:
+        await self.tulis(b)
 
     async def tulis(self, b: BarisAudit) -> None:
         async with self._pool.acquire() as conn:

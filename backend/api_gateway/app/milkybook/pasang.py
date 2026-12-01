@@ -30,6 +30,18 @@ class _AuditMalas:
         except Exception as e:  # pragma: no cover - jalur produksi
             logger.error("[MILKYBOOK] audit gagal (%s): %s", baris.peristiwa, type(e).__name__)
 
+    async def tulis_wajib(self, baris) -> None:
+        """BUG-490: jalur uang — galat audit NAIK (setujui menolak tulis), dicatat di log."""
+        try:
+            if self._inti is None:
+                from ..services.db_pool import get_db_pool
+                from .inti.audit import AuditPostgres
+                self._inti = AuditPostgres(await get_db_pool())
+            await self._inti.tulis(baris)
+        except Exception as e:  # pragma: no cover - jalur produksi
+            logger.error("[MILKYBOOK] audit WAJIB gagal (%s) sesi=%s: %s", baris.peristiwa, baris.sesi_id, type(e).__name__)
+            raise
+
     async def biaya_bulan_ini(self, tenant_id: str):
         """#11: galat baca -> None = pagar TIDAK memblok (fail-open, dicatat); batas keras tetap batas belanja Console."""
         try:

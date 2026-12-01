@@ -326,3 +326,51 @@ def test_label_id_tetap_teks_dan_penanda_memuat_id():
     m = {"id": "abc123", "nama": "nota.pdf", "jenis": "application/pdf", "ukuran": 9}
     assert L.label_id(m) == {"type": "text", "text": "[lampiran_id: abc123 · nota.pdf]"}
     assert "lampiran_id abc123" in L.penanda([m])
+
+
+# ---------------------------------------------------------------- BUG-490: audit jalur uang fail-closed + sidik lampiran + log galat model
+class AuditRapuh(AuditMemori):
+    async def tulis_wajib(self, baris):
+        raise RuntimeError("db mati")
+
+
+async def test_bug490_audit_wajib_gagal_nol_tulisan_kartu_tetap_menunggu():
+    gudang = L.GudangMemori()
+    be = be_beli()
+    p = Putaran(Registri(semua()), ModelPalsu([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau")]), AuditRapuh())
+    p.gudang = gudang
+    s = Sesi("s9", "kaos-biru-konveksi", "u1")
+    await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    await _giliran(p, s, be)
+    k = s.kartu_menunggu()
+    ev = await _setujui(p, s, k.kartu_id, be)
+    assert ev[0]["kode"] == "audit_gagal" and k.status == StatusKartu.MENUNGGU
+    assert not [c for c in be.panggilan if c["jalur"] == "/api/bills/v2"] and be.berkas == []
+
+
+async def test_bug490_sidik_lampiran_tercatat_dan_disetujui_sebelum_tulis():
+    gudang = L.GudangMemori()
+    be = be_beli()
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("ok")], gudang)
+    s = Sesi("s10", "kaos-biru-konveksi", "u1")
+    await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    await _giliran(p, s, be)
+    await _setujui(p, s, s.kartu_menunggu().kartu_id, be)
+    ps = [b.peristiwa for b in p.audit.baris]
+    assert ps.index("kartu_disetujui") < ps.index("kartu_setuju")
+    lb = [b for b in p.audit.baris if b.peristiwa == "lampiran_berkas"]
+    assert len(lb) == 1 and lb[0].payload_hash == s.lampiran[0]["sha256"] and lb[0].hasil.startswith("ok:")
+
+
+async def test_galat_model_ditulis_ke_log(caplog):
+    from app.milkybook.inti.model import GalatModel
+
+    def gagal(messages):
+        raise GalatModel("lain", "AuthenticationError 401")
+    p = Putaran(Registri(semua()), ModelPalsu([gagal]), AuditMemori())
+    s = Sesi("s11", "kaos-biru-konveksi", "u1")
+    import logging
+    with caplog.at_level(logging.WARNING, logger="app.milkybook.inti.putaran"):
+        ev = await _giliran(p, s, be_beli())
+    assert any(e.get("kode") == "model_lain" for e in ev)
+    assert any("galat model sesi=s11" in r.getMessage() and "AuthenticationError 401" in r.getMessage() for r in caplog.records)
