@@ -4144,6 +4144,27 @@ async def _ekspor_laporan(request: Request, format: str, jenis: str, muat):
         raise HTTPException(status_code=500, detail="Gagal menyusun ekspor laporan.")
 
 
+@router.get("/inventory-account-variance")
+async def get_inventory_account_variance(request: Request, as_of: Optional[date] = Query(None, description="Per tanggal (bawaan: tanggal bisnis tenant)")):
+    """Selisih saldo akun persediaan vs nilai barang per akun (ikut Accurate). Flag gelap selisih_akun_persediaan_v1. Hanya baca."""
+    from ..services import laporan_selisih_akun_persediaan as LSA
+    from ..services.galat_berkode import GalatBerkode
+    from ..services.role_resolver import AccountRole, AccountRoleUnmappedError, resolve_account_id_by_role
+    from ..services.uang_presisi import presisi_tenant
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction(readonly=True, isolation="repeatable_read"):
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = 'selisih_akun_persediaan_v1' AND enabled)", ctx["tenant_id"]):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Laporan selisih akun persediaan belum diaktifkan untuk usaha ini.")
+        tgl = as_of or await tanggal_dokumen(conn, ctx["tenant_id"])
+        try:
+            peran = str(await resolve_account_id_by_role(conn, ctx["tenant_id"], AccountRole.INVENTORY_MERCHANDISE))
+        except AccountRoleUnmappedError:
+            peran = None
+        data = await LSA.muat(conn, ctx["tenant_id"], tgl, await presisi_tenant(conn, ctx["tenant_id"]), peran)
+    return {"success": True, "data": data}
+
+
 @router.get("/inventory-valuation/export")
 async def ekspor_inventory_valuation(
     request: Request,
