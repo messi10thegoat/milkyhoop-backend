@@ -356,10 +356,11 @@ async def test_bug490_sidik_lampiran_tercatat_dan_disetujui_sebelum_tulis():
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
     await _giliran(p, s, be)
     await _setujui(p, s, s.kartu_menunggu().kartu_id, be)
-    ps = [b.peristiwa for b in p.audit.baris]
-    assert ps.index("kartu_disetujui") < ps.index("kartu_setuju")
-    lb = [b for b in p.audit.baris if b.peristiwa == "lampiran_berkas"]
-    assert len(lb) == 1 and lb[0].payload_hash == s.lampiran[0]["sha256"] and lb[0].hasil.startswith("ok:")
+    st = [b for b in p.audit.baris if b.peristiwa == "kartu_setuju"]
+    assert [b.hasil for b in st][:1] == ["pra_tulis"] and st[0].status_be is None          # pra-tulis SEBELUM tulis
+    assert len(st) == 2 and st[1].hasil != "pra_tulis" and st[1].status_be is not None     # pasca-tulis
+    lb = [b for b in p.audit.baris if b.peristiwa == "tool" and (b.hasil or "").startswith("lampiran_berkas:")]
+    assert len(lb) == 1 and lb[0].payload_hash == s.lampiran[0]["sha256"] and lb[0].hasil.startswith("lampiran_berkas:ok:")
 
 
 async def test_galat_model_ditulis_ke_log(caplog):
