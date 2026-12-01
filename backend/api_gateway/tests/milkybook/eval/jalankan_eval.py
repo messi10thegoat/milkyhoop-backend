@@ -65,7 +65,11 @@ class PemanggilTerbatas:
         if self.buku and self.buku.total >= self.buku.batas:
             raise BatasBiaya(f"batas SERI US${self.buku.batas} tercapai (Σ seri {self.buku.total:.4f})")
         t0 = time.time()
-        h = await self.dalam(**kw)
+        try:
+            h = await self.dalam(**kw)
+        except Exception as e:  # catat galat model (mode langganan: mac_mati/mac_lambat) + durasi, lalu naik apa adanya
+            self.panggilan.append({"galat": getattr(e, "jenis", type(e).__name__), "detik": round(time.time() - t0, 2)})
+            raise
         b = biaya_usd(h.model or self.dalam.model, h.usage)
         self.total += b
         if self.buku:
@@ -325,9 +329,23 @@ def nilai(kasus, be, awal, sesi, ev, transkrip, galat):
     }
 
 
+def _pemanggil_langganan():
+    """--langganan (1 Des 2026): model lewat pekerja server (langganan Claude) via antrean Redis yang SAMA dgn produksi. Biaya API = 0."""
+    import redis.asyncio as redis
+
+    from app.config import settings
+    from app.milkybook.inti.langganan import AntreanRedis, PemanggilLangganan
+    return PemanggilLangganan(AntreanRedis(redis.from_url(settings.REDIS_URL, decode_responses=True)), model=os.environ.get("MILKYBOOK_MODEL_LANGGANAN", "sonnet"))
+
+
+def _persentil(xs, p):
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))], 2) if xs else None
+
+
 async def utama(a):
     kunci = os.environ.get("ANTHROPIC_API_KEY")
-    if not kunci:
+    if not kunci and not a.langganan:
         sys.exit("ANTHROPIC_API_KEY tidak ada di env subproses")
     data = json.load(open(os.path.join(os.path.dirname(__file__), a.berkas_kasus)))
     pilih = set(a.kasus.split(",")) if a.kasus else None
@@ -335,9 +353,12 @@ async def utama(a):
     buku = BukuBiaya(a.buku_biaya, a.batas_seri_usd)
     if buku.total >= buku.batas:
         sys.exit(f"batas SERI US${buku.batas} sudah tercapai (Σ {buku.total})")
-    pemanggil = PemanggilTerbatas(PemanggilAnthropic(model=a.model, api_key=kunci), a.batas_usd, buku)
-    pemanggil_baca = (PemanggilTerbatas(PemanggilAnthropic(model=a.model_baca, api_key=kunci), a.batas_usd, buku)
-                      if a.model_baca else None)
+    if a.langganan:
+        pemanggil, pemanggil_baca = PemanggilTerbatas(_pemanggil_langganan(), a.batas_usd, buku), None
+    else:
+        pemanggil = PemanggilTerbatas(PemanggilAnthropic(model=a.model, api_key=kunci), a.batas_usd, buku)
+        pemanggil_baca = (PemanggilTerbatas(PemanggilAnthropic(model=a.model_baca, api_key=kunci), a.batas_usd, buku)
+                          if a.model_baca else None)
     del kunci
     hasil = []
     for k in kasus:
@@ -359,7 +380,12 @@ async def utama(a):
                "biaya_baca_usd": round(pemanggil_baca.total, 6) if pemanggil_baca else 0.0,
                "panggilan_baca": len(pemanggil_baca.panggilan) if pemanggil_baca else 0,
                "eskalasi": sum(r["eskalasi"] for r in hasil),
-               "token": {k: sum(p["usage"].get(k, 0) or 0 for p in pemanggil.panggilan if isinstance(p["usage"].get(k, 0), int))
+               "mode": "langganan" if a.langganan else "api",
+               "laten_langkah_dtk": {"p50": _persentil([p["detik"] for p in pemanggil.panggilan if "galat" not in p], 50),
+                                     "p90": _persentil([p["detik"] for p in pemanggil.panggilan if "galat" not in p], 90)},
+               "galat_model": {j: sum(1 for p in pemanggil.panggilan if p.get("galat") == j)
+                               for j in sorted({p["galat"] for p in pemanggil.panggilan if "galat" in p})},
+               "token": {k: sum(p["usage"].get(k, 0) or 0 for p in pemanggil.panggilan if "usage" in p and isinstance(p["usage"].get(k, 0), int))
                          for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}}
     print(json.dumps(ringkas, ensure_ascii=False))
     if a.keluar:
@@ -378,4 +404,5 @@ if __name__ == "__main__":
     ap.add_argument("--batas-seri-usd", type=float, default=25.0)
     ap.add_argument("--berkas-kasus", default="kasus_penawaran.json")
     ap.add_argument("--keluar", default="")
+    ap.add_argument("--langganan", action="store_true", help="model lewat pekerja server (langganan Claude), bukan API")
     asyncio.run(utama(ap.parse_args()))
