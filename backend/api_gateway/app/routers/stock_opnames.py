@@ -223,7 +223,7 @@ async def rencana_buat(conn, tid: str, body: BuatOpname, bl: Blok) -> dict:
     produk = await _kandidat(conn, tid, g["id"], body.cakupan, body.product_ids, bl,
                             {"kategori": body.kategori, "vendor_ids": body.vendor_ids, "merek": body.merek})
     if not bl.daftar and not produk:
-        bl.galat("OPNAME_TANPA_BARANG", 422, f"Tidak ada barang ber-stok untuk dihitung di gudang {g['name']}. Pilih barang secara manual.")
+        bl.galat("OPNAME_TANPA_BARANG", 422, "Tak ada barang ber-stok yang cocok. Longgarkan saringan kategori/merek/pemasok atau pilih gudang lain.")
     return {"gudang": g, "produk": produk, "jumlah_baris": len(produk), "penanggung_jawab": pj, "cakupan_saring": cakupan_saring(body)}
 
 
