@@ -318,6 +318,17 @@ async def ringkasan_kas_bank(request: Request):
         return {"success": True, "data": {**data, **{f"{x}_count": int(k[f"{x}_count"]) for x in KD.SEMUA_KUNCI_REKENING}}}
 
 
+@router.get("/tanpa-rekening")
+async def akun_kas_bank_tanpa_rekening(request: Request):
+    """C0 (flag gelap kasbank_akun_yatim_v1): akun CoA Kas/Bank tanpa baris rekening, baca saja (saldo = jurnal efektif). Flag mati = daftar kosong, aktif=false."""
+    from ..services import kasbank_yatim as KY
+
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        return {"success": True, **await KY.daftar(conn, ctx["tenant_id"])}
+
+
 @router.get("/transactions/recent", response_model=MutasiTerakhirResponse)
 async def mutasi_terakhir_kas_bank(request: Request, limit: int = Query(10, ge=1, le=100), tanpa_batal: bool = Query(False)):
     """B2: mutasi terakhir semua akun kas/bank dari baris jurnal POSTED; services/kasbank_ringkas.

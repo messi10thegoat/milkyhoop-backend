@@ -93,6 +93,10 @@ POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/catat
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/catat/preview
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/batalkan-catatan
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/batalkan-catatan/preview
+POST /api/bank-accounts/{bank_account_id}/aturan-bank
+POST /api/bank-accounts/{bank_account_id}/aturan-bank/uji
+PATCH /api/bank-accounts/{bank_account_id}/aturan-bank/{aturan_id}
+DELETE /api/bank-accounts/{bank_account_id}/aturan-bank/{aturan_id}
 POST /api/metode-serah
 DELETE /api/milkybook/sesi/{sesi_id}/antre/{id_pesan}
 POST /api/milkybook/kartu/{kartu_id}/setuju
