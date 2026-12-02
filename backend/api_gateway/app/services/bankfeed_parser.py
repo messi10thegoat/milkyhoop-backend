@@ -338,6 +338,58 @@ def _generik(teks: str, peta_kolom: Optional[dict]) -> HasilBaca:
     return h
 
 
+# ---------------------------------------------------------------- OFX (G13)
+_OFX_BLOK = re.compile(r"<STMTTRN>(.*?)(?:</STMTTRN>|(?=<STMTTRN>)|(?=</BANKTRANLIST>)|\Z)", re.S | re.I)
+
+
+def _ofx_medan(blok: str, nama: str) -> str:
+    """Nilai tag OFX (SGML 1.x tanpa penutup atau XML 2.x): teks sesudah <NAMA> sampai '<' berikutnya / akhir baris."""
+    m = re.search(rf"<{nama}>\s*([^<\r\n]*)", blok, re.I)
+    return m.group(1).strip() if m else ""
+
+
+def _ofx_tanggal(teks: str) -> date:
+    d = re.match(r"^(\d{4})(\d{2})(\d{2})", teks.strip())
+    if not d:
+        raise ValueError(f"tanggal OFX tak dikenali: {teks!r}")
+    return date(int(d.group(1)), int(d.group(2)), int(d.group(3)))
+
+
+def _ofx(teks: str) -> HasilBaca:
+    """OFX/QFX (bank mana pun yang mengekspor OFX): STMTTRN -> baris. TRNAMT bertanda (negatif = keluar); keterangan = NAME + MEMO; FITID tak dipakai (sidik
+    baku tetap dari isi baris). LEDGERBAL/BALAMT -> saldo_akhir; ACCTID -> rekening_berkas. Tanpa saldo per baris (OFX tak membawanya) -> sidik pakai kemunculan ke-n."""
+    h = HasilBaca(format="ofx")
+    h.rekening_berkas = _ofx_medan(teks, "ACCTID") or None
+    bal = re.search(r"<LEDGERBAL>.*?<BALAMT>\s*([^<\r\n]*)", teks, re.S | re.I)
+    if bal:
+        try:
+            h.saldo_akhir = parse_uang(bal.group(1).lstrip("+"), "us")
+        except ValueError:
+            pass
+    blok = _OFX_BLOK.findall(teks)
+    if not blok:
+        _blok(h, "BERKAS_KOSONG", "Berkas OFX tidak memuat transaksi.")
+        return h
+    rusak = []
+    for n, b in enumerate(blok, 1):
+        try:
+            tanggal = _ofx_tanggal(_ofx_medan(b, "DTPOSTED"))
+            jumlah = parse_uang(_ofx_medan(b, "TRNAMT").lstrip("+"), "us")
+            if jumlah == 0:
+                raise ValueError("jumlah harus lebih dari nol")
+            ket = " ".join(x for x in (_ofx_medan(b, "NAME"), _ofx_medan(b, "MEMO")) if x) or _ofx_medan(b, "TRNTYPE")
+        except (ValueError, IndexError) as e:
+            rusak.append((n, str(e)))
+            continue
+        h.baris.append(BarisBank(baris_ke=n, tanggal=tanggal, keterangan=ket, nominal=abs(jumlah), arah="keluar" if jumlah < 0 else "masuk", saldo=None,
+                                 mentah=re.sub(r"\s+", " ", b).strip()))
+    if rusak:
+        _blok(h, "BARIS_TAK_TERBACA", f"{len(rusak)} transaksi OFX tak bisa dibaca ({'; '.join(f'ke-{n}: {a}' for n, a in rusak[:3])}).")
+    elif len(h.baris) > MAKS_BARIS:
+        _blok(h, "BERKAS_TERLALU_BESAR", f"Berkas memuat {len(h.baris)} baris; paling banyak {MAKS_BARIS} baris per impor.")
+    return h
+
+
 # ---------------------------------------------------------------- pintu masuk
 def _teks(isi: bytes) -> str:
     for sandi in ("utf-8-sig", "latin-1"):
@@ -354,6 +406,8 @@ def baca(isi: bytes, nama: str, peta_kolom: Optional[dict] = None) -> HasilBaca:
     awal = next((b for b in teks.splitlines() if b.strip()), "")
     if re.match(r"^\s*no\.?\s*rekening\s*,\s*=\s*,", awal, re.I):
         return _klikbca(teks)
+    if re.search(r"<OFX>|^\s*OFXHEADER:", teks[:4096], re.I | re.M):
+        return _ofx(teks)
     if b"\x00" in isi[:512]:
         h = HasilBaca(format="csv")
         _blok(h, "FORMAT_TAK_DIKENALI", "Berkas bukan CSV teks yang dikenali. Unduh Mutasi dari KlikBCA dalam format CSV.")
