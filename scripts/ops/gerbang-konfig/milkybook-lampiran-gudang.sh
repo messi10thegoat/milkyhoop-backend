@@ -1,5 +1,5 @@
 # Gerbang BUG-498 (MASTER 2 Des): gudang lampiran dipasang sejak putaran dibangun (gateway --workers 2) + sebab gagal ke log. Tanpa migrasi, bukan uang.
-W=/root/mblamp-gerbang; CABANG=fix/milkybook-lampiran-gudang-gerbang; NAMA_JENDELA=milkybook-lampiran-gudang
+W=/root/mblamp-gerbang; CABANG=fix/milkybook-lampiran-gudang-gerbang-r2; NAMA_JENDELA=milkybook-lampiran-gudang
 POLA_UNIT="audit_check|test_pembelian|test_putaran|langganan"
 HARNESS=scripts/ops/uji-salinan-milkybook-lampiran-gudang.sh
 PENANDA_BERKAS=milkybook/pasang.py; PENANDA="p.gudang = _gudang()"
