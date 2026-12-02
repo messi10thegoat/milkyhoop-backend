@@ -97,3 +97,98 @@ def test_jumlah_paralel_dibatasi():
     assert PK.jumlah_paralel({}) == 3 and PK.jumlah_paralel({"PEKERJA_PARALEL": "5"}) == 5
     assert PK.jumlah_paralel({"PEKERJA_PARALEL": "99"}) == PK.MAKS_PARALEL and PK.jumlah_paralel({"PEKERJA_PARALEL": "0"}) == 1
     assert PK.jumlah_paralel({"PEKERJA_PARALEL": "x"}) == 1
+
+
+
+# ---------------------------------------------------------------- BUG-505: kirim hasil diulang (putus saat restart BE / SWAP FE)
+def _kirim_putus(n_putus, catat):
+    def kirim(url, token, jalur, badan, batas=35):
+        catat.append((jalur, batas))
+        if len(catat) <= n_putus:
+            raise ConnectionResetError("putus")
+        return {"ok": True}
+    return kirim
+
+
+def _log_tangkap(fn):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        r = fn()
+    return r, [json.loads(x) for x in buf.getvalue().splitlines() if x.strip()]
+
+
+def test_bug505_putus_satu_dua_kali_hasil_tetap_tiba():
+    for n in (1, 2):
+        catat, tidur = [], []
+        ok, log = _log_tangkap(lambda: PK.kirim_hasil_ulang(_kirim_putus(n, catat), "u", "t", "a" * 32, {"keluaran": {}}, 1, tidur=tidur.append))
+        assert ok and len(catat) == n + 1 and tidur == list(PK.UNDUR_HASIL[:n])
+        assert [x["peristiwa"] for x in log] == ["hasil_ulang"] * n and all(b == PK.BATAS_HASIL_DTK for _j, b in catat)
+
+
+def test_bug505_putus_terus_galat_jujur_dan_total_di_bawah_batas_gateway():
+    catat, tidur = [], []
+    ok, log = _log_tangkap(lambda: PK.kirim_hasil_ulang(_kirim_putus(99, catat), "u", "t", "a" * 32, {"keluaran": {}}, 2, tidur=tidur.append))
+    assert not ok and len(catat) == 1 + len(PK.UNDUR_HASIL)
+    akhir = log[-1]
+    assert akhir["peristiwa"] == "hasil_gagal" and akhir["status"] == "ConnectionResetError" and akhir["percobaan"] == 4
+    assert len(catat) * PK.BATAS_HASIL_DTK + sum(PK.UNDUR_HASIL) < 45   # batas tunggu gateway (BATAS jawaban mac_lambat 45 dtk)
+
+
+def test_bug505_loop_pekerja_memakai_ulang_hasil():
+    import threading
+    antre = [{"id": "b" * 32, "transkrip": "x"}]
+    tiba, gagal_sekali = [], [True]
+
+    def kirim(url, token, jalur, badan, batas=35):
+        if jalur == "ambil":
+            return {"tugas": antre.pop(0) if antre else None}
+        if gagal_sekali[0]:
+            gagal_sekali[0] = False
+            raise ConnectionResetError("putus")
+        tiba.append(jalur)
+        return {"ok": True}
+
+    berhenti = threading.Event()
+    th = threading.Thread(target=PK.loop_pekerja, args=(1, "u", "t", "c", berhenti, kirim, lambda t, c: {"keluaran": {"teks": "x"}}))
+    th.start()
+    import time
+    t0 = time.time()
+    while not tiba and time.time() - t0 < 5:
+        time.sleep(0.05)
+    berhenti.set()
+    th.join(3)
+    assert tiba == ["hasil/" + "b" * 32]
+
+
+def test_bug505_kiriman_ganda_aman_di_handler_server_nyata():
+    """Handler NYATA AntreanRedis.kirim_hasil/tunggu_hasil (redis palsu minimal rpush/expire/blpop): hasil dikirim 2x -> penunggu
+    menerima SATU hasil (yang pertama); sisa kedaluwarsa (expire 120)."""
+    import asyncio
+    import sys
+    sys.path.insert(0, AKAR)
+    from app.milkybook.inti.langganan import AntreanRedis
+
+    class RedisPalsu:
+        def __init__(self):
+            self.d, self.ttl = {}, {}
+
+        async def rpush(self, k, v):
+            self.d.setdefault(k, []).append(v)
+
+        async def expire(self, k, s):
+            self.ttl[k] = s
+
+        async def blpop(self, k, timeout=0):
+            if self.d.get(k):
+                return (k, self.d[k].pop(0))
+            return None
+
+    async def jalan():
+        r = RedisPalsu()
+        a = AntreanRedis(r)
+        await a.kirim_hasil("c" * 32, {"keluaran": {"teks": "1"}, "galat": None})
+        await a.kirim_hasil("c" * 32, {"keluaran": {"teks": "1"}, "galat": None})
+        h = await a.tunggu_hasil("c" * 32, 1)
+        return h, r
+    h, r = asyncio.run(jalan())
+    assert h == {"keluaran": {"teks": "1"}, "galat": None} and list(r.ttl.values()) == [120]
