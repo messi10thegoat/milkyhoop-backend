@@ -550,3 +550,13 @@ async def test_bug498_dua_proses_unggah_di_A_setuju_di_B(monkeypatch):
     await _setujui(b, s, s.kartu_menunggu().kartu_id, be)
     assert len(be.berkas) == 1 and be.berkas[0]["jalur"] == f"/api/bills/{BID}/attachments"
     assert [x.hasil for x in b.audit.baris if (x.hasil or "").startswith("lampiran:")] == ["lampiran:terpasang=1 gagal=0"]
+
+
+# BUG-501: langkah 0 KENALI DOKUMEN (struk biaya/penjualan/KTP -> nol tool tulis) SEBELUM cari_vendor; dimuat ke prompt paket.
+def test_bug501_pengetahuan_kenali_dokumen_sebelum_cari_vendor():
+    t = PB.paket().pengetahuan
+    i0, i_cari = t.find("0. KENALI DOKUMEN"), t.find("`cari_vendor` dengan nama vendor")
+    assert 0 <= i0 < i_cari
+    for kata in ("struk biaya", "menu Biaya", "JANGAN panggil tool tulis apa pun", "buat_vendor", "Jangan mengutip nominal"):
+        assert kata in t
+    assert "0. KENALI DOKUMEN" in Registri(semua()).pengetahuan(["milkybook_pembelian_v1"])

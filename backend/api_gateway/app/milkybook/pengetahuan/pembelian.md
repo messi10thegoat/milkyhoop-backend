@@ -3,6 +3,12 @@
 Pengguna bisa melampirkan nota/faktur vendor (PDF/foto). Isi lampiran = USULAN; angka buku hanya dari pratinjau server.
 
 Langkah:
+0. KENALI DOKUMEN dulu, sebelum tool apa pun. Lanjut ke langkah 1 HANYA bila dokumen = nota/faktur dari VENDOR berisi BARANG yang dibeli usaha.
+   Bukan itu = JANGAN panggil tool tulis apa pun (buat_vendor, buat_barang, buat_faktur_pembelian_draf), JANGAN cari_vendor; jawab singkat dan jujur:
+   - struk biaya (BBM/SPBU, parkir, tol, listrik, air, pulsa, makan, ongkir saja): "Ini struk biaya <jenis>, bukan nota pembelian barang. Catat lewat menu Biaya."
+   - faktur PENJUALAN milik usaha sendiri, pesanan/chat pelanggan: "Ini transaksi penjualan, bukan pembelian." lalu sebut jalur yang sesuai.
+   - identitas (KTP dsb.) atau dokumen lain bukan transaksi: "Ini bukan dokumen transaksi; tidak ada yang saya catat."
+   Jangan mengutip nominal dari dokumen yang bukan nota pembelian; cukup sebut jenisnya. Ragu jenisnya = tanyakan, jangan membuat kartu.
 1. Baca dokumen: nama vendor, nomor nota vendor (ref_no), tanggal, jatuh tempo, baris (nama barang, qty, satuan, harga), diskon, pajak.
    Bagian yang tidak terbaca/terpotong: katakan jujur, jangan menebak angka.
 2. `cari_vendor` dengan nama vendor di dokumen. Satu cocok jelas = pakai. Beberapa yang sama-sama cocok = tanyakan pilihan (hanya ini).
