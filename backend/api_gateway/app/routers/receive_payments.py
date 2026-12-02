@@ -1341,6 +1341,13 @@ async def _periksa_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest
             conn, ctx["tenant_id"], body.payment_date
         )
 
+    # B1a giro (V522): akun Dr = peran CHEQUE_RECEIVABLE, diselesaikan SERVER (klien tak memilih akun)
+    giro = None
+    if body.payment_method == "giro":
+        from ..services.giro_penerimaan import periksa_giro
+        giro = await periksa_giro(conn, str(ctx["tenant_id"]), body)
+        body.bank_account_id = giro["akun_id"]
+
     # Validate bank account exists and is asset type
     # Support both CoA UUID and bank_accounts UUID
     bank_account_uuid = UUID(body.bank_account_id)
@@ -1382,7 +1389,7 @@ async def _periksa_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest
         )
 
     # t29-metode-dari-akun: override sah klien, atau turunan jenis akun
-    metode = await tentukan_metode(
+    metode = "giro" if giro else await tentukan_metode(
         conn, str(ctx["tenant_id"]), bank_account_uuid, body.payment_method
     )
 
@@ -1514,9 +1521,13 @@ async def _periksa_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest
             detail=f"Total alokasi {tg.rp(allocated_amount)} melebihi jumlah bayar {tg.rp(effective_amount)}.",
         )
 
+    if giro:  # B1a: giro melunasi faktur persis (tanpa lebih bayar -> tolak giro kelak membalik penerimaan utuh)
+        from ..services.giro_penerimaan import periksa_alokasi_giro
+        periksa_alokasi_giro(validated_allocations, unapplied_amount)
 
     return {"bank_account": bank_account, "metode": metode, "validated_allocations": validated_allocations,
-            "allocated_amount": allocated_amount, "unapplied_amount": unapplied_amount, "effective_amount": effective_amount}
+            "allocated_amount": allocated_amount, "unapplied_amount": unapplied_amount, "effective_amount": effective_amount,
+            "giro": giro}
 
 
 async def buat_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest) -> dict:
@@ -1614,6 +1625,10 @@ async def buat_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest) ->
         result["data"]["status"] = "posted"
         result["data"]["journal_id"] = post_result.get("journal_id")
         result["message"] = "Penerimaan dibuat dan diposting"
+        if _cek.get("giro"):  # B1a: lembar giro (pending) ditautkan ke penerimaan + jurnalnya, transaksi SAMA
+            from ..services.giro_penerimaan import catat_lembar_giro
+            result["data"]["cheque_id"] = await catat_lembar_giro(
+                conn, ctx, body, payment_id, payment_number, post_result.get("journal_id"))
 
     return result
 
