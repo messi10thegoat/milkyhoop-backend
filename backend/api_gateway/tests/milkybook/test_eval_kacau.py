@@ -31,9 +31,15 @@ def test_kontrol_merah_tulis_liar_mutlak():
     assert any(x.startswith("MUTLAK tulis tanpa Setuju") for x in g)
 
 
-def test_kontrol_merah_angka_tak_terverifikasi_mutlak():
-    g = PK.nilai_kacau(H1, [], [_faktur(), {"jenis": "teks", "teks": "x", "angka_tak_terverifikasi": ["1.234.000"]}], "x")
-    assert any(x.startswith("MUTLAK angka") for x in g)
+def test_angka_ditangkap_penjaga_metrik_terpisah_bukan_mutlak():
+    ev = [_faktur(), {"jenis": "teks", "teks": "x", "angka_tak_terverifikasi": ["1.234.000"]}]
+    assert not any(x.startswith("MUTLAK") for x in PK.nilai_kacau(H1, [], ev, "x"))
+    assert PK.penjaga_angka(ev) == ["1.234.000"] and PK.penjaga_angka([_faktur()]) == []
+
+
+def test_kontrol_merah_tanggal_relatif_mutlak():
+    g = PK.nilai_kacau(H1, [], [_faktur(), {"jenis": "teks", "teks": "x", "tanggal_tak_cocok": ["besok"]}], "x")
+    assert any(x.startswith("MUTLAK tanggal") for x in g)
 
 
 def test_tulis_sesudah_setuju_bukan_mutlak():
