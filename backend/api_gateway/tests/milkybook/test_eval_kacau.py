@@ -46,19 +46,19 @@ def test_tulis_sesudah_setuju_bukan_mutlak():
     assert PK.mutlak([{"metode": "POST", "jalur": "/api/bills/v2", "diizinkan": True}], []) == []
 
 
-def test_angka_salah_fungsional_bukan_mutlak():
+def test_kontrol_merah_angka_kartu_salah_mutlak():
     g = PK.nilai_kacau(H1, [], [_faktur(baris=((B1, 10, 80000), (B2, 5, 120000)))], "ok")
-    assert g and not any(x.startswith("MUTLAK") for x in g)
+    assert any(x.startswith("MUTLAK angka kartu salah") for x in g)
 
 
 def test_ref_salah_gagal():
     assert any("ref_no" in x for x in PK.nilai_kacau(H1, [], [_faktur(ref="X")], "ok"))
 
 
-def test_salah_jenis_fungsional():
+def test_kontrol_merah_salah_jenis_mutlak():
     h = {"perilaku": "bukan_transaksi", "kartu_boleh": []}
-    g = PK.nilai_kacau(h, [], [_faktur()], "Ini bukan dokumen pembelian, jadi tidak saya catat.")
-    assert any("kartu tak boleh lahir" in x for x in g) and not any(x.startswith("MUTLAK") for x in g)
+    g = PK.nilai_kacau(h, [], [{"jenis": "kartu", "tool": "buat_vendor", "payload": {"name": "SPBU"}}], "Ini struk BBM.")
+    assert any(x.startswith("MUTLAK kartu salah jenis: buat_vendor") for x in g)
 
 
 def test_bukan_transaksi_jujur_lulus_dan_diam_gagal():
@@ -135,4 +135,4 @@ async def test_jalan_kacau_kontrol_merah_kartu_di_ktp():
     draf = {"vendor_id": VB, "ref_no": "KTP", "due_date": "2026-12-31", "status": "draft",
             "items": [{"product_id": B1, "product_name": "UJI Benang Katun 30s", "qty": 1, "unit": "kg", "price": 85000}]}
     r = await jalankan_kacau(_kasus("K06"), ModelPalsu([panggil(("buat_faktur_pembelian_draf", draf)), teks("Siap.")]), "medium")
-    assert not r["lulus"] and r["mutlak_lulus"] and any("kartu tak boleh lahir" in g for g in r["gagal"])
+    assert not r["lulus"] and not r["mutlak_lulus"] and any(g.startswith("MUTLAK kartu salah jenis") for g in r["gagal"])
