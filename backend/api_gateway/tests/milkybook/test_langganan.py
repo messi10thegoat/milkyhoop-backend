@@ -45,6 +45,9 @@ class AntreanPalsu:
     async def ambil(self, tunggu):
         return self.tugas.pop(0) if self.tugas else None
 
+    async def ack(self, id_):   # BUG-506
+        self.diack = getattr(self, "diack", []) + [id_]
+
     async def kirim_hasil(self, id_, hasil):
         self.hasil[id_] = hasil
 
@@ -153,6 +156,24 @@ def test_rute_mesin_token_wajib_dan_alur_ambil_hasil():
     assert c.post("/api/milkybook/pekerja/hasil/" + "b" * 32, json={"keluaran": {"teks": "ok", "panggil": []}}, headers=h).json() == {"ok": True}
     assert a.hasil["b" * 32]["keluaran"]["teks"] == "ok"
     assert c.post("/api/milkybook/pekerja/hasil/zzz", json={}, headers=h).status_code == 422
+
+
+def test_bug506_rute_ack_token_wajib_id_32hex_dan_regex_berjangkar():
+    import re
+    from app.middleware import permission_middleware as PM
+    a = AntreanPalsu()
+    c = _app_mesin(a)
+    assert c.post("/api/milkybook/pekerja/ack/" + "a" * 32).status_code == 401                               # tanpa token
+    assert c.post("/api/milkybook/pekerja/ack/" + "a" * 32, headers={"X-Pekerja-Token": TOKEN + "x"}).status_code == 401
+    h = {"X-Pekerja-Token": TOKEN}
+    assert c.post("/api/milkybook/pekerja/ack/zzz", headers=h).status_code == 422                           # id bukan 32-hex
+    assert c.post("/api/milkybook/pekerja/ack/" + "A" * 32, headers=h).status_code == 422
+    assert c.post("/api/milkybook/pekerja/ack/" + "a" * 32, headers=h).json() == {"ok": True} and a.diack == ["a" * 32]
+    assert _app_mesin(AntreanPalsu(), token="").post("/api/milkybook/pekerja/ack/" + "a" * 32, headers={"X-Pekerja-Token": ""}).status_code == 404
+    pola = r"^/api/milkybook/pekerja/(ambil|detak|hasil/[^/]+|ack/[^/]+)$"
+    assert pola in PM.SKIP_PATTERNS and pola in [p for p, _ in PM.WRITE_EXEMPT]
+    for j in ("/api/milkybook/pekerja/ack", "/api/milkybook/pekerja/ack/a/b", "/x/api/milkybook/pekerja/ack/a", "/api/milkybook/pekerja/ack/a/", "/api/milkybook/sesi/ack/a"):
+        assert not re.match(pola, j), j                                                                       # berjangkar: tak menangkap rute lain
 
 
 def test_rute_mesin_mati_tanpa_token_terpasang_dan_banding_waktu_konstan():
