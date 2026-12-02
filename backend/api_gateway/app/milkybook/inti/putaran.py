@@ -569,14 +569,23 @@ class Putaran:
             x = next((a for a in sesi.lampiran if a["id"] == lid), None)
             if x is None or x.get("status") == "terpasang":
                 continue
-            ok = False
+            ok, sebab, tahap = False, "", ""
             try:
-                if jalur and self.gudang is not None:
+                if not jalur:
+                    sebab = "jalur_kosong"
+                elif self.gudang is None:
+                    sebab = "gudang_kosong"
+                else:
+                    tahap = "gudang.ambil"
                     isi = await self.gudang.ambil(x["path"])
+                    tahap = "kirim_berkas"
                     jb = await pelaksana.kirim_berkas(jalur, x["nama"], x["jenis"], isi)
                     ok = jb.status < 400
-            except Exception:  # noqa: BLE001 -- dicatat sebagai gagal; isi berkas tak pernah dicatat
-                ok = False
+                    sebab = "" if ok else f"status={jb.status}"
+            except Exception as e:  # noqa: BLE001 -- dicatat sebagai gagal; isi berkas tak pernah dicatat
+                ok, sebab = False, f"{tahap}:{type(e).__name__}"
+            if not ok:  # BUG-498: sebab gagal terukur di log (tanpa isi berkas/nama berkas)
+                logger.warning("milkybook lampiran gagal kartu=%s lampiran=%s sebab=%s", k.kartu_id, lid, sebab)
             x["status"] = "terpasang" if ok else "gagal"
             if ok:
                 try:

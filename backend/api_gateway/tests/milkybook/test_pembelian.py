@@ -496,3 +496,30 @@ async def test_bug489_lampiran_kartu_gagal_tetap_diklaim_tak_diambil_faktur_baru
     await _giliran(p, s, be, "faktur lain")
     k2 = s.kartu_menunggu()
     assert k2 is not None and k2.lampiran == []                                       # nota milik kartu GAGAL tak diambil
+
+
+# BUG-498: lampiran gagal diam-diam di LIVE (gateway --workers 2: gudang hanya diisi rute pesan-dokumen).
+def test_bug498_putaran_produksi_gudang_terpasang_sejak_dibangun(monkeypatch):
+    from app.milkybook import pasang
+    pasang._putaran.cache_clear()
+    try:
+        p = pasang._putaran()
+        assert p.gudang is not None and type(p.gudang).__name__ == "GudangMinio"
+    finally:
+        pasang._putaran.cache_clear()
+
+
+@pytest.mark.parametrize("gudang_ada,status,sebab", [(False, 201, "sebab=gudang_kosong"), (True, 500, "sebab=status=500")])
+async def test_bug498_sebab_lampiran_gagal_tercatat_di_log(caplog, gudang_ada, status, sebab):
+    gudang = L.GudangMemori()
+    be = be_beli(status_lampiran=status)
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("ok")], gudang)
+    s = Sesi("s498", "kaos-biru-konveksi", "u1")
+    await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    await _giliran(p, s, be)
+    if not gudang_ada:
+        p.gudang = None  # Setuju ditangani worker yang gudangnya kosong
+    with caplog.at_level("WARNING"):
+        await _setujui(p, s, s.kartu_menunggu().kartu_id, be)
+    baris = [r.getMessage() for r in caplog.records if "lampiran gagal" in r.getMessage()]
+    assert len(baris) == 1 and sebab in baris[0] and "nota.pdf" not in baris[0]
