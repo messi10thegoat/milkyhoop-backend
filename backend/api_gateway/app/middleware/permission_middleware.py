@@ -792,6 +792,11 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/cheques/[^/]+/bounce$", ["POST"], "kas_bank", "V"),
     (r"^/api/cheques/[^/]+/cancel$", ["POST"], "kas_bank", "V"),
     (r"^/api/cheques/[^/]+/clear$", ["POST"], "kas_bank", "P"),
+    # B1b giro: salinan persis izin clear (cairkan) / bounce (tolak) + pratinjau (butir 6)
+    (r"^/api/cheques/[^/]+/cairkan$", ["POST"], "kas_bank", "P"),
+    (r"^/api/cheques/[^/]+/cairkan/preview$", ["POST"], "kas_bank", "P"),
+    (r"^/api/cheques/[^/]+/tolak$", ["POST"], "kas_bank", "V"),
+    (r"^/api/cheques/[^/]+/tolak/preview$", ["POST"], "kas_bank", "V"),
     (r"^/api/cheques/[^/]+/deposit$", ["POST"], "kas_bank", "P"),
     (r"^/api/cheques/issue$", ["POST"], "kas_bank", "C"),
     (r"^/api/cheques/receive$", ["POST"], "kas_bank", "P"),

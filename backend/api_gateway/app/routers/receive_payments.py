@@ -3002,6 +3002,11 @@ async def _rencana_void_pembayaran(conn, ctx, payment_id, reason, wajib_alasan: 
     elif payment["status"] == "draft":
         blocks.append(_blok_void("RP_IS_DRAFT", 400, "Penerimaan berstatus Draf tidak dibatalkan — hapus saja."))
     else:
+        if payment.get("payment_method") == "giro":  # B1b: giro yang sudah cair tak boleh dibatalkan lewat penerimaan
+            from ..services.giro_aksi import blok_void_penerimaan_giro
+            _bg = await blok_void_penerimaan_giro(conn, tid, payment_id)
+            if _bg:
+                blocks.append(_blok_void(_bg["code"], _bg["status"], _bg["detail"]))
         # V299 Lepas Pembayaran: alokasi yang sudah DILEPAS punya jurnal lepas + uang muka LPS.
         lepas = await conn.fetch(
             """
@@ -3272,6 +3277,10 @@ async def _tulis_void_pembayaran(conn, ctx, payment_id, reason: str, r: dict) ->
         ctx["user_id"],
         reason,
     )
+
+    if payment.get("payment_method") == "giro":  # B1b: lembar giro pending ikut batal (tolak menimpanya jadi bounced)
+        from ..services.giro_aksi import batalkan_lembar_bila_void
+        await batalkan_lembar_bila_void(conn, ctx["tenant_id"], payment_id)
 
     logger.info(f"Receive payment voided: {payment_id}")
 
