@@ -16,8 +16,8 @@ from .galat_berkode import GalatBerkode
 FLAG = "aksipage_giro_v1"
 
 
-async def periksa_giro(conn, tenant_id: str, body) -> dict:
-    """Prasyarat metode giro -> {"akun_id": CoA Giro Diterima}. Galat berkode, nol tulisan."""
+async def periksa_giro(conn, tenant_id: str, body, tulis: bool = True) -> dict:
+    """Prasyarat metode giro -> {"akun_id": CoA Giro Diterima}. Galat berkode. Satu-satunya tulisan: akun giro malas (tulis=True)."""
     from .tenant_features import fitur_aktif
 
     if FLAG not in await fitur_aktif(conn, tenant_id):
@@ -28,12 +28,14 @@ async def periksa_giro(conn, tenant_id: str, body) -> dict:
         raise GalatBerkode(400, "GIRO_TANPA_DRAF", "Penerimaan giro langsung dicatat; draf belum didukung.")
     if Decimal(str(body.discount_amount or 0)) != 0:
         raise GalatBerkode(400, "GIRO_TANPA_POTONGAN", "Potongan pelunasan belum didukung untuk giro.")
+    from .giro_akun import akun_giro_ada, pastikan_akun_giro
+
+    # akun dibuat MALAS (V522 skema saja): jalur tulis membuat bila belum ada; pratinjau (readonly) hanya membaca
+    akun_id = await (pastikan_akun_giro if tulis else akun_giro_ada)(conn, tenant_id, "CHEQUE_RECEIVABLE")
     akun = await conn.fetchrow(
-        """SELECT c.id, c.account_type, c.is_header, c.is_active FROM account_roles ar
-           JOIN chart_of_accounts c ON c.id = ar.account_id AND c.tenant_id = ar.tenant_id
-           WHERE ar.tenant_id = $1 AND ar.role_key = 'CHEQUE_RECEIVABLE'""",
-        tenant_id,
-    )
+        "SELECT id, account_type, is_header, is_active FROM chart_of_accounts WHERE tenant_id = $1 AND id = $2::uuid",
+        tenant_id, akun_id,
+    ) if akun_id else None
     if not akun or str(akun["account_type"] or "").upper() != "ASSET" or akun["is_header"] or not akun["is_active"]:
         raise GalatBerkode(409, "GIRO_AKUN_BELUM_DIATUR",
                            "Akun Giro Diterima belum diatur di Daftar Akun. Penerimaan giro tidak dicatat.")

@@ -25,20 +25,25 @@ def _body(**kw):
 
 
 class Conn:
-    def __init__(self, flag=True, akun=None, nomor_ada=False):
-        self.flag, self.akun, self.nomor_ada, self.sisip = flag, akun, nomor_ada, []
+    def __init__(self, flag=True, akun=None, nomor_ada=False, peran_ada=True):
+        self.flag, self.akun, self.nomor_ada, self.peran_ada, self.sisip, self.dibuat = flag, akun, nomor_ada, peran_ada, [], []
 
     async def fetch(self, sql, *a):
         return [{"feature": G.FLAG}] if self.flag else []
 
     async def fetchrow(self, sql, *a):
-        assert "CHEQUE_RECEIVABLE" in sql
+        assert "FROM chart_of_accounts" in sql and a[1] == "giro-coa"
         return self.akun
 
     async def fetchval(self, sql, *a):
         if sql.lstrip().startswith("INSERT INTO cheques"):
             self.sisip.append(a)
             return "cek-1"
+        if "pastikan_akun_giro" in sql:
+            self.dibuat.append(a)
+            return "giro-coa"
+        if "FROM account_roles" in sql:
+            return "giro-coa" if self.peran_ada else None
         return 1 if self.nomor_ada else None
 
 
@@ -139,8 +144,27 @@ def test_peran_katalog_label_dan_migrasi():
     assert label_metode("giro") == "Giro"
     mig = Path(__file__).resolve().parents[3] / "migrations"
     s = (mig / "V522__akun_peran_giro.sql").read_text()
-    for f in ("'1-10480', 'Giro Diterima'", "'2-10160', 'Giro Diberikan'", "'CHEQUE_RECEIVABLE'", "'giro'",
+    for f in ("''1-10480'', ''Giro Diterima''", "''2-10160'', ''Giro Diberikan''", "'CHEQUE_RECEIVABLE'", "'giro'",
               "RAISE EXCEPTION 'V522: jumlah jurnal berubah'"):
         assert f in s, f
     assert "BEGIN;" not in s and "COMMIT;" not in s
     assert (mig / "V522__akun_peran_giro_ROLLBACK.sql").exists()
+
+
+def test_akun_malas_tulis_membuat_pratinjau_hanya_membaca():
+    c = Conn(akun=AKUN_OK, peran_ada=False)
+    assert _jalan(G.periksa_giro(c, "t", _body())) == {"akun_id": "giro-coa"} and c.dibuat == [("t", "CHEQUE_RECEIVABLE")]
+    c2 = Conn(akun=AKUN_OK, peran_ada=False)
+    with pytest.raises(GalatBerkode) as e:
+        _jalan(G.periksa_giro(c2, "t", _body(), tulis=False))
+    assert e.value.code == "GIRO_AKUN_BELUM_DIATUR" and c2.dibuat == []
+    assert 'periksa_giro(conn, str(ctx["tenant_id"]), body, tulis=kunci)' in inspect.getsource(RP._periksa_penerimaan)
+
+
+def test_v522_skema_saja_tanpa_baris_tenant():
+    s = (Path(__file__).resolve().parents[3] / "migrations" / "V522__akun_peran_giro.sql").read_text()
+    kode = "\n".join(l for l in s.splitlines() if not l.lstrip().startswith("--"))
+    badan_fungsi = kode[kode.index("CREATE OR REPLACE FUNCTION pastikan_akun_giro"):kode.index("END $fn$;")]
+    luar = kode.replace(badan_fungsi, "")
+    assert "INSERT INTO chart_of_accounts" not in luar and "INSERT INTO account_roles" not in luar
+    assert "chart_of_accounts BERUBAH (migrasi skema-saja)" in s and "account_roles BERUBAH (migrasi skema-saja)" in s and "FOR v_n IN v_awal..v_akhir LOOP" in badan_fungsi

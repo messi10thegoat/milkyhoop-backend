@@ -1345,7 +1345,7 @@ async def _periksa_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest
     giro = None
     if body.payment_method == "giro":
         from ..services.giro_penerimaan import periksa_giro
-        giro = await periksa_giro(conn, str(ctx["tenant_id"]), body)
+        giro = await periksa_giro(conn, str(ctx["tenant_id"]), body, tulis=kunci)
         body.bank_account_id = giro["akun_id"]
 
     # Validate bank account exists and is asset type
