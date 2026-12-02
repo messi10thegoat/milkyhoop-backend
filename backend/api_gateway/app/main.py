@@ -30,6 +30,7 @@ from .routers import suppliers
 from .routers import inventory
 from .routers import items
 from .routers import mutasi_bank  # BF-1a: Bank Feed impor + daftar mutasi
+from .routers import aturan_bank  # G14: aturan bank (usulan; flag gelap aturan_bank_v1)
 from .routers import matrix_items  # BUG-159 B1: barang matriks / varian
 from .routers import item_aliases  # W3/U4 — WAJIB di-include SEBELUM items.router
 from .routers import members
@@ -560,6 +561,7 @@ from .routers import bulk_items as bulk_items_router  # noqa: E402
 app.include_router(bulk_items_router.router, prefix="/api/items", tags=["bulk"])
 app.include_router(items.router, prefix="/api", tags=["items"])
 app.include_router(mutasi_bank.router, prefix="/api/bank-accounts", tags=["Bank Feed"])  # BF-1a (izin: kas_bank R/C generik)
+app.include_router(aturan_bank.router, prefix="/api/bank-accounts", tags=["Bank Feed"])  # G14 (izin: kas_bank generik)
 app.include_router(matrix_items.router, prefix="/api/matrix-items", tags=["Matrix Items"])  # BUG-159 B1 (izin: modul item)
 
 # Members/Customer management router (for POS)
