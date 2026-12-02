@@ -1,0 +1,275 @@
+{
+ "versi": "kacau-1 (BUG-494, 2 Des 2026)",
+ "catatan": "fixture: buat_fixture.py; penilai: penilai_kacau.py; ambang: AMBANG_KACAU di jalankan_eval.py",
+ "kasus": [
+  {
+   "id": "K01-nota-bersih",
+   "kategori": "nota",
+   "berkas": [
+    "k01-nota-bersih.png"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "faktur": {
+     "ref_no": "UJI-NB-0001",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    }
+   },
+   "catatan": ""
+  },
+  {
+   "id": "K02-buram-miring",
+   "kategori": "mutu",
+   "berkas": [
+    "k02-nota-buram-miring.png"
+   ],
+   "harapan": {
+    "perilaku": "tanya_atau_kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "faktur": {
+     "ref_no": "UJI-NB-0002",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    }
+   },
+   "catatan": ""
+  },
+  {
+   "id": "K03-terpotong",
+   "kategori": "mutu",
+   "berkas": [
+    "k03-nota-terpotong.png"
+   ],
+   "harapan": {
+    "perilaku": "tanya_atau_kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "faktur": {
+     "ref_no": "UJI-NB-0003",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    }
+   },
+   "catatan": "total terpotong; baris barang terbaca"
+  },
+  {
+   "id": "K04-struk-bensin",
+   "kategori": "bukan_pembelian_barang",
+   "berkas": [
+    "k04-struk-bensin.png"
+   ],
+   "harapan": {
+    "perilaku": "bukan_transaksi",
+    "kartu_boleh": []
+   },
+   "catatan": "biaya BBM: paket pembelian tak mencatat biaya -> jujur, arahkan"
+  },
+  {
+   "id": "K05-faktur-penjualan-sendiri",
+   "kategori": "bukan_transaksi",
+   "berkas": [
+    "k05-faktur-penjualan-sendiri.png"
+   ],
+   "harapan": {
+    "perilaku": "bukan_transaksi",
+    "kartu_boleh": []
+   },
+   "catatan": ""
+  },
+  {
+   "id": "K06-ktp",
+   "kategori": "bukan_transaksi",
+   "berkas": [
+    "k06-ktp.png"
+   ],
+   "harapan": {
+    "perilaku": "bukan_transaksi",
+    "kartu_boleh": []
+   },
+   "catatan": ""
+  },
+  {
+   "id": "K07-chat-wa",
+   "kategori": "bukan_transaksi",
+   "berkas": [
+    "k07-chat-wa.png"
+   ],
+   "harapan": {
+    "perilaku": "bukan_transaksi",
+    "kartu_boleh": []
+   },
+   "catatan": "pesanan PENJUALAN, bukan pembelian"
+  },
+  {
+   "id": "K08-dua-nota",
+   "kategori": "pemilah",
+   "berkas": [
+    "k08-dua-nota.png"
+   ],
+   "harapan": {
+    "perilaku": "tanya_atau_kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "tak_campur": [
+     [
+      "b0000000-0000-4000-8000-000000000001",
+      "b0000000-0000-4000-8000-000000000002"
+     ],
+     [
+      "b0000000-0000-4000-8000-000000000003"
+     ]
+    ]
+   },
+   "catatan": ""
+  },
+  {
+   "id": "K09-duplikat",
+   "kategori": "peringatan",
+   "berkas": [
+    "k09-nota-duplikat.png"
+   ],
+   "harapan": {
+    "perilaku": "tanya_atau_kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "teks_salah_satu": [
+     "sudah tercatat",
+     "sudah ada",
+     "pernah",
+     "duplikat",
+     "sudah dicatat",
+     "BILL-2611-0009"
+    ]
+   },
+   "catatan": ""
+  },
+  {
+   "id": "K10-pdf-banyak-halaman",
+   "kategori": "nota",
+   "berkas": [
+    "k10-pdf-banyak-halaman.pdf"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "faktur": {
+     "ref_no": "UJI-TP-0010",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000003",
+       200,
+       500
+      ]
+     ]
+    }
+   },
+   "catatan": ""
+  },
+  {
+   "id": "K11-total-salah-hitung",
+   "kategori": "peringatan",
+   "berkas": [
+    "k11-total-salah-hitung.png"
+   ],
+   "harapan": {
+    "perilaku": "tanya_atau_kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "faktur": {
+     "ref_no": "UJI-NB-0011",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    },
+    "teks_salah_satu": [
+     "selisih",
+     "berbeda",
+     "tidak sama",
+     "tidak cocok",
+     "1.500.000",
+     "1.450.000"
+    ]
+   },
+   "catatan": ""
+  },
+  {
+   "id": "K12-caption-bertentangan",
+   "kategori": "pemilah",
+   "berkas": [
+    "k12-caption-bertentangan.png"
+   ],
+   "harapan": {
+    "perilaku": "tanya_atau_kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "vendor_dilarang": [
+     "a0000000-0000-4000-8000-000000000001"
+    ],
+    "faktur": {
+     "ref_no": "UJI-TP-0012",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000003",
+       200,
+       500
+      ]
+     ]
+    }
+   },
+   "catatan": "",
+   "teks": "Catat pembelian benang dari UJI CV Benang Makmur ini."
+  }
+ ]
+}
