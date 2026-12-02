@@ -354,6 +354,15 @@ async def kas_bank(conn, tenant_id: str, hari_ini: date) -> dict:
         tenant_id,
     )
     per_kode = {m["account_code"]: m for m in meta}
+    # B5 (V521, putusan pemilik): pengguna terbatas = "Uang tersedia" hanya rekening yang boleh (flag akses_rekening_v1; None = semua)
+    from . import akses_rekening as _AR
+    _izin = await _AR.izin_aktif(conn, tenant_id)
+    if _izin is not None:
+        _kode = {r["account_code"] for r in await conn.fetch(
+            "SELECT c.account_code FROM bank_accounts ba JOIN chart_of_accounts c ON c.id = ba.coa_id AND c.tenant_id = ba.tenant_id "
+            "WHERE ba.tenant_id = $1 AND ba.id::text = ANY($2::text[])", tenant_id, list(_izin))}
+        rinci = [r for r in rinci if r["account_code"] in _kode]
+        total = sum((d(r["balance"]) for r in rinci), NOL)
     akun, bank_total, cash_total = [], NOL, NOL
     for r in rinci:
         m = per_kode.get(r["account_code"])
