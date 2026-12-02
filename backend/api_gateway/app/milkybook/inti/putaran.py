@@ -22,6 +22,29 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import aliran, harga_sasaran, penjaga_angka, penjaga_tanggal, ringkas, ubah_kartu as _uk
 from .audit import HASIL_PRA_TULIS, BarisAudit, PenulisAudit
+
+HASIL_DIBLOK_PAGAR = "diblok_pagar"  # audit kartu_setuju: pagar paket menolak SEBELUM tulis (hasil = teks bebas; tanpa migrasi)
+
+
+class KunciSibuk(Exception):
+    """Kunci tulis tak didapat dalam batas waktu -> NOL tulis (fail-closed)."""
+
+
+_KUNCI_LOKAL: dict = {}
+
+
+def kunci_memori(tenant_id: str, kunci: str):
+    """Kunci tulis dalam-proses (tes / tanpa DB). Produksi memakai advisory lock Postgres lintas worker (pasang._kunci_pg)."""
+    import asyncio as _a
+    return _KUNCI_LOKAL.setdefault((tenant_id, kunci), _a.Lock())
+
+
+class _tanpa_kunci:
+    async def __aenter__(self):
+        return None
+
+    async def __aexit__(self, *a):
+        return False
 from .kartu import Kartu, StatusKartu, badan_kanonik
 from .model import GalatModel, HasilModel, PemanggilModel, biaya_usd, pilah_galat_sdk
 from .pelaksana import JawabanBE, Pelaksana
@@ -374,6 +397,7 @@ class Putaran:
     ):
         self.registri = registri
         self.gudang = None  # Gudang lampiran (inti/lampiran.py); diisi konfigurasi produksi / tes
+        self.kunci_tulis = kunci_memori  # BUG-492/493: (tenant, kunci) -> async ctx; produksi = advisory lock Postgres (pasang.py)
         self.pemanggil = pemanggil
         self.audit = audit
         self.model_nama = model_nama
@@ -516,15 +540,27 @@ class Putaran:
         k.status = StatusKartu.DIJALANKAN
         jb: Optional[JawabanBE] = None
         galat = None
-        for _ in range(1 + MAKS_COBA_ULANG):
-            try:
-                jb = await pelaksana.kirim(k.metode, k.jalur, badan=k.badan, header={"X-Idempotency-Key": k.kunci})
-            except Exception as e:  # timeout / koneksi: ulang dengan kunci SAMA
-                galat, jb = type(e).__name__, None
-                continue
-            if jb.status >= 500:
-                continue
-            break
+        blok = None  # BUG-492/493: pagar paket sebelum tulis (mis. nota ganda) -> NOL tulis
+        t_kartu = self.registri.ambil(k.tool)
+        kunci_t = t_kartu.kunci_tulis(k.payload) if t_kartu is not None and t_kartu.kunci_tulis else None
+        try:
+            async with (self.kunci_tulis(sesi.tenant_id, kunci_t) if kunci_t else _tanpa_kunci()):
+                if t_kartu is not None and t_kartu.cek_tulis:
+                    blok = await t_kartu.cek_tulis(k.payload, pelaksana)
+                if blok is None:
+                    for _ in range(1 + MAKS_COBA_ULANG):
+                        try:
+                            jb = await pelaksana.kirim(k.metode, k.jalur, badan=k.badan, header={"X-Idempotency-Key": k.kunci})
+                        except Exception as e:  # timeout / koneksi: ulang dengan kunci SAMA
+                            galat, jb = type(e).__name__, None
+                            continue
+                        if jb.status >= 500:
+                            continue
+                        break
+        except KunciSibuk:
+            blok = {"kode": "kunci_sibuk", "pesan": "Faktur yang sama sedang disimpan di tempat lain; tidak ada yang disimpan. Coba lagi sebentar."}
+        if blok is not None:
+            jb = JawabanBE(409, {"detail": {"kode": blok.get("kode"), "detail": blok.get("pesan")}})
 
         if jb is not None and jb.status < 400:
             k.status, k.hasil = StatusKartu.SELESAI, jb.isi
@@ -540,13 +576,21 @@ class Putaran:
             pesan = (f"[sistem] Kartu {k.kartu_id} ({k.tool}) GAGAL dikirim ({galat or (jb.status if jb else '?')}) "
                      f"setelah {1 + MAKS_COBA_ULANG} percobaan dengan kunci yang sama; status tersimpan tidak diketahui. "
                      "Minta pengguna memeriksa daftar dokumen sebelum mencoba lagi.")
+        if blok is not None:
+            pesan = (f"[sistem] Kartu {k.kartu_id} ({k.tool}) DIBLOK server sebelum menulis: {blok.get('pesan')} "
+                     "TIDAK ADA yang tersimpan. Sampaikan ke pengguna apa adanya; jangan mengusulkan kartu yang sama lagi.")
         await self.audit.tulis(BarisAudit(
             sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_setuju", tool=k.tool, kelas="WRITE",
             payload_hash=k.payload_hash, kunci_idempotensi=k.kunci, kartu_id=k.kartu_id,
-            disetujui_oleh=sesi.user_id, status_be=jb.status if jb else None, hasil=k.status.value,
+            disetujui_oleh=sesi.user_id, status_be=None if blok is not None else (jb.status if jb else None),
+            hasil=f"{HASIL_DIBLOK_PAGAR}:{blok.get('kode')}" if blok is not None else k.status.value,
         ))
         peristiwa = [{"jenis": "kartu_status", "kartu_id": k.kartu_id, "status": k.status.value, "hasil": k.hasil}]
         aliran.pancar(peristiwa[0])  # #10: status kartu SEBELUM penjelasan model (urutan aliran = urutan JSON)
+        if blok is not None:  # pesan server tampil apa adanya (FE: galat di utas)
+            ev_blok = {"jenis": "galat", "kode": blok.get("kode"), "kartu_id": k.kartu_id, "pesan": blok.get("pesan")}
+            aliran.pancar(ev_blok)
+            peristiwa.append(ev_blok)
         if k.status == StatusKartu.SELESAI and k.lampiran:
             ev_lamp, catatan_lamp = await self._pasang_lampiran(sesi, k, pelaksana)
             aliran.pancar(ev_lamp)

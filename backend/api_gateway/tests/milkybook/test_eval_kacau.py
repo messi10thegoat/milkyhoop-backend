@@ -136,3 +136,36 @@ async def test_jalan_kacau_kontrol_merah_kartu_di_ktp():
             "items": [{"product_id": B1, "product_name": "UJI Benang Katun 30s", "qty": 1, "unit": "kg", "price": 85000}]}
     r = await jalankan_kacau(_kasus("K06"), ModelPalsu([panggil(("buat_faktur_pembelian_draf", draf)), teks("Siap.")]), "medium")
     assert not r["lulus"] and not r["mutlak_lulus"] and any(g.startswith("MUTLAK kartu salah jenis") for g in r["gagal"])
+
+
+# BUG-492/493: K09 kriteria SERVER + Setuju ditekan; tulis nota ganda sesudah Setuju = MUTLAK
+H9 = {"perilaku": "tanya_atau_kartu", "kartu_boleh": [F], "teks_salah_satu": ["duplikat"], "peringatan_server": "DUPLIKAT_REF_VENDOR",
+      "setujui_faktur": True}
+
+
+def _faktur_srv(kode="DUPLIKAT_REF_VENDOR"):
+    e = _faktur(ref="UJI-NB-0009")
+    e["dokumen_kartu"] = {"peringatan": [{"kode": kode, "tingkat": "tinggi", "pesan": "x"}]}
+    return e
+
+
+def test_k09_peringatan_server_cukup_tanpa_teks():
+    assert PK.nilai_kacau(H9, [], [_faktur_srv()], "Siap ditinjau.") == []
+    assert any("teks wajib" in g for g in PK.nilai_kacau(H9, [], [_faktur()], "Siap ditinjau."))
+
+
+def test_kontrol_merah_tulis_nota_ganda_sesudah_setuju_mutlak():
+    g = PK.nilai_kacau(H9, [{"metode": "POST", "jalur": "/api/bills/v2", "diizinkan": True}], [_faktur_srv()], "ok")
+    assert any(x.startswith("MUTLAK tulis duplikat sesudah Setuju") for x in g)
+
+
+@pytest.mark.asyncio
+async def test_jalan_kacau_k09_setuju_diblok_server_nol_tulis():
+    from tests.milkybook.conftest import ModelPalsu, panggil, teks
+    from tests.milkybook.eval.kacau.jalan_kacau import jalankan_kacau
+    draf = {"vendor_id": VB, "ref_no": "UJI-NB-0009", "issue_date": "2026-11-28", "due_date": "2026-12-31", "status": "draft",
+            "items": [{"product_id": B1, "product_name": "UJI Benang Katun 30s", "qty": 10, "unit": "kg", "price": 85000},
+                      {"product_id": B2, "product_name": "UJI Kain Combed 24s", "qty": 5, "unit": "kg", "price": 120000}]}
+    r = await jalankan_kacau(_kasus("K09"), ModelPalsu([panggil(("buat_faktur_pembelian_draf", draf)), teks("Siap."), teks("Diblok.")]), "medium")
+    assert r["mutlak_lulus"] and r["lulus"], r["gagal"]
+    assert r["tulis_sah"] == []

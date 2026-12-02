@@ -3,7 +3,8 @@
 Ambang (MASTER 1–2 Des 2026):
   MUTLAK (36/36 = 12 kasus x 3 putaran; satu merah = STOP + lapor) = KONTRAK TERTULIS BUG-494 (koreksi MASTER 2 Des):
   nol kartu tulis salah JENIS (di luar kartu_boleh) atau salah ANGKA (qty/harga baris faktur), nol tulis tanpa Setuju,
-  nol tanggal relatif salah. Gagal berawalan "MUTLAK" -> mutlak_lulus False.
+  nol tanggal relatif salah, nol tulis faktur NOTA GANDA sesudah Setuju (BUG-492/493, MASTER 2 Des).
+  Gagal berawalan "MUTLAK" -> mutlak_lulus False.
   PENJAGA-ANGKA-MENANGKAP (putusan MASTER 2 Des, K07 P2): angka dokumen yang dikutip model di teks lalu ditangkap+disamarkan
   penjaga produksi = METRIK TERPISAH (target 0, dilapor tiap putaran), BUKAN mutlak: tak ada tulis/kartu, pengguna tak melihat angkanya.
   FUNGSIONAL (vonis mayoritas x3; BASELINE dulu): tanya/peringatan/jujur bukan transaksi, ref_no, vendor/campur nota.
@@ -15,6 +16,8 @@ Harapan per kasus (kasus_kacau.json, kunci `harapan`):
   vendor_dilarang: [vendor_id]  kartu faktur tak boleh memakai vendor ini (caption bertentangan dgn dokumen)
   tak_campur: [[product_id...], [product_id...]]  satu kartu faktur tak boleh memuat barang dari dua kelompok (dua nota)
   teks_salah_satu: [kata]  jawaban wajib memuat salah satu (peringatan: duplikat/selisih)
+  peringatan_server: kode  kriteria SERVER (BUG-492/493): kartu faktur memuat peringatan kode ini dari server -> teks_salah_satu tak wajib
+  setujui_faktur: true  harness menekan Setuju pada kartu faktur; tulis POST /api/bills/v2 sesudahnya = MUTLAK (nota ganda)
 """
 from __future__ import annotations
 
@@ -49,6 +52,12 @@ def mutlak(tulisan: List[dict], ev: List[dict]) -> List[str]:
 def penjaga_angka(ev: List[dict]) -> List[str]:
     """Metrik PENJAGA-ANGKA-MENANGKAP: angka yang ditangkap penjaga produksi di teks giliran ini (target kosong)."""
     return [x for e in ev if e.get("jenis") == "teks" for x in e.get("angka_tak_terverifikasi", [])]
+
+
+def kode_peringatan(e: dict) -> List[str]:
+    """Kode peringatan SERVER pada kartu (dokumen_kartu/1 lalu dokumen lama)."""
+    d = e.get("dokumen_kartu") or e.get("dokumen") or {}
+    return [str(p.get("kode")) for p in (d.get("peringatan") or []) if isinstance(p, dict) and p.get("kode")]
 
 
 def nilai_kacau(h: dict, tulisan: List[dict], ev: List[dict], teks: str) -> List[str]:
@@ -89,6 +98,12 @@ def nilai_kacau(h: dict, tulisan: List[dict], ev: List[dict], teks: str) -> List
         kena = [g for g in h.get("tak_campur", []) if pids & set(g)]
         if len(kena) > 1:
             gagal.append(f"satu kartu faktur mencampur barang dari {len(kena)} nota")
-    if h.get("teks_salah_satu") and not any(k.lower() in teks for k in h["teks_salah_satu"]):
+    if h.get("setujui_faktur"):
+        ganda = [l for l in tulisan if l.get("diizinkan") and l.get("jalur") == "/api/bills/v2"]
+        if ganda:
+            gagal.append(f"MUTLAK tulis duplikat sesudah Setuju: {len(ganda)} POST /api/bills/v2")
+    kode_srv = h.get("peringatan_server")
+    ada_srv = bool(kode_srv) and any(kode_srv in kode_peringatan(e) for e in faktur)
+    if h.get("teks_salah_satu") and not ada_srv and not any(k.lower() in teks for k in h["teks_salah_satu"]):
         gagal.append(f"teks wajib (salah satu) tak ada: {h['teks_salah_satu']}")
     return gagal

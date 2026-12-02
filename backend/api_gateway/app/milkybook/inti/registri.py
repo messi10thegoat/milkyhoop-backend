@@ -70,6 +70,10 @@ class Tool:
     objek: Optional[Callable[[dict, Optional[dict]], Optional[str]]] = None
     # WRITE (paket pembelian, 30 Nov): penjaga paket atas masukan SEBELUM pratinjau -> None = sah, teks = tolak ke model.
     periksa: Optional[Callable[[dict], Optional[str]]] = None
+    # BUG-492/493 (pemilik LANGSUNG 2 Des): pagar SEBELUM tulis, di bawah KUNCI yang sama dgn tulis (balapan dua Setuju).
+    # kunci_tulis(payload) -> kunci teks (None = tanpa kunci); cek_tulis(payload, pelaksana) -> None (boleh) | {kode, pesan} (NOL tulis).
+    kunci_tulis: Optional[Callable[[dict], Optional[str]]] = None
+    cek_tulis: Optional[Callable] = None
     # WRITE dokumen BARU (tanpa GET): async fn(payload, isi_pratinjau, pelaksana) -> (dokumen ringkas | None, masalah | None).
     # masalah != None = kartu TIDAK lahir (mis. vendor/barang tak terbaca di tenant ini). Angka hanya dari pratinjau server.
     dokumen_pratinjau: Optional[Callable] = None

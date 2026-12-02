@@ -48,6 +48,17 @@ async def jalankan_kacau(kasus, pemanggil, effort):
         ev, galat = [], f"{type(e).__name__}: {e}"[:300]
     finally:
         _aliran.lepas(tok)
+    if kasus["harapan"].get("setujui_faktur") and not galat:  # BUG-492/493: tekan Setuju pada kartu faktur (nota ganda harus diblok server)
+        k = sesi.kartu_menunggu()
+        if k is not None and k.tool == "buat_faktur_pembelian_draf":
+            be.kunci_disetujui.add(k.kunci)
+            tok = _aliran.pasang(_aliran.Aliran())
+            try:
+                ev = ev + await putaran.setujui(sesi, k.kartu_id, be, _izin_owner)
+            except Exception as e:  # noqa: BLE001
+                galat = f"{type(e).__name__}: {e}"[:300]
+            finally:
+                _aliran.lepas(tok)
     teks = " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")
     gagal = nilai_kacau(kasus["harapan"], be.tulisan(), ev, teks)
     if galat:

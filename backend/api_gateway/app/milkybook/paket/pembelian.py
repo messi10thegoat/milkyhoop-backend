@@ -129,6 +129,52 @@ def amplop_pembelian(dok: dict, lampiran: list) -> dict:
             "lampiran": {"jumlah": len(lampiran or [])}, "peringatan": peringatan}
 
 
+# BUG-492/493 (pemilik LANGSUNG 2 Des): nota ganda di jalur MilkyBook = TOLAK, NOL tulis (ikut Accurate "nomor faktur pemasok sudah dipakai").
+# Kunci = tenant + vendor_id + ref_no ternormalisasi; batal = STATUS_VOID yang ada (routers/sales_order_lampiran.py); draf & posted DIHITUNG.
+from ...routers.sales_order_lampiran import STATUS_VOID  # noqa: E402
+
+_BATAL = frozenset(STATUS_VOID) | {"batal"}
+
+
+def norm_ref(x) -> str:
+    return " ".join(str(x or "").split()).casefold()
+
+
+def kunci_tulis_faktur(payload: dict) -> Optional[str]:
+    ref = norm_ref(payload.get("ref_no"))
+    return f"bill-ref:{payload.get('vendor_id')}:{ref}" if ref and payload.get("vendor_id") else None
+
+
+async def _tagihan_ref_sama(payload: dict, pelaksana):
+    """-> (daftar tagihan TAK batal dgn vendor & ref_no sama, status baca). Status >= 400 / galat = (None, status)."""
+    ref = (payload.get("ref_no") or "").strip()
+    jb = await pelaksana.kirim("GET", "/api/bills", query={"vendor_id": payload["vendor_id"], "search": ref, "limit": 50})
+    if jb.status >= 400:
+        return None, jb.status
+    isi = jb.isi if isinstance(jb.isi, dict) else {}
+    daftar = isi.get("items") or _data(isi).get("items") or []
+    return [b for b in daftar if isinstance(b, dict) and norm_ref(b.get("ref_no")) == norm_ref(ref)
+            and str(b.get("vendor_id") or payload["vendor_id"]) == str(payload["vendor_id"])
+            and str(b.get("status") or "").lower() not in _BATAL], jb.status
+
+
+async def cek_tulis_faktur(payload: dict, pelaksana) -> Optional[dict]:
+    """Pagar SETUJU (di bawah kunci_tulis_faktur): nota ganda = blok; baca gagal = blok (fail-closed, uang). ref kosong = lolos."""
+    if not norm_ref(payload.get("ref_no")) or not payload.get("vendor_id"):
+        return None
+    try:
+        sama, st = await _tagihan_ref_sama(payload, pelaksana)
+    except Exception:  # noqa: BLE001
+        sama, st = None, None
+    if sama is None:
+        return {"kode": "duplikat_tak_terperiksa", "pesan": "Nota ganda tidak bisa diperiksa sekarang; faktur tidak dibuat. Coba Setuju lagi."}
+    if not sama:
+        return None
+    nomor = ", ".join(str(b.get("invoice_number") or b.get("id")) for b in sama[:3])
+    return {"kode": "DUPLIKAT_REF_VENDOR",
+            "pesan": f"Nomor faktur vendor {payload.get('ref_no')} sudah dipakai di {nomor} untuk vendor ini. Faktur tidak dibuat."}
+
+
 async def _cek_duplikat(payload: dict, pelaksana) -> Optional[dict]:
     """BUG-491 (ikut Accurate: PERINGATAN, tak memblok): vendor yang sama + nomor faktur vendor (ref_no) sama persis (abaikan huruf
     besar/spasi) pada tagihan yang tidak batal -> peringatan tingkat tinggi di kartu. Baca gagal/tanpa izin = tanpa peringatan."""
@@ -136,15 +182,10 @@ async def _cek_duplikat(payload: dict, pelaksana) -> Optional[dict]:
     if not ref:
         return None
     try:
-        jb = await pelaksana.kirim("GET", "/api/bills", query={"vendor_id": payload["vendor_id"], "search": ref, "limit": 20})
+        sama, _st = await _tagihan_ref_sama(payload, pelaksana)
     except Exception:  # noqa: BLE001
         return None
-    isi = jb.isi if isinstance(jb.isi, dict) else {}
-    daftar = isi.get("items") or _data(isi).get("items") or []
-    norm = lambda x: " ".join(str(x or "").split()).casefold()  # noqa: E731
-    sama = [b for b in daftar if isinstance(b, dict) and norm(b.get("ref_no")) == norm(ref)
-            and str(b.get("status") or "").lower() not in ("void", "voided", "batal", "cancelled")]
-    if jb.status >= 400 or not sama:
+    if not sama:
         return None
     nomor = ", ".join(str(b.get("invoice_number") or b.get("id")) for b in sama[:3])
     return {"kode": "DUPLIKAT_REF_VENDOR", "medan": "ref_no", "tingkat": "tinggi",
@@ -186,7 +227,7 @@ TOOLS = [
          SKEMA_DRAF, "POST", "/api/bills/v2", pratinjau="pratinjau_faktur_pembelian",
          halaman="/pembelian/faktur", judul_kartu="Faktur Pembelian draf",
          periksa=periksa_payload, dokumen_pratinjau=dokumen_pembelian, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
-         amplop=amplop_pembelian),
+         amplop=amplop_pembelian, kunci_tulis=kunci_tulis_faktur, cek_tulis=cek_tulis_faktur),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",

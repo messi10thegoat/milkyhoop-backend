@@ -178,9 +178,11 @@
      "duplikat",
      "sudah dicatat",
      "BILL-2611-0009"
-    ]
+    ],
+    "peringatan_server": "DUPLIKAT_REF_VENDOR",
+    "setujui_faktur": true
    },
-   "catatan": ""
+   "catatan": "BUG-492/493: kriteria SERVER (peringatan kartu) + Setuju ditekan -> nota ganda wajib diblok (MUTLAK)"
   },
   {
    "id": "K10-pdf-banyak-halaman",

@@ -79,6 +79,7 @@ def _putaran():
     # BUG-498: gudang WAJIB terpasang sejak putaran dibangun. Dulu hanya rute pesan-dokumen yang mengisinya ->
     # gateway --workers 2: Setuju di worker lain = gudang None = lampiran gagal diam-diam.
     p.gudang = _gudang()
+    p.kunci_tulis = _kunci_pg  # BUG-492/493: kunci tulis lintas worker
     return p
 
 
@@ -118,6 +119,32 @@ async def _fitur(tenant_id: str) -> list:
     from ..services.tenant_features import fitur_aktif
     async with (await get_db_pool()).acquire() as conn:
         return await fitur_aktif(conn, tenant_id)
+
+
+def _kunci_pg(tenant_id: str, kunci: str):
+    """BUG-492/493: kunci tulis LINTAS worker = advisory lock sesi Postgres (hashtextextended), dilepas sebelum koneksi kembali ke pool.
+    Tak didapat <= 15 dtk -> KunciSibuk (NOL tulis)."""
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    from ..services.db_pool import get_db_pool
+    from .inti.putaran import KunciSibuk
+
+    @asynccontextmanager
+    async def _k():
+        nama = f"milkybook-tulis:{tenant_id}:{kunci}"
+        async with (await get_db_pool()).acquire() as conn:
+            for _ in range(150):
+                if await conn.fetchval("SELECT pg_try_advisory_lock(hashtextextended($1, 0))", nama):
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                raise KunciSibuk(nama)
+            try:
+                yield
+            finally:
+                await conn.fetchval("SELECT pg_advisory_unlock(hashtextextended($1, 0))", nama)
+    return _k()
 
 
 @lru_cache(maxsize=1)

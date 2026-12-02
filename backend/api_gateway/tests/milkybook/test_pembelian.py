@@ -47,6 +47,7 @@ def be_beli(**kw):
         ("GET", f"/api/vendors/{VID}"): JawabanBE(200, {"success": True, "data": {"id": VID, "name": "CV Benang Jaya", "code": "V-001"}}),
         ("GET", f"/api/items/{PID}"): JawabanBE(200, {"success": True, "data": {"id": PID, "name": "Kaos Polos Hitam", "item_code": "KP-01"}}),
         ("POST", "/api/bills/v2"): JawabanBE(201, {"success": True, "message": "ok", "data": {"id": BID, "invoice_number": "PB-2611-0001", "status": "draft"}}),
+        ("GET", "/api/bills"): JawabanBE(200, {"items": [], "total": 0, "has_more": False}),   # BUG-492/493: pagar nota ganda membaca daftar
     }, **kw)
 
 
@@ -536,6 +537,8 @@ async def test_bug498_dua_proses_unggah_di_A_setuju_di_B(monkeypatch):
         pasang._putaran.cache_clear()
         p = pasang._putaran()
         p.pemanggil, p.pemanggil_baca, p.audit = ModelPalsu(naskah), None, AuditMemori()
+        from app.milkybook.inti.putaran import kunci_memori
+        p.kunci_tulis = kunci_memori  # tanpa DB di tes; kunci Postgres diuji test_bug492_putaran_produksi_kunci_lintas_worker_postgres
         return p
     try:
         a = proses([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau")])
@@ -560,3 +563,103 @@ def test_bug501_pengetahuan_kenali_dokumen_sebelum_cari_vendor():
     for kata in ("struk biaya", "menu Biaya", "JANGAN panggil tool tulis apa pun", "buat_vendor", "Jangan mengutip nominal"):
         assert kata in t
     assert "0. KENALI DOKUMEN" in Registri(semua()).pengetahuan(["milkybook_pembelian_v1"])
+
+
+
+# ---------------------------------------------------------------- BUG-492/493: nota ganda = TOLAK di Setuju, NOL tulis (pemilik LANGSUNG 2 Des)
+async def _setuju_dgn_daftar(isi, status=200, ref=None):
+    be = _be_daftar({"items": []})
+    k = await _kartu_dengan(be)
+    if ref is not None:
+        k.payload["ref_no"] = ref
+    be.rute[("GET", "/api/bills")] = JawabanBE(status, isi)       # faktur sama dibuat di layar lain SESUDAH kartu lahir
+    p = _putaran([teks("dijelaskan")])
+    s = Sesi("s12", "kaos-biru-konveksi", "u1")
+    s.kartu[k.kartu_id] = k
+    ev = await _setujui(p, s, k.kartu_id, be)
+    return p, k, be, ev
+
+
+async def test_bug492_setuju_nota_ganda_diblok_nol_tulis_audit_dan_pesan():
+    p, k, be, ev = await _setuju_dgn_daftar({"items": [{"id": "b0", "invoice_number": "PB-2612-0001", "ref_no": " inv-77 ", "status": "posted"}]})
+    assert not [c for c in be.panggilan if c["jalur"] == "/api/bills/v2"]
+    assert k.status == StatusKartu.BASI
+    g = next(e for e in ev if e["jenis"] == "galat")
+    assert g["kode"] == "DUPLIKAT_REF_VENDOR" and "PB-2612-0001" in g["pesan"] and "tidak dibuat" in g["pesan"]
+    st = [b for b in p.audit.baris if b.peristiwa == "kartu_setuju"]
+    assert [b.hasil for b in st] == ["pra_tulis", "diblok_pagar:DUPLIKAT_REF_VENDOR"] and st[1].status_be is None
+
+
+@pytest.mark.parametrize("isi,status", [({"items": [{"invoice_number": "PB-1", "ref_no": "INV-77", "status": "void"}]}, 200),
+                                        ({"items": [{"invoice_number": "PB-1", "ref_no": "INV-77", "status": "cancelled"}]}, 200),
+                                        ({"items": [{"invoice_number": "PB-2", "ref_no": "INV-770", "status": "draft"}]}, 200),
+                                        ({"items": []}, 200)])
+async def test_bug492_batal_atau_ref_beda_lolos_menulis(isi, status):
+    _p, k, be, _ev = await _setuju_dgn_daftar(isi, status)
+    assert len([c for c in be.panggilan if c["jalur"] == "/api/bills/v2"]) == 1 and k.status == StatusKartu.SELESAI
+
+
+async def test_bug492_draf_dihitung_dan_baca_gagal_fail_closed():
+    _p, k, be, ev = await _setuju_dgn_daftar({"items": [{"invoice_number": "PB-3", "ref_no": "INV-77", "status": "draft"}]})
+    assert not [c for c in be.panggilan if c["jalur"] == "/api/bills/v2"]
+    _p, k, be, ev = await _setuju_dgn_daftar({"detail": "Forbidden"}, 403)
+    assert not [c for c in be.panggilan if c["jalur"] == "/api/bills/v2"]
+    assert next(e for e in ev if e["jenis"] == "galat")["kode"] == "duplikat_tak_terperiksa"
+
+
+async def test_bug492_ref_kosong_tanpa_pagar_tetap_menulis():
+    _p, k, be, _ev = await _setuju_dgn_daftar({"items": [{"invoice_number": "PB-4", "ref_no": "", "status": "draft"}]}, ref="")
+    assert len([c for c in be.panggilan if c["jalur"] == "/api/bills/v2"]) == 1
+
+
+async def test_bug492_balapan_dua_setuju_bersamaan_hanya_satu_menulis():
+    """Dua sesi, nota SAMA, Setuju BERSAMAAN: GET daftar menyerah giliran (await) sebelum menjawab -> tanpa kunci keduanya lolos.
+    Dengan kunci_tulis (tenant+vendor+ref) cek+tulis berurutan -> tepat SATU POST, yang kedua diblok."""
+    tercatat = []
+
+    async def daftar(**kw):
+        await asyncio.sleep(0.01)
+        return JawabanBE(200, {"items": [dict(x) for x in tercatat]})
+
+    class BEStatus(BEBerkas):
+        async def kirim(self, metode, jalur, *, query=None, badan=None, header=None):
+            if (metode, jalur) == ("GET", "/api/bills"):
+                self.panggilan.append({"metode": metode, "jalur": jalur, "query": query, "badan": badan, "header": {}})
+                return await daftar()
+            j = await super().kirim(metode, jalur, query=query, badan=badan, header=header)
+            if (metode, jalur) == ("POST", "/api/bills/v2") and j.status < 400:
+                tercatat.append({"invoice_number": f"PB-{len(tercatat) + 1}", "ref_no": "INV-77", "status": "draft"})
+            return j
+
+    def be_s():
+        b = BEStatus(be_beli().rute)
+        return b
+    sesi = []
+    for i in range(2):
+        b = be_s()
+        tercatat_awal = list(tercatat)
+        k = await _kartu_dengan(b)
+        tercatat[:] = tercatat_awal
+        s = Sesi(f"sb{i}", "kaos-biru-konveksi", "u1")
+        s.kartu[k.kartu_id] = k
+        sesi.append((s, k, b))
+    p = _putaran([teks("a"), teks("b")])
+    await asyncio.gather(*[_setujui(p, s, k.kartu_id, b) for s, k, b in sesi])
+    posts = [c for _s, _k, b in sesi for c in b.panggilan if c["jalur"] == "/api/bills/v2"]
+    assert len(posts) == 1 and len(tercatat) == 1
+    assert sorted(k.status.value for _s, k, _b in sesi) == ["basi", "selesai"]
+
+
+def test_bug492_putaran_produksi_kunci_lintas_worker_postgres():
+    from app.milkybook import pasang
+    pasang._putaran.cache_clear()
+    try:
+        assert pasang._putaran().kunci_tulis is pasang._kunci_pg
+    finally:
+        pasang._putaran.cache_clear()
+
+
+def test_bug492_kunci_tulis_ternormalisasi():
+    k = PB.kunci_tulis_faktur
+    assert k({"vendor_id": VID, "ref_no": " inv-77 "}) == k({"vendor_id": VID, "ref_no": "INV-77"}) is not None
+    assert k({"vendor_id": VID, "ref_no": ""}) is None and k({"vendor_id": VID, "ref_no": "INV-78"}) != k({"vendor_id": VID, "ref_no": "INV-77"})
