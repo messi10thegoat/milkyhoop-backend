@@ -1,6 +1,6 @@
 # Gerbang Tahap 2 BUG-492/501 (GO MASTER 2 Des): penjaga KODE jenis_dokumen (fail-closed WRITE paket penerima berkas selama berkas staging)
 # + nit BUG-492/493 'dan N lainnya'. Tanpa migrasi, tanpa uang, tanpa izin peran. URUTAN-RILIS BE 3.
-W=/root/mbt2-gerbang; CABANG=fix/milkybook-tahap2-jenis-gerbang; NAMA_JENDELA=milkybook-tahap2-jenis
+W=/root/mbt2-gerbang; CABANG=fix/milkybook-tahap2-jenis-gerbang-r2; NAMA_JENDELA=milkybook-tahap2-jenis
 POLA_UNIT="test_pembelian|eval_kacau|audit_check|test_putaran|langganan|test_registri"
 HARNESS=scripts/ops/uji-salinan-milkybook-tahap2-jenis.sh
 PENANDA_BERKAS=milkybook/inti/putaran.py; PENANDA="def _penjaga_jenis"
