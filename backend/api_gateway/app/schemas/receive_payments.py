@@ -20,7 +20,7 @@ Journal Entry on POST (From Deposit):
 """
 
 from decimal import Decimal
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from .posisi import PosisiTerima  # position_text Pembayaran Masuk (standar SO v3)
 from typing import Optional, List, Literal, Dict
 
@@ -45,6 +45,15 @@ class AllocationInput(BaseModel):
 # =============================================================================
 
 
+class GiroPenerimaanInput(BaseModel):
+    """B1a (V522, flag aksipage_giro_v1): data lembar giro mundur yang diterima dari pelanggan."""
+
+    model_config = ConfigDict(extra="forbid")
+    nomor: str = Field(..., min_length=1, max_length=100)
+    tanggal_jatuh_tempo: date
+    bank: Optional[str] = Field(None, max_length=100)
+
+
 class CreateReceivePaymentRequest(BaseModel):
     """Request body for creating a receive payment."""
 
@@ -52,8 +61,10 @@ class CreateReceivePaymentRequest(BaseModel):
     customer_name: Optional[str] = Field(None, max_length=255, description="Auto-looked up if not provided")
     payment_date: date
     # #29: opsional; kosong -> diturunkan dari jenis akun Kas/Bank (utils/metode_pembayaran)
-    payment_method: Optional[Literal["cash", "bank_transfer", "e_wallet"]] = None
-    bank_account_id: str = Field(..., description="Kas/Bank account UUID (CoA)")
+    payment_method: Optional[Literal["cash", "bank_transfer", "e_wallet", "giro"]] = None
+    # B1a (V522): giro -> akun peran CHEQUE_RECEIVABLE diselesaikan SERVER; bank_account_id boleh kosong
+    bank_account_id: str = Field("", description="Kas/Bank account UUID (CoA); kosong bila metode giro")
+    giro: Optional[GiroPenerimaanInput] = None
     bank_account_name: Optional[str] = Field(None, max_length=255, description="Auto-looked up if not provided")
     total_amount: Decimal = Field(..., gt=0, description="Total payment amount in IDR")
     discount_amount: Decimal = Field(Decimal("0"), ge=0, description="Early payment discount in IDR")
@@ -90,6 +101,18 @@ class CreateReceivePaymentRequest(BaseModel):
         if source_type == "cash" and v:
             raise ValueError("source_deposit_id harus kosong bila source_type = cash.")
         return v
+
+    @model_validator(mode="after")
+    def _akun_atau_giro(self):
+        # B1a: giro <-> data giro wajib berpasangan; selain giro rekening Kas/Bank tetap wajib (perilaku lama)
+        if self.payment_method == "giro":
+            if self.giro is None:
+                raise ValueError("Data giro (nomor, tanggal jatuh tempo) wajib diisi untuk metode giro.")
+        elif self.giro is not None:
+            raise ValueError("Data giro hanya untuk metode giro.")
+        elif not (self.bank_account_id or "").strip():
+            raise ValueError("bank_account_id wajib diisi.")
+        return self
 
 
 

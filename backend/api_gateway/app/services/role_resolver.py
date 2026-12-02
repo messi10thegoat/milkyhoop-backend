@@ -184,6 +184,8 @@ class AccountRole:
     EMPLOYEE_ADVANCE: Final[str] = "EMPLOYEE_ADVANCE"  # V281 kasbon (Piutang Karyawan, asset)
     EXPENSE_OTHER: Final[str] = "EXPENSE_OTHER"  # V471 akun beban umum bawaan catat biaya Milkybook v2 (semai kode 5-20900)
     PURCHASE_ROUNDING: Final[str] = "PURCHASE_ROUNDING"  # V479 selisih pembulatan total tagihan / nota debit (semai kode 5-90100)
+    CHEQUE_RECEIVABLE: Final[str] = "CHEQUE_RECEIVABLE"  # V522 Giro Diterima (semai kode 1-10480)
+    CHEQUE_PAYABLE: Final[str] = "CHEQUE_PAYABLE"  # V522 Giro Diberikan (semai kode 2-10160)
     CURRENCY_UNREALIZED_FX: Final[str] = "CURRENCY_UNREALIZED_FX"
 
     # ---- V158 D3.1 RESERVED (forward-compat, NOT TIER 1, NOT seeded) --------
@@ -295,6 +297,8 @@ _CATALOG: Final[frozenset[str]] = frozenset(
         "EMPLOYEE_ADVANCE",
         "EXPENSE_OTHER",  # V471
         "PURCHASE_ROUNDING",  # V479
+        "CHEQUE_RECEIVABLE",  # V522
+        "CHEQUE_PAYABLE",  # V522
         "CURRENCY_UNREALIZED_FX",
         # V158 D3.1 reserved (forward-compat, NOT seeded)
         "WIP_RAW",
@@ -448,6 +452,8 @@ PERAN_SEMAI: Final[frozenset[str]] = frozenset(
         "EXPENSE_OTHER",
         # V479
         "PURCHASE_ROUNDING",
+        # V522
+        "CHEQUE_RECEIVABLE", "CHEQUE_PAYABLE",
     }
 )
 
