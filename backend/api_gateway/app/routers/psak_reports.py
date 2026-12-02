@@ -101,6 +101,40 @@ async def get_financial_statements(
         raise HTTPException(status_code=500, detail="Gagal menyusun laporan keuangan.")
 
 
+@router.get("/financial-statements/export")
+async def ekspor_financial_statements(
+    request: Request,
+    report: str = Query(..., description="laba_rugi | neraca | arus_kas"),
+    as_of: str = Query(..., description="Tanggal neraca / akhir periode, YYYY-MM-DD"),
+    period_start: str = Query(None, description="Awal periode (default 1 Jan tahun as_of)"),
+    basis: str = Query("accrual", description="accrual | cash"),
+    format: str = Query("xlsx"),
+):
+    """Ekspor xlsx/csv SATU laporan PSAK; loader = GET /financial-statements (berkas == layar). Flag gelap ekspor_laporan_akuntansi_v1. Baca saja."""
+    from fastapi.responses import Response
+    from ..services import ekspor_laporan_akuntansi as ELA
+    from ..services import ekspor_laporan_persediaan as ELP
+    from ..services.galat_berkode import GalatBerkode
+    if report not in ELA.JENIS_PSAK:
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "report: laba_rugi, neraca, atau arus_kas.", "field": "report"})
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv.", "field": "format"})
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", ctx["tenant_id"], ELA.FLAG):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Ekspor laporan akuntansi belum diaktifkan untuk usaha ini.")
+    semua = await get_financial_statements(request, as_of=as_of, period_start=period_start, basis=basis)
+    kunci, nama = ELA.JENIS_PSAK[report]
+    kolom, baris, bawah = ELA.tabel_psak(semua[kunci])
+    if format == "csv":
+        isi, mt = ELP.bangun_csv(kolom, baris, bawah), "text/csv; charset=utf-8"
+    else:
+        isi, mt = ELP.bangun_xlsx(nama, kolom, baris, bawah), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(content=isi, media_type=mt, headers={"Content-Disposition": f"attachment; filename=laporan-{nama}-{as_of[:10]}.{format}",
+                                                           "X-Ekspor-Jumlah": str(len(baris))})
+
+
 @router.get("/financial-statements/pdf")
 async def get_financial_statements_pdf(
     request: Request,

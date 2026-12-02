@@ -10,3 +10,15 @@ def tabel_neraca_saldo(d: dict) -> tuple:
     baris = [[a["account_code"], a["account_name"], a["debit_tampil"], a["kredit_tampil"]] for a in d["accounts"]]
     bawah = [[], ["", "Total", d["total_debit_tampil"], d["total_kredit_tampil"]], [d["status_text"]], [d["per_text"]]]
     return kolom, baris, bawah
+
+
+JENIS_PSAK = {"laba_rugi": ("income_statement", "laba-rugi"), "neraca": ("balance_sheet", "neraca"), "arus_kas": ("cash_flow", "arus-kas")}
+
+
+def tabel_psak(lap: dict) -> tuple:
+    """lap = SATU laporan dari GET /reports/psak/financial-statements (sudah _tampil: baris[].nilai_tampil). Uraian diindentasi per kedalaman."""
+    kolom = ["Kode", "Uraian", "Nilai"]
+    baris = [[b.get("account_code") or "", "    " * int(b.get("kedalaman") or 0) + (b.get("label") or ""), b.get("nilai_tampil") or ""]
+             for b in lap.get("baris", [])]
+    bawah = [[], [lap.get("judul")], [lap.get("periode_text")], [lap.get("basis_text")], [lap.get("satuan_text")]]
+    return kolom, baris, bawah

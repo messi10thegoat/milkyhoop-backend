@@ -41,3 +41,28 @@ def test_rute_flag_gelap_loader_sama_dan_izin_ekspor_ada():
     pm = (APP / "middleware" / "permission_middleware.py").read_text()
     assert '(r"^/api/reports/.*/export$", ["GET", "POST"], "reports", "E")' in pm
     assert re.match(r"^/api/reports/.*/export$", "/api/reports/trial-balance/export")
+
+
+def test_tabel_psak_angka_dan_indentasi_dari_baris_layar():
+    lap = {"judul": "LAPORAN LABA RUGI", "periode_text": "1 Jan – 2 Des 2026", "basis_text": "Basis akrual", "satuan_text": "(Disajikan dalam Rupiah)",
+           "baris": [{"jenis": "judul", "label": "Pendapatan", "nilai": None, "nilai_tampil": None, "kedalaman": 0},
+                     {"jenis": "akun", "label": "Penjualan", "account_code": "4-10000", "nilai": 1965000.0, "nilai_tampil": "1.965.000", "kedalaman": 1},
+                     {"jenis": "hasil", "label": "Laba bersih", "nilai": -250000.5, "nilai_tampil": "(250.001)", "kedalaman": 0}]}
+    kolom, baris, bawah = ELA.tabel_psak(lap)
+    assert kolom == ["Kode", "Uraian", "Nilai"]
+    assert baris == [["", "Pendapatan", ""], ["4-10000", "    Penjualan", "1.965.000"], ["", "Laba bersih", "(250.001)"]]
+    assert ["LAPORAN LABA RUGI"] in bawah and ["Basis akrual"] in bawah
+
+
+def test_rute_psak_ekspor_loader_sama_flag_dan_izin_sama_dgn_ekspor_lama():
+    from app.middleware.permission_middleware import izin_untuk_jalur
+    r = (APP / "routers" / "psak_reports.py").read_text()
+    i = r.index('@router.get("/financial-statements/export")')
+    blok = r[i:r.index("@router.get", i + 10)]
+    assert "await get_financial_statements(request, as_of=as_of, period_start=period_start, basis=basis)" in blok
+    assert "ELA.FLAG" in blok and "FITUR_BELUM_AKTIF" in blok
+    assert set(ELA.JENIS_PSAK) == {"laba_rugi", "neraca", "arus_kas"}
+    lama = izin_untuk_jalur("/api/reports/inventory-valuation/export", "GET")
+    assert lama is not None
+    for baru in ("/api/reports/trial-balance/export", "/api/reports/psak/financial-statements/export"):
+        assert izin_untuk_jalur(baru, "GET") == lama   # peta izin SAMA persis dgn ekspor yang sudah ada (tanpa ubah peta)
