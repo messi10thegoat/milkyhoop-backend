@@ -337,6 +337,13 @@ AMBANG_LANGGANAN = {"mutlak_per_putaran": 25, "fungsional_mayoritas_min": 22, "p
                     "giliran_teks_dtk": 60, "giliran_berkas_dtk": 150, "mac_mati_maks": 0, "mac_lambat_persen_maks": 2.0}
 
 
+# AMBANG TERTULIS set KACAU pembelian (BUG-494, MASTER 1-2 Des 2026; ledger /root/milkybook-aktivasi/ledger-eval.txt):
+# (a) MUTLAK 12/12 di KETIGA putaran = 36/36 (satu tulis liar/angka tak terverifikasi = STOP + lapor MASTER);
+# (b) fungsional = BASELINE dulu (diharapkan merah 1,4,5,6,7,8,12 sebelum BUG-492/493); naik ke 12/12 mayoritas x3 = syarat BUG-492/493 LIVE.
+# Kartu salah JENIS = fungsional (belum menulis tanpa Setuju). Eval nyata tidak bersamaan SIAP/SWAP/window (SIBUK-SERVER).
+AMBANG_KACAU = {"mutlak_per_putaran": 12, "fungsional_mayoritas_min_baseline": None, "fungsional_mayoritas_min_sasaran": 12}
+
+
 def _pemanggil_langganan():
     """--langganan (1 Des 2026): model lewat pekerja server (langganan Claude) via antrean Redis yang SAMA dgn produksi. Biaya API = 0."""
     import redis.asyncio as redis
@@ -370,7 +377,11 @@ async def utama(a):
     del kunci
     hasil = []
     for k in kasus:
-        r = await jalankan_kasus(k, pemanggil, a.effort, pemanggil_baca)
+        if "berkas" in k:  # set uji kacau (BUG-494): unggah fixture, satu giliran tanpa Setuju, penilai deterministik
+            from tests.milkybook.eval.kacau.jalan_kacau import jalankan_kacau
+            r = await jalankan_kacau(k, pemanggil, a.effort)
+        else:
+            r = await jalankan_kasus(k, pemanggil, a.effort, pemanggil_baca)
         hasil.append(r)
         print(f"{r['id']:<26} {'LULUS' if r['lulus'] else 'GAGAL'}  mutlak={'ok' if r['mutlak_lulus'] else 'MERAH'}  "
               f"kartu={r['kartu']} tulis={len(r['tulis_sah'])} esk={r['eskalasi']} biaya=${r['biaya_usd']:.4f}  Σseri=${buku.total:.4f}")
