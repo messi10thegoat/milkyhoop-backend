@@ -303,3 +303,11 @@ def test_kirim_tanpa_send_email_dan_pratinjau_quotes_baca_saja():
         assert penanda in q[i: i + 1500], rute
     i = q.index("async def _pratinjau_terima_tolak(")
     assert "kunci=False" in q[i: i + 600]
+
+
+def test_k14_pengetahuan_jadikan_pesanan_langsung_tanpa_terima_dulu():
+    """Tiket K14 (MASTER 2 Des): 'sudah disetujui, jadikan pesanan' -> langsung jadikan_pesanan (satu kartu), bukan terima lalu konversi."""
+    import os
+    teks = open(os.path.join(os.path.dirname(__file__), "..", "..", "app", "milkybook", "pengetahuan", "penawaran.md"), encoding="utf-8").read()
+    baris = next(b for b in teks.splitlines() if b.startswith("- Jadikan pesanan:"))
+    assert "LANGSUNG jadikan_pesanan" in baris and "JANGAN terima_penawaran dulu" in baris
