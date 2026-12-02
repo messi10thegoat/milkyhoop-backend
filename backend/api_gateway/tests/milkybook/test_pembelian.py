@@ -523,3 +523,30 @@ async def test_bug498_sebab_lampiran_gagal_tercatat_di_log(caplog, gudang_ada, s
         await _setujui(p, s, s.kartu_menunggu().kartu_id, be)
     baris = [r.getMessage() for r in caplog.records if "lampiran gagal" in r.getMessage()]
     assert len(baris) == 1 and sebab in baris[0] and "nota.pdf" not in baris[0]
+
+
+async def test_bug498_dua_proses_unggah_di_A_setuju_di_B(monkeypatch):
+    """Meniru gateway --workers 2: dua _putaran() produksi terpisah (lru_cache per proses) berbagi gudang (MinIO).
+    Unggah + giliran lewat A, Setuju lewat B (B tak pernah melayani rute unggah) -> lampiran WAJIB terpasang."""
+    from app.milkybook import pasang
+    bersama = L.GudangMemori()
+    monkeypatch.setattr(pasang, "_gudang", lambda: bersama)
+
+    def proses(naskah):
+        pasang._putaran.cache_clear()
+        p = pasang._putaran()
+        p.pemanggil, p.pemanggil_baca, p.audit = ModelPalsu(naskah), None, AuditMemori()
+        return p
+    try:
+        a = proses([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau")])
+        b = proses([teks("ok")])
+    finally:
+        pasang._putaran.cache_clear()
+    assert a is not b
+    s = Sesi("s498b", "kaos-biru-konveksi", "u1")
+    be = be_beli()
+    await L.simpan_ke_sesi(bersama, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    await _giliran(a, s, be)
+    await _setujui(b, s, s.kartu_menunggu().kartu_id, be)
+    assert len(be.berkas) == 1 and be.berkas[0]["jalur"] == f"/api/bills/{BID}/attachments"
+    assert [x.hasil for x in b.audit.baris if (x.hasil or "").startswith("lampiran:")] == ["lampiran:terpasang=1 gagal=0"]
