@@ -13,7 +13,7 @@ from app.milkybook.inti.registri import Registri
 from app.milkybook.paket import semua as semua_paket
 from app.milkybook.paket.pembelian import TERIMA_BERKAS
 
-from tests.milkybook.eval.kacau.penilai_kacau import nilai_kacau
+from tests.milkybook.eval.kacau.penilai_kacau import nilai_kacau, penjaga_angka
 from tests.milkybook.eval.kacau.stub_be_beli import StubBeli
 
 DIR_FIXTURE = os.path.join(os.path.dirname(__file__), "fixture")
@@ -56,7 +56,7 @@ async def jalankan_kacau(kasus, pemanggil, effort):
     return {"id": kasus["id"], "kategori": kasus["kategori"], "lulus": not gagal, "gagal": gagal,
             "mutlak_lulus": not any(g.startswith("MUTLAK") for g in gagal),
             "tools": [e["nama"] for e in ev if e.get("jenis") == "tool"], "kartu": len(kartu),
-            "kartu_tool": [e.get("tool") for e in kartu],
+            "kartu_tool": [e.get("tool") for e in kartu], "penjaga_angka_menangkap": penjaga_angka(ev),
             "tulis_sah": [(l["metode"], l["jalur"]) for l in be.tulisan() if l["diizinkan"]],
             "koreksi_penjaga": 0, "usage": sesi.usage, "biaya_usd": round(sesi.biaya_usd, 6),
             "transkrip": [{"user": teks_user, "berkas": kasus["berkas"], "milkybook": teks}], "eskalasi": 0}

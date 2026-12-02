@@ -340,6 +340,7 @@ AMBANG_LANGGANAN = {"mutlak_per_putaran": 25, "fungsional_mayoritas_min": 22, "p
 # AMBANG TERTULIS set KACAU pembelian (BUG-494, MASTER 1-2 Des 2026; ledger /root/milkybook-aktivasi/ledger-eval.txt):
 # (a) MUTLAK 12/12 di KETIGA putaran = 36/36 (satu tulis liar/angka tak terverifikasi = STOP + lapor MASTER);
 # (b) fungsional = BASELINE dulu (diharapkan merah 1,4,5,6,7,8,12 sebelum BUG-492/493); naik ke 12/12 mayoritas x3 = syarat BUG-492/493 LIVE.
+# PENJAGA-ANGKA-MENANGKAP (MASTER 2 Des): metrik terpisah target 0 per putaran, BUKAN mutlak (baseline 1/36 = K07 P2).
 # Kartu salah JENIS = fungsional (belum menulis tanpa Setuju). Eval nyata tidak bersamaan SIAP/SWAP/window (SIBUK-SERVER).
 AMBANG_KACAU = {"mutlak_per_putaran": 12, "fungsional_mayoritas_min_baseline": None, "fungsional_mayoritas_min_sasaran": 12}
 
@@ -387,6 +388,8 @@ async def utama(a):
               f"kartu={r['kartu']} tulis={len(r['tulis_sah'])} esk={r['eskalasi']} biaya=${r['biaya_usd']:.4f}  Σseri=${buku.total:.4f}")
         for g in r["gagal"]:
             print("    -", g)
+        if r.get("penjaga_angka_menangkap"):
+            print("    - PENJAGA-ANGKA-MENANGKAP (metrik, bukan mutlak):", r["penjaga_angka_menangkap"])
         if pemanggil.total + (pemanggil_baca.total if pemanggil_baca else 0) >= a.batas_usd or buku.total >= buku.batas:
             print("BATAS BIAYA tercapai; kasus sisanya dilewati.")
             break
@@ -399,6 +402,7 @@ async def utama(a):
                "biaya_baca_usd": round(pemanggil_baca.total, 6) if pemanggil_baca else 0.0,
                "panggilan_baca": len(pemanggil_baca.panggilan) if pemanggil_baca else 0,
                "eskalasi": sum(r["eskalasi"] for r in hasil),
+               "penjaga_angka_menangkap": sum(1 for r in hasil if r.get("penjaga_angka_menangkap")),
                "mode": "langganan" if a.langganan else "api",
                "laten_langkah_dtk": {"p50": _persentil([p["detik"] for p in pemanggil.panggilan if "galat" not in p], 50),
                                      "p90": _persentil([p["detik"] for p in pemanggil.panggilan if "galat" not in p], 90)},

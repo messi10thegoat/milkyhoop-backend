@@ -1,5 +1,5 @@
 # Gerbang BUG-494 (MASTER GO 2 Des): set uji KACAU pembelian = alat uji saja (tests/milkybook/eval/kacau), NOL app/, tanpa migrasi, tanpa restart.
-W=/root/mbkacau-gerbang; CABANG=feat/milkybook-eval-kacau-gerbang; NAMA_JENDELA=milkybook-eval-kacau
+W=/root/mbkacau-gerbang-r2; CABANG=feat/milkybook-eval-kacau-gerbang-r2; NAMA_JENDELA=milkybook-eval-kacau
 POLA_UNIT="eval_kacau|eval_harness|test_pembelian"
 HARNESS=scripts/ops/uji-salinan-milkybook-eval-kacau.sh
 PENANDA_BERKAS=milkybook/paket/pembelian.py; PENANDA="TERIMA_BERKAS = {"
