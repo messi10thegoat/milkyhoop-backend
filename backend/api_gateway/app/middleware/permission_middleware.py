@@ -954,6 +954,10 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/team-members/[^/]+/warehouse-access$", ["GET"], "team_management", "R"),
     (r"^/api/team-members/[^/]+/warehouse-access$", ["PUT"], "team_management", "U"),
     (r"^/api/team-members/[^/]+/warehouse-access/preview$", ["POST"], "team_management", "U"),
+    # B5 (V521): salinan persis izin warehouse-access (butir 6; GO pemilik LANGSUNG 2 Des)
+    (r"^/api/team-members/[^/]+/bank-account-access$", ["GET"], "team_management", "R"),
+    (r"^/api/team-members/[^/]+/bank-account-access$", ["PUT"], "team_management", "U"),
+    (r"^/api/team-members/[^/]+/bank-account-access/preview$", ["POST"], "team_management", "U"),
     (r"^/api/team-members/invitations/[^/]+$", ["DELETE"], "team_management", "U"),
     (r"^/api/items/units$", ["POST"], "item", "C"),
     # nsfp

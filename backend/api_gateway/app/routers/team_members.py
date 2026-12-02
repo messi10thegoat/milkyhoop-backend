@@ -1241,3 +1241,72 @@ async def update_member_warehouse_access(member_id: str, body: AksesGudangBody, 
         await _tulis_audit(conn, event="WAREHOUSE_ACCESS_CHANGED", actor_id=user["user_id"], tenant_id=tid, entity_type="team_member",
                            entity_id=member_id, metadata={"target_user_id": target, "dari": r["rencana"]["dari_text"], "ke": r["rencana"]["ke_text"]})
         return {"success": True, "data": r["rencana"]}
+
+
+# ---- B5 Kas & Bank (V521): Pengguna -> Akses Rekening (flag gelap akses_rekening_v1; OWNER saja; pola akses gudang) ----
+
+class AksesRekeningBody(BaseModel):
+    bank_account_ids: List[str] = []   # kosong = Semua rekening
+
+
+async def _akses_rekening_siap(conn, request: Request, member_id: str, tulis: bool):
+    from ..services import akses_rekening as AR
+    from ..services.galat_berkode import GalatBerkode
+    _validate_uuid(member_id, "member ID")
+    user = _get_user_context(request)
+    tid = user["tenant_id"]
+    if not await AR.flag_nyala(conn, tid):
+        raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Fitur akses rekening per pengguna belum aktif.")
+    if tulis and await _get_user_role_code(conn, user["user_id"], tid) != "OWNER":
+        raise GalatBerkode(403, "HANYA_OWNER", "Hanya Owner yang bisa mengubah akses rekening.")
+    m = await conn.fetchrow("SELECT user_id FROM user_tenant_roles WHERE id = $1 AND tenant_id = $2", member_id, tid)
+    if not m:
+        raise GalatBerkode(404, "ANGGOTA_TIDAK_DITEMUKAN", "Anggota tim tidak ditemukan.")
+    target = str(m["user_id"])
+    peran = await _get_user_role_code(conn, target, tid)
+    return user, tid, target, peran
+
+
+@router.get("/{member_id}/bank-account-access")
+async def get_member_bank_account_access(member_id: str, request: Request):
+    from ..services import akses_rekening as AR
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        _u, tid, target, peran = await _akses_rekening_siap(conn, request, member_id, False)
+        semua = (peran or "").upper() in AR.PERAN_SEMUA
+        r = [] if semua else await AR.daftar(conn, tid, target)
+        return {"success": True, "data": {"rekening": r, "semua": semua or not r, "akses_text": "Semua rekening" if semua else AR.teks_akses(r),
+                                          "terkunci": semua, "terkunci_text": f"{peran} selalu dapat semua rekening." if semua else None}}
+
+
+async def _rencana_akses_rekening(conn, request, member_id, body):
+    from ..services import akses_rekening as AR
+    user, tid, target, peran = await _akses_rekening_siap(conn, request, member_id, True)
+    if (peran or "").upper() in AR.PERAN_SEMUA:
+        return user, tid, target, {"ok": False, "peringatan": [], "rencana": None,
+                                   "blocks": [{"code": "PERAN_SEMUA_REKENING", "status": 409, "message": f"{peran} selalu dapat semua rekening."}]}
+    return user, tid, target, await AR.rencana_ganti(conn, tid, target, body.bank_account_ids)
+
+
+@router.post("/{member_id}/bank-account-access/preview")
+async def preview_member_bank_account_access(member_id: str, body: AksesRekeningBody, request: Request):
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction(readonly=True):
+        _u, _t, _g, r = await _rencana_akses_rekening(conn, request, member_id, body)
+        return {"success": True, "data": r}
+
+
+@router.put("/{member_id}/bank-account-access")
+async def update_member_bank_account_access(member_id: str, body: AksesRekeningBody, request: Request):
+    from ..services import akses_rekening as AR
+    from ..services.galat_berkode import GalatBerkode
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        user, tid, target, r = await _rencana_akses_rekening(conn, request, member_id, body)
+        if not r["ok"]:
+            b = r["blocks"][0]
+            raise GalatBerkode(b["status"], b["code"], b["message"], field=b.get("field"))
+        await AR.ganti(conn, tid, target, r["rencana"]["rekening"], user["user_id"])
+        await _tulis_audit(conn, event="BANK_ACCOUNT_ACCESS_CHANGED", actor_id=user["user_id"], tenant_id=tid, entity_type="team_member",
+                           entity_id=member_id, metadata={"target_user_id": target, "dari": r["rencana"]["dari_text"], "ke": r["rencana"]["ke_text"]})
+        return {"success": True, "data": r["rencana"]}
