@@ -497,6 +497,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/reports/.*/export$", ["GET", "POST"], "reports", "E"),
     # Journals
     (r"^/api/journals$", ["GET"], "journal", "R"),
+    (r"^/api/journals/export$", ["GET"], "journal", "R"),  # ekspor jurnal: salinan persis GET /api/journals (butir 6, GO MASTER 2 Des)
     (r"^/api/journals$", ["POST"], "journal", "C"),
     # Reklas persediaan->HPP: handler OWNER-only EKSPLISIT (journals.py
     # reclassify_bill_inventory_endpoint). Pola ini hanya lapis pertama

@@ -66,3 +66,32 @@ def test_rute_psak_ekspor_loader_sama_flag_dan_izin_sama_dgn_ekspor_lama():
     assert lama is not None
     for baru in ("/api/reports/trial-balance/export", "/api/reports/psak/financial-statements/export"):
         assert izin_untuk_jalur(baru, "GET") == lama   # peta izin SAMA persis dgn ekspor yang sudah ada (tanpa ubah peta)
+
+
+def test_tabel_jurnal_angka_header_dan_total():
+    from datetime import date
+    from decimal import Decimal
+    items = [{"entry_date": date(2026, 12, 2), "journal_number": "JU-2612-0001", "description": "Setoran modal", "source_type": "manual",
+              "total_debit": Decimal("1500000.00"), "total_credit": Decimal("1500000.00"), "status": "posted"}]
+    kolom, baris, bawah = ELA.tabel_jurnal(items, Decimal("1500000.00"), Decimal("1500000.00"), 0)
+    assert kolom == ["Tanggal", "Nomor", "Keterangan", "Sumber", "Debit", "Kredit", "Status"]
+    assert baris == [["2 Des 2026", "JU-2612-0001", "Setoran modal", "manual", "1.500.000", "1.500.000", "posted"]]
+    assert ["", "", "Total", "", "1.500.000", "1.500.000"] in bawah
+
+
+def test_izin_ekspor_jurnal_salinan_persis_dan_regex_sempit():
+    from app.middleware.permission_middleware import izin_untuk_jalur
+    assert izin_untuk_jalur("/api/journals/export", "GET") == izin_untuk_jalur("/api/journals", "GET") == ("journal", "R")
+    pm = (APP / "middleware" / "permission_middleware.py").read_text()
+    assert '(r"^/api/journals/export$", ["GET"], "journal", "R")' in pm
+    import re
+    assert not re.match(r"^/api/journals/export$", "/api/journals/export/x") and not re.match(r"^/api/journals/export$", "/api/journals/exporter")
+
+
+def test_rute_ekspor_jurnal_sebelum_detail_dan_loader_sama():
+    r = (APP / "routers" / "journals.py").read_text()
+    assert r.index('@router.get("/export")') < r.index('@router.get("/{journal_id}"')   # tak tertangkap sbg journal_id
+    i = r.index('@router.get("/export")')
+    blok = r[i:r.index("@router.get", i + 10)]
+    assert "await list_journals(request, page=1, limit=100, **f)" in blok and "with_totals=True" in blok
+    assert "ELA.FLAG" in blok and "FITUR_BELUM_AKTIF" in blok

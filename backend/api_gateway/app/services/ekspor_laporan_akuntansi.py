@@ -22,3 +22,19 @@ def tabel_psak(lap: dict) -> tuple:
              for b in lap.get("baris", [])]
     bawah = [[], [lap.get("judul")], [lap.get("periode_text")], [lap.get("basis_text")], [lap.get("satuan_text")]]
     return kolom, baris, bawah
+
+
+def tabel_jurnal(items: list, total_debit, total_kredit, presisi: int) -> tuple:
+    """items = data[] GET /api/journals (JournalListItem atau dict; halaman digabung) -> (kolom, baris, bawah). Angka = header jurnal (sama dgn layar)."""
+    from . import teks_galat as tg
+
+    def g(x, k):
+        return x.get(k) if isinstance(x, dict) else getattr(x, k, None)
+    kolom = ["Tanggal", "Nomor", "Keterangan", "Sumber", "Debit", "Kredit", "Status"]
+    baris = []
+    for x in items:
+        tgl = g(x, "entry_date")
+        baris.append([tg.tanggal_pendek(tgl) if tgl else "", g(x, "journal_number"), g(x, "description"), g(x, "source_type"),
+                      tg.angka_laporan(g(x, "total_debit") or 0, presisi), tg.angka_laporan(g(x, "total_credit") or 0, presisi), g(x, "status")])
+    bawah = [[], ["", "", "Total", "", tg.angka_laporan(total_debit or 0, presisi), tg.angka_laporan(total_kredit or 0, presisi)]]
+    return kolom, baris, bawah
