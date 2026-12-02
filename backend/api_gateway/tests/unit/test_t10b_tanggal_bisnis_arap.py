@@ -214,6 +214,8 @@ async def test_batal_giro_jurnal_pembalik_bertanggal_bisnis(jam, monkeypatch, in
             return "Asia/Jakarta" if "timezone" in q else None
 
         async def fetchrow(self, q, *a):
+            if "chart_of_accounts" in q:   # akun giro SAH (tipe ASSET + nama giro) -> pengaman _akun_giro meloloskan jalur sah, tidak dilewati
+                return {"id": uuid.uuid4(), "account_type": "ASSET", "name": "Giro Diterima"}
             return {"id": a[0], "receipt_journal_id": uuid.uuid4(), "cheque_number": "GR-1",
                     "status": "pending", "cheque_type": "received"}
 
@@ -236,10 +238,6 @@ async def test_batal_giro_jurnal_pembalik_bertanggal_bisnis(jam, monkeypatch, in
     monkeypatch.setattr(cq, "get_pool", _pool)
     monkeypatch.setattr(cq, "get_user_context", lambda r: {"tenant_id": TENANT, "user_id": str(uuid.uuid4())})
     monkeypatch.setattr(cq, "create_reversal_journal", _pembalik)
-
-    async def _akun_giro_ada(conn, tid, jenis):   # pengaman giro (test_pengaman_akun_giro): di sini akun giro dianggap sudah diatur
-        return "akun-giro"
-    monkeypatch.setattr(cq, "_akun_giro", _akun_giro_ada)
     body = cq.CancelChequeRequest(**{k: "uji pembatalan" for k in cq.CancelChequeRequest.model_fields
                                      if cq.CancelChequeRequest.model_fields[k].is_required()})
     with pytest.raises(Exception):
