@@ -375,6 +375,15 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
         t = await antrean.ambil(25)
         return {"tugas": t}
 
+    @r.post("/pekerja/ack/{id_tugas}")
+    async def pekerja_ack(id_tugas: str, request: Request):
+        """BUG-506: pekerja sudah menerima tugas (sewa dilepas; idempoten)."""
+        antrean = _cek_mesin(request)
+        if not __import__("re").fullmatch(r"[0-9a-f]{32}", id_tugas):
+            raise HTTPException(422, "id tugas tidak sah")
+        await antrean.ack(id_tugas)
+        return {"ok": True}
+
     @r.post("/pekerja/hasil/{id_tugas}")
     async def pekerja_hasil(id_tugas: str, request: Request):
         antrean = _cek_mesin(request)

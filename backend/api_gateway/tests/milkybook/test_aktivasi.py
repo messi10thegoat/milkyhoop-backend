@@ -96,15 +96,15 @@ def test_f2_rute_bersama_atau_dan_pesan_dokumen_modul_tujuan():
 # ---------------------------------------------------------------- rute MESIN pekerja Mac (mode langganan; PEMILIK LANGSUNG 1 Des)
 def test_rute_mesin_pekerja_hanya_pola_persis_di_skip_dan_exempt():
     from app.middleware import permission_middleware as PM
-    pola = r"^/api/milkybook/pekerja/(ambil|detak|hasil/[^/]+)$"
+    pola = r"^/api/milkybook/pekerja/(ambil|detak|hasil/[^/]+|ack/[^/]+)$"
     assert pola in PM.SKIP_PATTERNS and pola in [p for p, _ in PM.WRITE_EXEMPT]
     lain = [p for p in PM.SKIP_PATTERNS + [p for p, _ in PM.WRITE_EXEMPT] if "milkybook" in p and p != pola]
     assert lain == []                                                                   # HANYA pola pekerja yang dikecualikan
-    for j in ("/api/milkybook/pekerja/ambil", "/api/milkybook/pekerja/detak", "/api/milkybook/pekerja/hasil/" + "a" * 32):
+    for j in ("/api/milkybook/pekerja/ambil", "/api/milkybook/pekerja/detak", "/api/milkybook/pekerja/hasil/" + "a" * 32, "/api/milkybook/pekerja/ack/" + "a" * 32):
         assert re.match(pola, j)
     # pola = bentuk jalur (alat gerbang mengisi parameter dgn "XX"); id 32-hex ditegakkan DI RUTE (422) -> test_langganan
     assert re.match(pola, "/api/milkybook/pekerja/hasil/XX")
-    for j in ("/api/milkybook/pekerja/hasil/a/b", "/api/milkybook/pekerja/lain", "/api/milkybook/sesi", "/api/milkybook/pekerja/ambil/x"):
+    for j in ("/api/milkybook/pekerja/ack/a/b", "/api/milkybook/pekerja/hasil/a/b", "/api/milkybook/pekerja/lain", "/api/milkybook/sesi", "/api/milkybook/pekerja/ambil/x"):
         assert not re.match(pola, j)
     am = _src("app/middleware/auth_middleware.py")
     assert 'method == "POST" and bool(re.match(r"' + pola + '", path))' in am

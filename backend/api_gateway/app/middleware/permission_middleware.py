@@ -1454,7 +1454,7 @@ READ_DEFAULT_OPEN_ALLOWLIST = [
 
 # Routes that don't require permission checks
 SKIP_PATTERNS = [
-    r"^/api/milkybook/pekerja/(ambil|detak|hasil/[^/]+)$",  # rute MESIN pekerja Mac MilkyBook (X-Pekerja-Token di rute; PEMILIK LANGSUNG 1 Des)
+    r"^/api/milkybook/pekerja/(ambil|detak|hasil/[^/]+|ack/[^/]+)$",  # rute MESIN pekerja Mac MilkyBook (X-Pekerja-Token di rute; PEMILIK LANGSUNG 1 Des)
     r"^/api/auth",
     r"^/api/health",
     r"^/api/qr-auth",
@@ -1483,7 +1483,7 @@ SKIP_PATTERNS = [
 # butuh izin modul, dengan alasan per baris. READ tak terpetakan TETAP terbuka (dicatat di tiket). Bukan SKIP:
 # permintaan tetap butuh autentikasi; hanya cek IZIN MODUL yang dilewati untuk jalur-jalur ini.
 WRITE_EXEMPT = [
-    (r"^/api/milkybook/pekerja/(ambil|detak|hasil/[^/]+)$", "rute MESIN pekerja Mac MilkyBook: tanpa pengguna; X-Pekerja-Token waktu-konstan di rute (PEMILIK LANGSUNG 1 Des)"),
+    (r"^/api/milkybook/pekerja/(ambil|detak|hasil/[^/]+|ack/[^/]+)$", "rute MESIN pekerja Mac MilkyBook: tanpa pengguna; X-Pekerja-Token waktu-konstan di rute (PEMILIK LANGSUNG 1 Des)"),
     (r"^/api/session/logout", "sesi: pengguna mana pun boleh keluar (bukan tulis bisnis)"),
     (r"^/api/user/", "layanan-diri atas akun sendiri (profil, favorit)"),
     (r"^/api/onboarding/", "penyiapan tenant SEBELUM peran diprovisikan"),
