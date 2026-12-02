@@ -87,7 +87,9 @@ def test_buat_posting_balik_semuanya_lewat_pagar():
 def test_bank_manual_memanggil_pagar_sebelum_jurnal():
     # B8 (6 Nov 2026): pagar pindah ke perencana bersama (tulis + pratinjau), dipanggil sebelum jurnal
     from app.services import kasbank_tulis as KT
-    assert "tolak_akun_lawan_bank" in inspect.getsource(KT.rencana_tx_manual)
+    # C1: pemeriksaan akun lawan diekstrak ke KT.cek_akun_lawan (penentu SATU untuk jalur tunggal DAN tiap baris multi-baris); perencana wajib memanggilnya
+    assert "tolak_akun_lawan_bank" in inspect.getsource(KT.cek_akun_lawan)
+    assert "cek_akun_lawan(" in inspect.getsource(KT.rencana_tx_manual)
     src = inspect.getsource(BA.create_manual_transaction)
     # BF-1c2: SQL jurnal diekstrak ke KT.tulis_tx_manual; jaminan lama tetap: perencana (memuat pagar) dipanggil SEBELUM penulis jurnal
     assert src.index("KT.rencana_tx_manual(") < src.index("KT.tulis_tx_manual(")
