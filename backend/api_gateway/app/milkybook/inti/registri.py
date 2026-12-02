@@ -141,9 +141,14 @@ class Paket:
     terima_berkas: Optional[dict] = None
     # Modul izin tujuan (putusan pemilik LANGSUNG 1 Des: izin MilkyBook = izin modul tujuan per paket), mis. ("purchase_invoice", "C").
     izin_modul: Optional[Tuple[str, str]] = None
+    # Tahap 2 BUG-492/501 (GO MASTER 2 Des): jenis dokumen yang SAH untuk tool WRITE paket ini selama sesi memegang berkas staging.
+    # Paket penerima berkas WAJIB mengisi; penjaga inti menolak WRITE bila jenis_dokumen belum dipanggil / jenis di luar himpunan ini.
+    jenis_berkas: frozenset = frozenset()
 
     def __post_init__(self):
         nama = [t.nama for t in self.tools]
+        if self.terima_berkas and not self.jenis_berkas:
+            raise ValueError(f"paket {self.modul}: terima_berkas wajib jenis_berkas (penjaga jenis_dokumen)")
         if len(nama) != len(set(nama)):
             raise ValueError(f"paket {self.modul}: nama tool kembar")
         for t in self.tools:
@@ -229,6 +234,14 @@ class Registri:
         """Rute tulis paket yang flag-nya absen."""
         hidup = {p.modul for p in self.aktif(fitur)}
         return {r for p in self.paket if p.modul not in hidup for r in p.rute_flag}
+
+    def paket_tool(self, nama: str) -> Optional[Paket]:
+        """Paket pemilik tool (None = tool inti / tak dikenal)."""
+        return next((p for p in self.paket if any(t.nama == nama for t in p.tools)), None)
+
+    def jenis_berkas_semua(self) -> List[str]:
+        """Gabungan jenis_berkas semua paket (urut, tanpa ganda) — enum tool jenis_dokumen."""
+        return sorted({j for p in self.paket for j in p.jenis_berkas})
 
     def penerima_berkas(self, fitur: Iterable[str]) -> Optional[Paket]:
         """Paket aktif pertama yang menerima lampiran berkas (urutan paket tetap); None = pesan-dokumen mati."""

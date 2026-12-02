@@ -201,6 +201,7 @@ async def test_lampiran_dipasang_sesudah_setuju_lalu_staging_dihapus():
     p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("tersimpan")], gudang)
     s = Sesi("s1", "kaos-biru-konveksi", "u1")
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     await _giliran(p, s, be)
     k = s.kartu_menunggu()
     assert k.lampiran == [s.lampiran[0]["id"]] and "lampiran" not in k.payload
@@ -216,6 +217,7 @@ async def test_lampiran_gagal_faktur_tetap_draf_dan_pesan_jujur():
     p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("x")], gudang)
     s = Sesi("s1", "kaos-biru-konveksi", "u1")
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     await _giliran(p, s, be)
     k = s.kartu_menunggu()
     ev = await _setujui(p, s, k.kartu_id, be)
@@ -271,6 +273,7 @@ PDF2 = b"%PDF-1.7\n" + b"y" * 120
 async def _sesi_dua_berkas(gudang):
     s = Sesi("s2", "kaos-biru-konveksi", "u1")
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota-a.pdf", PDF), ("nota-b.pdf", PDF2)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     return s
 
 
@@ -342,6 +345,7 @@ async def test_bug490_audit_wajib_gagal_nol_tulisan_kartu_tetap_menunggu():
     p.gudang = gudang
     s = Sesi("s9", "kaos-biru-konveksi", "u1")
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     await _giliran(p, s, be)
     k = s.kartu_menunggu()
     ev = await _setujui(p, s, k.kartu_id, be)
@@ -355,6 +359,7 @@ async def test_bug490_sidik_lampiran_tercatat_dan_disetujui_sebelum_tulis():
     p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("ok")], gudang)
     s = Sesi("s10", "kaos-biru-konveksi", "u1")
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     await _giliran(p, s, be)
     await _setujui(p, s, s.kartu_menunggu().kartu_id, be)
     st = [b for b in p.audit.baris if b.peristiwa == "kartu_setuju"]
@@ -426,6 +431,7 @@ async def test_amplop_dokumen_kartu_di_kartu_dan_pulih_dari_simpanan():
     p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau")], gudang)
     s = Sesi("s13", "kaos-biru-konveksi", "u1")
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     ev = await _giliran(p, s, be)
     k = s.kartu_menunggu()
     a = k.dokumen_kartu
@@ -488,6 +494,7 @@ async def test_bug489_lampiran_kartu_gagal_tetap_diklaim_tak_diambil_faktur_baru
     be.rute[("POST", "/api/bills/v2")] = JawabanBE(503, {"detail": "sibuk"})
     s = Sesi("s15", "kaos-biru-konveksi", "u1")
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("gagal"),
                   panggil(("buat_faktur_pembelian_draf", {**DRAF, "ref_no": "INV-99"})), teks("tinjau 2")], gudang)
     await _giliran(p, s, be)
@@ -517,6 +524,7 @@ async def test_bug498_sebab_lampiran_gagal_tercatat_di_log(caplog, gudang_ada, s
     p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("ok")], gudang)
     s = Sesi("s498", "kaos-biru-konveksi", "u1")
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     await _giliran(p, s, be)
     if not gudang_ada:
         p.gudang = None  # Setuju ditangani worker yang gudangnya kosong
@@ -549,6 +557,7 @@ async def test_bug498_dua_proses_unggah_di_A_setuju_di_B(monkeypatch):
     s = Sesi("s498b", "kaos-biru-konveksi", "u1")
     be = be_beli()
     await L.simpan_ke_sesi(bersama, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    s.jenis_dokumen = "nota_pembelian_barang"  # Tahap 2 BUG-492: dokumen sudah dipilah (jalur nota sah)
     await _giliran(a, s, be)
     await _setujui(b, s, s.kartu_menunggu().kartu_id, be)
     assert len(be.berkas) == 1 and be.berkas[0]["jalur"] == f"/api/bills/{BID}/attachments"
@@ -684,3 +693,91 @@ def test_daftar_nomor_dan_n_lainnya():
     assert daftar_nomor([b("PB-1"), b("PB-2"), b("PB-3")]) == "PB-1, PB-2, PB-3"
     assert daftar_nomor([b("PB-1"), b("PB-2"), b("PB-3"), b("PB-4"), b("PB-5")]) == "PB-1, PB-2, PB-3 dan 2 lainnya"
     assert daftar_nomor([{"id": "x9"}]) == "x9"
+
+
+# ---------------------------------------------------------------- Tahap 2 BUG-492/501: penjaga KODE jenis_dokumen (GO MASTER 2 Des)
+async def _sesi_berkas_belum_dipilah(gudang):
+    s = Sesi("sj", "kaos-biru-konveksi", "u1")
+    await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("struk.pdf", PDF)]))
+    return s
+
+
+VENDOR_SPBU = {"name": "SPBU 34-123", "vendor_type": "BADAN"}
+
+
+async def test_tahap2_u1_struk_biaya_buat_vendor_ditolak_nol_kartu():
+    gudang = L.GudangMemori()
+    be = be_beli()
+    s = await _sesi_berkas_belum_dipilah(gudang)
+    p = _putaran([panggil(("jenis_dokumen", {"jenis": "struk_biaya", "alasan": "struk BBM SPBU"}), ("buat_vendor", VENDOR_SPBU)),
+                  teks("Ini struk biaya BBM, bukan nota pembelian barang.")], gudang)
+    await _giliran(p, s, be)
+    assert s.kartu_menunggu() is None and s.jenis_dokumen == "struk_biaya"
+    assert not [c for c in be.panggilan if c["jalur"].startswith("/api/vendors")]          # nol pratinjau/tulis vendor
+    tr = json.dumps(p.pemanggil.permintaan[1]["messages"][-1])
+    assert "bukan dokumen untuk dicatat di sini" in tr
+    assert any(b.hasil == "diblok_pagar:JENIS_DOKUMEN:struk_biaya" for b in p.audit.baris)
+
+
+async def test_tahap2_u2_tanpa_jenis_dokumen_write_ditolak_lalu_ulang_di_giliran_sama():
+    gudang = L.GudangMemori()
+    be = be_beli()
+    s = await _sesi_berkas_belum_dipilah(gudang)
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)),                                   # lupa memanggil
+                  panggil(("jenis_dokumen", {"jenis": "nota_pembelian_barang", "alasan": "faktur vendor berisi barang"})),
+                  panggil(("buat_faktur_pembelian_draf", DRAF)), teks("Silakan tinjau.")], gudang)
+    await _giliran(p, s, be)
+    tr = json.dumps(p.pemanggil.permintaan[1]["messages"][-1])
+    assert "panggil jenis_dokumen dulu" in tr                                                    # penolakan menyuruh memanggil
+    k = s.kartu_menunggu()
+    assert k is not None and k.tool == "buat_faktur_pembelian_draf"                              # ulang di giliran SAMA berhasil
+    assert any(b.hasil == "diblok_pagar:JENIS_DOKUMEN:belum" for b in p.audit.baris)
+
+
+async def test_tahap2_u3_nota_pembelian_kartu_lahir():
+    gudang = L.GudangMemori()
+    be = be_beli()
+    s = await _sesi_berkas_belum_dipilah(gudang)
+    p = _putaran([panggil(("jenis_dokumen", {"jenis": "nota_pembelian_barang", "alasan": "nota vendor"}), ("buat_faktur_pembelian_draf", DRAF)),
+                  teks("Silakan tinjau.")], gudang)
+    await _giliran(p, s, be)
+    assert s.kartu_menunggu() is not None
+
+
+async def test_tahap2_u4_tanpa_berkas_penjaga_tak_berlaku_dan_tool_tak_ditawarkan():
+    be = be_beli()
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("Silakan tinjau.")])
+    s = Sesi("s1", "kaos-biru-konveksi", "u1")
+    await _giliran(p, s, be)
+    assert s.kartu_menunggu() is not None                                                        # alur teks tanpa berkas utuh
+    assert "jenis_dokumen" not in [t["name"] for t in p.pemanggil.permintaan[0]["tools"]]
+
+
+async def test_tahap2_u5_unggahan_baru_mereset_jenis():
+    gudang = L.GudangMemori()
+    s = await _sesi_berkas_belum_dipilah(gudang)
+    s.jenis_dokumen = "nota_pembelian_barang"
+    daftar = L.periksa_berkas([("nota2.pdf", PDF2)])
+    meta = await L.simpan_ke_sesi(gudang, s, daftar)
+    p = _putaran([teks("Saya baca notanya.")], gudang)
+    await _giliran(p, s, BEBerkas(), blok_berkas=[L.blok_model(d) for d in daftar], penanda_berkas=L.penanda(meta))
+    assert s.jenis_dokumen is None
+    assert "jenis_dokumen" in [t["name"] for t in p.pemanggil.permintaan[0]["tools"]]
+
+
+def test_tahap2_u6_enum_jenis_dari_paket_dan_wajib_bagi_penerima_berkas():
+    from app.milkybook.inti.putaran import tool_jenis_dokumen, JENIS_DOKUMEN_INTI
+    from app.milkybook.inti.registri import Paket
+    r = Registri(semua())
+    assert r.jenis_berkas_semua() == ["nota_pembelian_barang"]
+    enum = tool_jenis_dokumen(r.jenis_berkas_semua())["input_schema"]["properties"]["jenis"]["enum"]
+    assert enum[0] == "nota_pembelian_barang" and set(JENIS_DOKUMEN_INTI) <= set(enum)
+    with pytest.raises(ValueError):
+        Paket("x", [], terima_berkas={"teks_bawaan": "x"})                                       # penerima berkas tanpa jenis_berkas
+
+
+async def test_tahap2_jenis_dokumen_bertahan_di_simpanan():
+    gudang = L.GudangMemori()
+    s = await _sesi_berkas_belum_dipilah(gudang)
+    s.jenis_dokumen = "struk_biaya"
+    assert sesi_dari_dict(json.loads(json.dumps(sesi_ke_dict(s)))).jenis_dokumen == "struk_biaya"
