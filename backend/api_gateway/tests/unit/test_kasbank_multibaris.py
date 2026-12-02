@@ -114,3 +114,18 @@ def test_rencana_keluar_kas_minus():
     a = {"id": "ba", "account_name": "Kas", "account_type": "cash", "coa_id": BANK, "is_active": True, "saldo": Decimal(100_000)}
     asyncio.run(KM.rencana(_Conn(), "t", "ba", _body("out", tax=False), True, bl, hasil, a))
     assert [b["code"] for b in bl.daftar] == ["KAS_MINUS"]
+
+
+def test_total_header_sama_sigma_baris_plus_pajak():
+    """c: jumlah header (yang jadi bank_transactions.amount) = Σ baris + Σ pajak = sisi bank jurnal."""
+    baris = [_baris(A1, 1_000_000, 110_000, "PPN-11-OUT"), _baris(A2, 500_000), _baris(A2, 7, 1, "PPN-11-OUT")]
+    s = KM.susun("in", BANK, baris, "x")
+    assert s["jumlah"] == sum(b["amount"] + b["tax_amount"] for b in baris) == 1_610_008
+    assert s["jurnal"][0][1] == s["jumlah"] and s["pajak_total"] == 110_001
+    assert sum(r["amount"] for r in s["baris_rinci"]) + s["pajak_total"] == s["jumlah"]
+
+
+def test_pajak_tiap_baris_dibulatkan_sendiri_lalu_dijumlah():
+    """b: pajak dihitung PER BARIS (ROUND_HALF_UP) lalu dijumlah; bukan pajak dari total."""
+    assert KM.hitung_pajak(5, TC11) == 1 and KM.hitung_pajak(4, TC11) == 0 and KM.hitung_pajak(45, TC11) == 5   # 0,55->1; 0,44->0; 4,95->5
+    assert KM.hitung_pajak(1_000_000, {**TC11, "rate": Decimal("11.5")}) == 115_000
