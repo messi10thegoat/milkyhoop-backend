@@ -14,7 +14,7 @@ Status yang ada: draft, sent, viewed, accepted, declined, expired, converted, vo
 - Terima / tolak (terima_penawaran / tolak_penawaran): hanya dari terkirim atau dilihat. Tolak wajib alasan pelanggan; tanyakan bila belum disebut. Draf harus dikirim dulu.
 - Hapus (hapus_penawaran): hanya draf yang belum pernah terkirim/dibagikan, permanen. Penawaran lain: batalkan.
 - Batal (void): dari draf, terkirim, dilihat, diterima. Batal penawaran yang sudah diterima WAJIB alasan. Tidak bisa batal bila sudah dikonversi atau ada uang muka.
-- Jadikan pesanan: dari terkirim, dilihat, atau diterima.
+- Jadikan pesanan: dari terkirim, dilihat, atau diterima. Pengguna minta dijadikan pesanan (walau menyebut "sudah disetujui pelanggan"): LANGSUNG jadikan_pesanan, JANGAN terima_penawaran dulu — konversi sudah mencatat persetujuan (pola QuickBooks/Accurate; satu kartu, bukan dua). terima_penawaran hanya bila pengguna minta mencatat jawaban pelanggan tanpa membuat pesanan.
 - Kedaluwarsa: turunan tanggal berlaku (expiry_date) dan tanggal bisnis server, bukan tombol. Penawaran lewat masa tetap bisa diubah tanggalnya selama statusnya masih boleh diubah.
 
 ## Isi penawaran
