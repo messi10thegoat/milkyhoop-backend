@@ -616,9 +616,18 @@ async def test_bug492_balapan_dua_setuju_bersamaan_hanya_satu_menulis():
     """Dua sesi, nota SAMA, Setuju BERSAMAAN: GET daftar menyerah giliran (await) sebelum menjawab -> tanpa kunci keduanya lolos.
     Dengan kunci_tulis (tenant+vendor+ref) cek+tulis berurutan -> tepat SATU POST, yang kedua diblok."""
     tercatat = []
+    fase = {"setuju": False, "n": 0}
+    dua_tiba = asyncio.Event()
 
     async def daftar(**kw):
-        await asyncio.sleep(0.01)
+        if fase["setuju"]:  # penghalang: tanpa kunci kedua cek TUMPANG TINDIH (keduanya melihat daftar sebelum POST mana pun)
+            fase["n"] += 1
+            if fase["n"] >= 2:
+                dua_tiba.set()
+            try:
+                await asyncio.wait_for(dua_tiba.wait(), 0.3)
+            except asyncio.TimeoutError:
+                pass  # dgn kunci: cek kedua baru tiba sesudah tulis pertama -> tak menunggu selamanya
         return JawabanBE(200, {"items": [dict(x) for x in tercatat]})
 
     class BEStatus(BEBerkas):
@@ -644,6 +653,7 @@ async def test_bug492_balapan_dua_setuju_bersamaan_hanya_satu_menulis():
         s.kartu[k.kartu_id] = k
         sesi.append((s, k, b))
     p = _putaran([teks("a"), teks("b")])
+    fase["setuju"] = True
     await asyncio.gather(*[_setujui(p, s, k.kartu_id, b) for s, k, b in sesi])
     posts = [c for _s, _k, b in sesi for c in b.panggilan if c["jalur"] == "/api/bills/v2"]
     assert len(posts) == 1 and len(tercatat) == 1
