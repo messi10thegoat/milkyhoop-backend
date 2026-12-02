@@ -64,8 +64,10 @@ from ..schemas.cheques import (
     ChequeResponse,
 )
 from ..services.resolve_account import resolve_account_id  # Law 27
+from ..services.teks_giro_anggaran import uang_text
 
 logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 # Connection pool
@@ -371,6 +373,7 @@ async def list_cheques(
                     "bank_name": row["bank_name"],
                     "cheque_type": row["cheque_type"],
                     "amount": row["amount"],
+                    "amount_text": uang_text(row["amount"]),
                     "party_name": row["party_name"],
                     "status": row["status"],
                     "reference_number": row["reference_number"],

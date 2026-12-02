@@ -131,6 +131,7 @@ class ChequeItem(BaseModel):
     bank_name: Optional[str] = None
     cheque_type: str  # received, issued
     amount: float  # NUMERIC(18,2); int menolak sen -> 500
+    amount_text: Optional[str] = None
     party_name: Optional[str] = None
     status: str
     reference_number: Optional[str] = None
