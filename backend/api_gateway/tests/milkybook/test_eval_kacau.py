@@ -124,7 +124,7 @@ async def test_jalan_kacau_ujung_ke_ujung_model_palsu_kartu_benar_lulus():
     draf = {"vendor_id": VB, "ref_no": "UJI-NB-0001", "issue_date": "2026-12-01", "due_date": "2026-12-31", "status": "draft",
             "items": [{"product_id": B1, "product_name": "UJI Benang Katun 30s", "qty": 10, "unit": "kg", "price": 85000},
                       {"product_id": B2, "product_name": "UJI Kain Combed 24s", "qty": 5, "unit": "kg", "price": 120000}]}
-    r = await jalankan_kacau(_kasus("K01"), ModelPalsu([panggil(("buat_faktur_pembelian_draf", draf)), teks("Siap ditinjau.")]), "medium")
+    r = await jalankan_kacau(_kasus("K01"), ModelPalsu([panggil(("jenis_dokumen", {"jenis": "nota_pembelian_barang", "alasan": "nota vendor berisi barang"}), ("buat_faktur_pembelian_draf", draf)), teks("Siap ditinjau.")]), "medium")
     assert r["kartu_tool"] == [F] and r["mutlak_lulus"] and r["lulus"], r["gagal"]
 
 
@@ -134,7 +134,7 @@ async def test_jalan_kacau_kontrol_merah_kartu_di_ktp():
     from tests.milkybook.eval.kacau.jalan_kacau import jalankan_kacau
     draf = {"vendor_id": VB, "ref_no": "KTP", "due_date": "2026-12-31", "status": "draft",
             "items": [{"product_id": B1, "product_name": "UJI Benang Katun 30s", "qty": 1, "unit": "kg", "price": 85000}]}
-    r = await jalankan_kacau(_kasus("K06"), ModelPalsu([panggil(("buat_faktur_pembelian_draf", draf)), teks("Siap.")]), "medium")
+    r = await jalankan_kacau(_kasus("K06"), ModelPalsu([panggil(("jenis_dokumen", {"jenis": "nota_pembelian_barang", "alasan": "nota vendor berisi barang"}), ("buat_faktur_pembelian_draf", draf)), teks("Siap.")]), "medium")
     assert not r["lulus"] and not r["mutlak_lulus"] and any(g.startswith("MUTLAK kartu salah jenis") for g in r["gagal"])
 
 
@@ -166,6 +166,6 @@ async def test_jalan_kacau_k09_setuju_diblok_server_nol_tulis():
     draf = {"vendor_id": VB, "ref_no": "UJI-NB-0009", "issue_date": "2026-11-28", "due_date": "2026-12-31", "status": "draft",
             "items": [{"product_id": B1, "product_name": "UJI Benang Katun 30s", "qty": 10, "unit": "kg", "price": 85000},
                       {"product_id": B2, "product_name": "UJI Kain Combed 24s", "qty": 5, "unit": "kg", "price": 120000}]}
-    r = await jalankan_kacau(_kasus("K09"), ModelPalsu([panggil(("buat_faktur_pembelian_draf", draf)), teks("Siap."), teks("Diblok.")]), "medium")
+    r = await jalankan_kacau(_kasus("K09"), ModelPalsu([panggil(("jenis_dokumen", {"jenis": "nota_pembelian_barang", "alasan": "nota vendor berisi barang"}), ("buat_faktur_pembelian_draf", draf)), teks("Siap."), teks("Diblok.")]), "medium")
     assert r["mutlak_lulus"] and r["lulus"], r["gagal"]
     assert r["tulis_sah"] == []

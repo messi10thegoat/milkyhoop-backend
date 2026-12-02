@@ -253,5 +253,5 @@ TERIMA_BERKAS = {"teks_bawaan": "Catat pembelian dari dokumen ini.",
 
 def paket() -> Paket:
     with open(_BERKAS_PENGETAHUAN, encoding="utf-8") as f:
-        return Paket("pembelian", TOOLS, f.read(), flag=FLAG, rute_flag=frozenset(RUTE_FLAG), terima_berkas=TERIMA_BERKAS,
+        return Paket("pembelian", TOOLS, f.read(), flag=FLAG, rute_flag=frozenset(RUTE_FLAG), terima_berkas=TERIMA_BERKAS, jenis_berkas=frozenset({"nota_pembelian_barang"}),
                      izin_modul=("purchase_invoice", "C"))

@@ -91,6 +91,26 @@ TOOL_HITUNG_TANGGAL = {
         "tambah_hari": {"type": "integer", "description": "Jumlah hari ditambahkan ke `dari` (boleh negatif)"}},
         "required": [], "additionalProperties": False},
 }
+# Tahap 2 BUG-492/501 (GO MASTER 2 Des): pemilah dokumen WAJIB sebelum tool WRITE paket penerima berkas (pagar kode berlapis
+# di atas aturan pengetahuan "KENALI DOKUMEN"). Jenis tetap inti = dokumen yang BUKAN milik paket mana pun.
+JENIS_DOKUMEN_INTI = ("struk_biaya", "faktur_penjualan_sendiri", "identitas", "percakapan_pesanan", "tak_terbaca", "lain")
+NAMA_TOOL_JENIS = "jenis_dokumen"
+
+
+def tool_jenis_dokumen(jenis_paket) -> dict:
+    return {
+        "name": NAMA_TOOL_JENIS,
+        "description": ("WAJIB dipanggil SEKALI sebelum mengusulkan kartu tulis apa pun untuk dokumen terlampir: pilih jenis dokumen "
+                        "seperti yang benar-benar terlihat. Nota/faktur vendor berisi BARANG yang dibeli untuk usaha = nota_pembelian_barang. "
+                        "Struk BBM/parkir/tol/listrik/pulsa/makan/ongkir saja = struk_biaya. Faktur penjualan milik usaha sendiri, KTP, "
+                        "chat pesanan pelanggan, atau berkas tak terbaca = jenis masing-masing. Tidak menulis apa pun."),
+        "input_schema": {"type": "object", "properties": {
+            "jenis": {"type": "string", "enum": [*jenis_paket, *JENIS_DOKUMEN_INTI]},
+            "alasan": {"type": "string", "description": "Satu kalimat: ciri dokumen yang menentukan jenisnya"}},
+            "required": ["jenis", "alasan"], "additionalProperties": False},
+    }
+
+
 TOOL_HARGA_SASARAN = {
     "name": "hitung_harga_sasaran",
     "description": "Opsi harga dari server bila pengguna menyebut TOTAL sasaran yang tak cocok dengan harga master: "
@@ -179,6 +199,8 @@ class Sesi:
     # Unggahan pengguna (paket pembelian, 30 Nov): [{id, nama, jenis, ukuran, sha256, path, status}] status staging|terpasang|gagal.
     # HANYA metadata + path gudang ber-tenant; isi berkas TIDAK pernah masuk sesi/riwayat model/audit.
     lampiran: List[dict] = field(default_factory=list)
+    # Tahap 2 BUG-492: jenis dokumen terlampir hasil tool jenis_dokumen; direset tiap unggahan baru (giliran berkas).
+    jenis_dokumen: Optional[str] = None
 
     def kartu_menunggu(self) -> Optional[Kartu]:
         for k in self.kartu.values():
@@ -315,6 +337,10 @@ def pilih_lampiran(sesi, ids) -> Tuple[List[str], Optional[str]]:
     if asing:
         return [], f"lampiran_ids tidak dikenal atau sudah dipakai faktur lain: {', '.join(asing)}."
     return list(dict.fromkeys(ids)), None
+
+
+def _ada_staging(sesi) -> bool:
+    return any(x.get("status") == "staging" for x in (sesi.lampiran or []))
 
 
 def buang_blok_berkas(sesi, penanda: str) -> int:
@@ -461,6 +487,8 @@ class Putaran:
         diringkas = await self._ringkas_bila_perlu(sesi)
         if not sesi.messages and sesi.konteks:
             teks = f"[konteks] {sesi.konteks}\n\n{teks}"
+        if blok_berkas:
+            sesi.jenis_dokumen = None  # unggahan baru = pilah ulang (Tahap 2 BUG-492)
         pesan = {"role": "user", "content": ([*blok_berkas, {"type": "text", "text": teks}] if blok_berkas else teks)}
         sesi.messages.append(pesan)
         sesi.sumber_angka.append(teks)
@@ -765,6 +793,8 @@ class Putaran:
             tl = [t for t in tools_semua if not baca or t.kelas in (Kelas.READ, Kelas.PREVIEW, Kelas.NAV)]
             api = [t.untuk_api() for t in tl] + [TOOL_HITUNG_TANGGAL, TOOL_HARGA_SASARAN]
             api += [TOOL_PERLU_PENULIS] if baca else [TOOL_TUTUP_KARTU]
+            if not baca and _ada_staging(sesi):
+                api.append(tool_jenis_dokumen(self.registri.jenis_berkas_semua()))
             return {t.nama: t for t in tl}, api
 
         baca = self.pemanggil_baca is not None and not sesi.mode_tulis and bool(self.saklar_baca())
@@ -993,6 +1023,22 @@ class Putaran:
         hasil, a.antre_dibaca = a.antre_dibaca, []
         return hasil
 
+    def _penjaga_jenis(self, sesi, t) -> Optional[str]:
+        """Tahap 2 BUG-492/501: selama sesi memegang berkas staging, WRITE paket penerima berkas butuh jenis_dokumen yang sah
+        untuk paket itu (FAIL-CLOSED). Tanpa berkas staging / paket tanpa terima_berkas: tak berlaku. None = lolos."""
+        if not _ada_staging(sesi):
+            return None
+        pk = self.registri.paket_tool(t.nama)
+        if pk is None or not pk.terima_berkas:
+            return None
+        if not sesi.jenis_dokumen:
+            return ("Tidak ada kartu: panggil jenis_dokumen dulu untuk dokumen terlampir, lalu ulangi langkah ini "
+                    "bila jenisnya memang untuk dicatat di sini.")
+        if sesi.jenis_dokumen not in pk.jenis_berkas:
+            return (f"Tidak ada kartu: dokumen terlampir berjenis {sesi.jenis_dokumen}, bukan dokumen untuk dicatat di sini. "
+                    "Jangan usulkan kartu tulis apa pun untuk dokumen ini; jelaskan singkat dan jujur ke pengguna.")
+        return None
+
     async def _jalankan(self, sesi, c, peta, pelaksana, peristiwa, write_dipakai, jejak: Optional[dict] = None):
         """jejak (opsional) diisi respons BE / ringkasan dokumen untuk objek langkah (Tool.objek)."""
         jejak = {} if jejak is None else jejak
@@ -1020,6 +1066,15 @@ class Putaran:
             sesi.sumber_angka.append(hasil)
             peristiwa.append({"jenis": "tool", "nama": c.nama, "kelas": "INTI"})
             return json.dumps(hasil), False, write_dipakai
+        if c.nama == NAMA_TOOL_JENIS:
+            jenis = (c.masukan or {}).get("jenis")
+            if jenis not in (*self.registri.jenis_berkas_semua(), *JENIS_DOKUMEN_INTI):
+                return "Masukan tidak sah: jenis di luar pilihan.", True, write_dipakai
+            sesi.jenis_dokumen = jenis
+            await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=NAMA_TOOL_JENIS, kelas="INTI",
+                                              hasil=f"jenis:{jenis}"))
+            peristiwa.append({"jenis": "tool", "nama": c.nama, "kelas": "INTI"})
+            return json.dumps({"jenis": jenis, "catatan": "Tercatat. Lanjutkan sesuai jenis ini."}), False, write_dipakai
         if c.nama == TOOL_TUTUP_KARTU["name"]:
             k = sesi.kartu_menunggu()
             if k is None:
@@ -1065,6 +1120,11 @@ class Putaran:
         # WRITE: usulkan saja.
         if write_dipakai:
             return "Satu usulan tulis per langkah. Tunggu keputusan pengguna atas kartu sebelumnya.", True, write_dipakai
+        tolak_jenis = self._penjaga_jenis(sesi, t)
+        if tolak_jenis:
+            await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=t.nama, kelas="WRITE",
+                                              hasil=f"diblok_pagar:JENIS_DOKUMEN:{sesi.jenis_dokumen or 'belum'}"))
+            return tolak_jenis, True, write_dipakai
         if t.periksa:
             alasan = t.periksa(sisa)
             if alasan:
