@@ -60,10 +60,20 @@ async def tolak(conn, tid: str, bank_account_ids: Iterable, medan: str = "bank_a
     izin = await izin_aktif(conn, tid)
     if izin is None:
         return None
+    # nilai bisa id rekening ATAU coa_id rekening (Terima Pembayaran/Bayar Tagihan mengirim akun CoA kas/bank) -> petakan ke id rekening
+    rows = await conn.fetch("SELECT id::text AS id, coa_id::text AS coa, account_name FROM bank_accounts WHERE tenant_id = $1 "
+                            "AND (id::text = ANY($2::text[]) OR coa_id::text = ANY($2::text[]))", tid, ids)
+    peta = {}
+    for r in rows:
+        peta[r["id"]] = r
+        if r["coa"]:
+            peta[r["coa"]] = r
     for b in dict.fromkeys(ids):
-        if b not in izin:
-            nama = await conn.fetchval("SELECT account_name FROM bank_accounts WHERE id::text = $1 AND tenant_id = $2", b, tid) or "ini"
-            return {"code": KODE_TANPA_AKSES, "status": 403, "message": kalimat(nama), "field": medan}
+        r = peta.get(b)
+        if r is None:      # bukan rekening kas/bank (mis. akun CoA lain) -> bukan urusan penentu ini
+            continue
+        if r["id"] not in izin:
+            return {"code": KODE_TANPA_AKSES, "status": 403, "message": kalimat(r["account_name"] or "ini"), "field": medan}
     return None
 
 
@@ -120,3 +130,49 @@ async def ganti(conn, tid: str, target_user_id: str, rekening: list, actor_id) -
     for r in rekening:
         await conn.execute("INSERT INTO user_bank_account_access (tenant_id, user_id, bank_account_id, created_by) VALUES ($1, $2, $3::uuid, $4)",
                            tid, target_user_id, r["bank_account_id"], actor_id)
+
+
+MEDAN_REKENING = ("bank_account_id", "from_bank_id", "to_bank_id", "from_bank_account_id", "to_bank_account_id")
+_TANPA_PERIKSA = ("/api/team-members/",)   # kelola akses (OWNER) memuat id rekening sebagai DATA, bukan transaksi
+
+
+def kumpulkan_id(path_params: dict, badan) -> list:
+    """Murni: id rekening dari parameter jalur + medan rekening di badan JSON (tingkat atas DAN tiap dict di daftar tingkat atas)."""
+    ids = [path_params.get("bank_account_id")]
+    def _dari(d):
+        for k in MEDAN_REKENING:
+            v = d.get(k)
+            if isinstance(v, str):
+                ids.append(v)
+    if isinstance(badan, dict):
+        _dari(badan)
+        for v in badan.values():
+            if isinstance(v, list):
+                for x in v:
+                    if isinstance(x, dict):
+                        _dari(x)
+    return [i for i in ids if i]
+
+
+async def periksa_permintaan(request) -> None:
+    """Dependensi aplikasi (main._ag_ctx): SATU titik penegakan untuk SEMUA rute (pratinjau DAN tulis, GET ber-jalur rekening).
+    Lewat cepat tanpa DB bila tanpa ctx / OWNER-ADMIN / tak ada id rekening. Flag mati = tanpa efek."""
+    from starlette.requests import Request
+    if not isinstance(request, Request) or not request.url.path.startswith("/api/") or request.url.path.startswith(_TANPA_PERIKSA):
+        return
+    ctx = AG._CTX.get()
+    if not ctx or not ctx.get("user_id") or (ctx.get("business_role_code") or "").upper() in PERAN_SEMUA:
+        return
+    badan = None
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and "json" in (request.headers.get("content-type") or ""):
+        try:
+            badan = await request.json()   # Starlette menyimpan badan -> handler tetap bisa membaca
+        except Exception:
+            badan = None
+    ids = kumpulkan_id(dict(request.path_params or {}), badan)
+    if not ids:
+        return
+    from .db_pool import get_db_pool
+    pool = await get_db_pool()
+    async with pool.acquire() as conn:
+        await wajib(conn, ctx["tenant_id"], ids)

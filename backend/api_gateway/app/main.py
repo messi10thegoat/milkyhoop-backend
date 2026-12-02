@@ -313,6 +313,8 @@ async def _ag_ctx(request: _Conn) -> None:
     """PARITAS-4b 4b-3: ctx pengguna aktif untuk penentu akses gudang (contextvar; flag mati = tanpa efek).
     HTTPConnection (bukan Request): dependensi aplikasi juga dipanggil untuk rute WebSocket (device /ws) -- Request = TypeError."""
     await _AG.pasang_ctx(request)
+    from .services import akses_rekening as _AR   # B5 (V521): SATU titik penegakan akses rekening (flag gelap akses_rekening_v1)
+    await _AR.periksa_permintaan(request)
 
 
 app = FastAPI(
