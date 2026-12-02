@@ -1613,3 +1613,135 @@ async def delete_cheque(request: Request, cheque_id: UUID):
     except Exception as e:
         logger.error(f"Error deleting cheque: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to delete cheque")
+
+
+# =============================================================================
+# B1b GIRO PENERIMAAN: CAIRKAN / TOLAK (+ pratinjau). Lembar B1a saja; jalur lama di atas tetap terkunci 409.
+# =============================================================================
+
+from ..schemas.cheques import CairkanGiroRequest, TolakGiroRequest  # noqa: E402
+from ..services import giro_aksi as GA  # noqa: E402
+
+
+async def _wajib_flag_giro(conn, tid: str):
+    from ..services.galat_berkode import GalatBerkode
+    from ..services.giro_penerimaan import FLAG
+    from ..services.tenant_features import fitur_aktif
+    if FLAG not in await fitur_aktif(conn, tid):
+        raise GalatBerkode(409, "GIRO_BELUM_AKTIF", "Aksi giro belum diaktifkan untuk usaha ini.")
+
+
+def _naikkan_blok(blocks: list):
+    from ..services.galat_berkode import GalatBerkode
+    if blocks:
+        b = blocks[0]
+        raise GalatBerkode(b["status"], b["code"], b["detail"])
+
+
+async def _nama_akun(conn, tid: str, ids: list) -> dict:
+    rows = await conn.fetch("SELECT id, account_code, name FROM chart_of_accounts WHERE tenant_id = $1 AND id = ANY($2::uuid[])",
+                            tid, [i for i in ids if i])
+    return {r["id"]: r for r in rows}
+
+
+def _f(v):
+    return float(v) if v is not None else None
+
+
+async def _pratinjau_cair(conn, ctx, cheque_id, body):
+    r = await GA.rencana_cair(conn, ctx, cheque_id, body.bank_account_id, body.tanggal, kunci=False)
+    ok = not r["blocks"]
+    akun = await _nama_akun(conn, ctx["tenant_id"], [b["account_id"] for b in r["baris"]]) if ok else {}
+    c = r["cheque"]
+    return {"action": "cairkan", "can_proceed": ok, "blocks": r["blocks"],
+            "before": {"status": c["status"]}, "after": {"status": "cleared" if ok else c["status"]},
+            "journals": [{"source_type": "CHEQUE_DEPOSIT", "journal_date": body.tanggal.isoformat(),
+                          "lines": [{"account_code": akun[b["account_id"]]["account_code"], "account_name": akun[b["account_id"]]["name"],
+                                     "debit": _f(b["debit"]), "credit": _f(b["credit"])} for b in r["baris"]]}] if ok else [],
+            "bank_transactions": [{"bank_account": r["bank"]["account_name"], "amount": _f(c["amount"]),
+                                   "transaction_type": "deposit"}] if ok else [],
+            "payload": {"bank_account_id": str(body.bank_account_id), "tanggal": body.tanggal.isoformat()}}
+
+
+@router.post("/{cheque_id}/cairkan/preview")
+async def preview_cairkan_giro(request: Request, cheque_id: UUID, body: CairkanGiroRequest):
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            await _wajib_flag_giro(conn, ctx["tenant_id"])
+            return await _pratinjau_cair(conn, ctx, cheque_id, body)
+
+
+@router.post("/{cheque_id}/cairkan")
+async def cairkan_giro(request: Request, cheque_id: UUID, body: CairkanGiroRequest):
+    """Dr Bank / Cr Giro Diterima + mutasi bank, giro -> cleared. Penentu = GA.rencana_cair (sama dengan pratinjau)."""
+    from ..services.bank_sync import create_bank_transaction_for_journal
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await _wajib_flag_giro(conn, ctx["tenant_id"])
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"CHEQUE_CAIR:{cheque_id}")
+            r = await GA.rencana_cair(conn, ctx, cheque_id, body.bank_account_id, body.tanggal, kunci=True)
+            _naikkan_blok(r["blocks"])
+            data = await GA.tulis_cair(conn, ctx, r, create_journal_entry, create_bank_transaction_for_journal)
+            return {"success": True, "message": "Giro dicairkan", "data": data}
+
+
+async def _rencana_tolak_lengkap(conn, ctx, cheque_id, alasan, kunci: bool):
+    from . import receive_payments as RP
+    r = await GA.rencana_tolak(conn, ctx, cheque_id, alasan, kunci=kunci)
+    rv = None
+    if not r["blocks"]:
+        rv = await RP._rencana_void_pembayaran(conn, ctx, r["penerimaan"]["id"], r["alasan"], wajib_alasan=True, kunci=kunci)
+        r["blocks"] = [{"code": b["code"], "status": b["status"], "detail": b["message"]} for b in rv["blocks"]]
+    return r, rv
+
+
+@router.post("/{cheque_id}/tolak/preview")
+async def preview_tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroRequest):
+    from . import receive_payments as RP
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            await _wajib_flag_giro(conn, ctx["tenant_id"])
+            r, rv = await _rencana_tolak_lengkap(conn, ctx, cheque_id, body.alasan, kunci=False)
+            ok, c = not r["blocks"], r["cheque"]
+            jurnal, faktur = [], []
+            if ok:
+                asli = await conn.fetch("SELECT * FROM journal_lines WHERE journal_id = $1 ORDER BY line_number", r["penerimaan"]["journal_id"])
+                balik = RP._baris_balik(asli)
+                akun = await _nama_akun(conn, ctx["tenant_id"], [b["account_id"] for b in balik])
+                jurnal = [{"source_type": "RECEIVE_PAYMENT", "journal_date": rv["hari_ini"].isoformat(),
+                           "lines": [{"account_code": akun[b["account_id"]]["account_code"] if b["account_id"] in akun else None,
+                                      "account_name": akun[b["account_id"]]["name"] if b["account_id"] in akun else None,
+                                      "debit": _f(b["debit"]), "credit": _f(b["credit"])} for b in balik]}]
+                faktur = [{"invoice_number": a["invoice_number"], "amount_reopened": _f(a["amount_applied"])}
+                          for a in rv["alokasi"] if a["status"] != "reversed"]
+            return {"action": "tolak", "can_proceed": ok, "blocks": r["blocks"],
+                    "before": {"status": c["status"]}, "after": {"status": "bounced" if ok else c["status"]},
+                    "journals": jurnal, "bank_transactions": [], "invoices_reopened": faktur,
+                    "payload": {"alasan": (body.alasan or "").strip()}}
+
+
+@router.post("/{cheque_id}/tolak")
+async def tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroRequest):
+    """Batalkan penerimaan asal lewat penulis void yang ADA (faktur terbuka lagi), giro -> bounced."""
+    from . import receive_payments as RP
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await _wajib_flag_giro(conn, ctx["tenant_id"])
+            ref = await conn.fetchval("SELECT reference_id FROM cheques WHERE id = $1 AND tenant_id = $2", cheque_id, ctx["tenant_id"])
+            if ref:  # kunci SAMA dengan /receive-payments/{id}/void, diambil sebelum baca terkunci
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"RECEIVE_PAYMENT_VOID:{ref}")
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"CHEQUE_TOLAK:{cheque_id}")
+            r, rv = await _rencana_tolak_lengkap(conn, ctx, cheque_id, body.alasan, kunci=True)
+            _naikkan_blok(r["blocks"])
+            hasil = await RP._tulis_void_pembayaran(conn, ctx, r["penerimaan"]["id"], r["alasan"], rv)
+            await GA.tandai_tolak(conn, r["cheque"], r["alasan"], rv["hari_ini"], UUID(hasil["data"]["void_journal_id"]))
+            return {"success": True, "message": "Giro ditolak; penerimaan dibatalkan",
+                    "data": {"id": str(cheque_id), "status": "bounced", "payment_void": hasil["data"]}}

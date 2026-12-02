@@ -15,7 +15,7 @@ Account Codes Used:
 - 2-10500: Giro Diberikan (Cheques Payable - Liability)
 """
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional, List, Dict, Any, Literal
 from datetime import date, datetime
 from uuid import UUID
@@ -278,3 +278,16 @@ class ChequeResponse(BaseModel):
     success: bool
     message: str
     data: Optional[Dict[str, Any]] = None
+
+
+class CairkanGiroRequest(BaseModel):
+    """B1b: cairkan giro penerimaan B1a ke rekening Kas/Bank (bank_accounts.id)."""
+    model_config = ConfigDict(extra="forbid")
+    bank_account_id: UUID
+    tanggal: date
+
+
+class TolakGiroRequest(BaseModel):
+    """B1b: tolak giro penerimaan B1a (penerimaan asal dibatalkan, faktur terbuka lagi)."""
+    model_config = ConfigDict(extra="forbid")
+    alasan: str = Field("", max_length=500)

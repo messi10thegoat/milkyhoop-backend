@@ -336,8 +336,12 @@ POST /api/cheques/issue
 POST /api/cheques/receive
 POST /api/cheques/{cheque_id}/bounce
 POST /api/cheques/{cheque_id}/cancel
+POST /api/cheques/{cheque_id}/cairkan
+POST /api/cheques/{cheque_id}/cairkan/preview
 POST /api/cheques/{cheque_id}/clear
 POST /api/cheques/{cheque_id}/deposit
+POST /api/cheques/{cheque_id}/tolak
+POST /api/cheques/{cheque_id}/tolak/preview
 POST /api/consolidation/groups
 POST /api/consolidation/groups/{group_id}/auto-map
 POST /api/consolidation/groups/{group_id}/entities
