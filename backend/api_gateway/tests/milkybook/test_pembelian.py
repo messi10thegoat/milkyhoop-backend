@@ -620,6 +620,7 @@ async def test_bug492_balapan_dua_setuju_bersamaan_hanya_satu_menulis():
     dua_tiba = asyncio.Event()
 
     async def daftar(**kw):
+        potret = [dict(x) for x in tercatat]   # baca = keadaan SAAT permintaan tiba (seperti transaksi baca DB)
         if fase["setuju"]:  # penghalang: tanpa kunci kedua cek TUMPANG TINDIH (keduanya melihat daftar sebelum POST mana pun)
             fase["n"] += 1
             if fase["n"] >= 2:
@@ -628,7 +629,7 @@ async def test_bug492_balapan_dua_setuju_bersamaan_hanya_satu_menulis():
                 await asyncio.wait_for(dua_tiba.wait(), 0.3)
             except asyncio.TimeoutError:
                 pass  # dgn kunci: cek kedua baru tiba sesudah tulis pertama -> tak menunggu selamanya
-        return JawabanBE(200, {"items": [dict(x) for x in tercatat]})
+        return JawabanBE(200, {"items": potret})
 
     class BEStatus(BEBerkas):
         async def kirim(self, metode, jalur, *, query=None, badan=None, header=None):
