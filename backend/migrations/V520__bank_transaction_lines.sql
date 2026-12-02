@@ -1,7 +1,7 @@
 -- V520: Kas&Bank C1 (Uang Masuk/Keluar multi-baris akun + pajak; pola Accurate "Penerimaan/Pembayaran Lain"). DRAF -- BELUM DITERAPKAN; menunggu GO pemilik langsung.
--- Tambah SATU tabel baru KOSONG: bank_transaction_lines (baris akun lawan per bank_transactions). Nol baris lama berubah; nol jurnal; flag gelap kasbank_multibaris_v1
--- (tanpa flag, kontrak B8 lama satu contra_account_id jalan persis seperti sekarang). Pajak per baris memakai tax_codes + document_tax_lines (document_type='BANK_TRANSACTION',
--- line_item_id = bank_transaction_lines.id) -- tak ada tabel pajak baru. Dijalankan apply_mig.sh (satu transaksi). Pembalik: V520__bank_transaction_lines_ROLLBACK.sql (gagal keras bila sudah dipakai).
+-- Tambah SATU tabel baru KOSONG: bank_transaction_lines (baris akun lawan per bank_transactions; pajak per baris disimpan di baris: tax_code_id + tax_amount, akun pajak = tax_codes.coa_id).
+-- Nol baris lama berubah; nol jurnal oleh migrasi; flag gelap kasbank_multibaris_v1 (tanpa flag ATAU tanpa tabel ini, kontrak B8 lama satu contra_account_id jalan persis seperti sekarang).
+-- Dijalankan apply_mig.sh (satu transaksi). Pembalik: V520__bank_transaction_lines_ROLLBACK.sql (gagal keras bila sudah dipakai).
 
 CREATE TABLE bank_transaction_lines (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

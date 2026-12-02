@@ -107,19 +107,31 @@ class AdjustBalanceRequest(BaseModel):
         return self
 
 
+class BarisTransaksiManual(BaseModel):
+    """C1: satu baris akun lawan Uang Masuk/Keluar (jumlah rupiah bulat, sebelum pajak)."""
+
+    account_id: str = Field(..., description="UUID akun CoA lawan")
+    amount: int = Field(..., gt=0, description="Jumlah baris sebelum pajak (rupiah bulat)")
+    memo: Optional[str] = Field(None, max_length=200)
+    tax_code_id: Optional[str] = Field(None, description="tax_codes.id (PPN eksklusif; arah ikut Uang Masuk=output / Uang Keluar=input); kosong = tanpa pajak")
+
+
 class CreateManualTransactionRequest(BaseModel):
     """Request body for creating a manual bank transaction (Uang Masuk / Uang Keluar)."""
 
     direction: str = Field(..., description="'in' (deposit) or 'out' (withdrawal)")
-    amount: int = Field(
-        ..., gt=0, description="Amount in Rupiah (integer, no decimals)"
+    amount: Optional[int] = Field(
+        None, gt=0, description="Amount in Rupiah (integer, no decimals); wajib bila tanpa `baris`, diabaikan (dihitung server) bila `baris` diisi"
     )
     transaction_date: date = Field(..., description="Date of transaction")
     description: str = Field(
         ..., min_length=1, max_length=500, description="Transaction description"
     )
-    contra_account_id: str = Field(
-        ..., description="UUID of the contra CoA account selected by user"
+    contra_account_id: Optional[str] = Field(
+        None, description="UUID of the contra CoA account selected by user; wajib bila tanpa `baris`"
+    )
+    baris: Optional[List["BarisTransaksiManual"]] = Field(
+        None, description="C1 (flag kasbank_multibaris_v1): beberapa baris akun lawan + kode pajak per baris (pola Accurate 'Penerimaan/Pembayaran Lain'); menggantikan contra_account_id+amount"
     )
     contact_name: Optional[str] = Field(
         None, max_length=200, description="Nama pihak terkait (optional)"
@@ -131,6 +143,15 @@ class CreateManualTransactionRequest(BaseModel):
         if v not in ("in", "out"):
             raise ValueError("direction must be 'in' or 'out'")
         return v
+
+    @model_validator(mode="after")
+    def _baris_atau_tunggal(self):
+        if self.baris:
+            if len(self.baris) > 50:
+                raise ValueError("Maksimal 50 baris.")
+        elif not (self.contra_account_id and self.amount):
+            raise ValueError("Isi contra_account_id dan amount, atau isi baris.")
+        return self
 
 
 # =============================================================================

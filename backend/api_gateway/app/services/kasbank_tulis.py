@@ -117,20 +117,9 @@ def _saldo(a, gerak: Decimal) -> dict:
             "sesudah": _d(a["saldo"]) + gerak}
 
 
-async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dict:
-    """POST /{id}/transactions (+/preview). Urutan blok = urutan pemeriksaan lama; KAS_MINUS (baru) terakhir."""
-    bl = Blok(pratinjau)
-    hasil = {"blocks": bl.daftar, "akun": None, "baris": [], "saldo": []}
-    a = await akun(conn, tid, ba_id)
-    if not a:
-        bl.galat("REKENING_TIDAK_DITEMUKAN", 404, "Rekening tidak ditemukan di usaha ini.")
-        return hasil
-    hasil["akun"] = a
-    if not a["is_active"]:
-        bl.galat("REKENING_NONAKTIF", 400, "Rekening ini nonaktif.")
-    if body.direction not in ("in", "out"):
-        bl.galat("ARAH_TIDAK_SAH", 400, "Arah harus 'in' (uang masuk) atau 'out' (uang keluar).")
-    lawan = _uuid(bl, body.contra_account_id, "AKUN_LAWAN_TIDAK_SAH", "Akun lawan tidak valid.")
+async def cek_akun_lawan(conn, tid: str, bl: Blok, a, lawan_mentah):
+    """Penentu SATU untuk akun lawan Uang Masuk/Keluar (dipakai jalur tunggal DAN tiap baris C1). -> (uuid lawan | None)."""
+    lawan = _uuid(bl, lawan_mentah, "AKUN_LAWAN_TIDAK_SAH", "Akun lawan tidak valid.")
     c = await conn.fetchrow("SELECT id, account_type FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2", lawan, tid) if lawan else None
     if lawan and not c:
         bl.galat("AKUN_LAWAN_TIDAK_DITEMUKAN", 400, "Akun lawan tidak ditemukan.")
@@ -145,6 +134,26 @@ async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dic
             # Mutasi hanya memuat baris bank_transactions rekening itu: lawan kas/bank = kas pindah tanpa baris di rekening lawan
             # (saldo header ≠ Mutasi; kasus grapgrap 22 Nov: setoran modal kas dicatat dua kali). Pola Accurate: pindah kas = Transfer.
             bl.galat("AKUN_LAWAN_REKENING_KAS_BANK", 422, "Akun lawan adalah rekening kas/bank — pakai Transfer.")
+    return lawan
+
+
+async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dict:
+    """POST /{id}/transactions (+/preview). Urutan blok = urutan pemeriksaan lama; KAS_MINUS (baru) terakhir."""
+    bl = Blok(pratinjau)
+    hasil = {"blocks": bl.daftar, "akun": None, "baris": [], "saldo": []}
+    a = await akun(conn, tid, ba_id)
+    if not a:
+        bl.galat("REKENING_TIDAK_DITEMUKAN", 404, "Rekening tidak ditemukan di usaha ini.")
+        return hasil
+    hasil["akun"] = a
+    if not a["is_active"]:
+        bl.galat("REKENING_NONAKTIF", 400, "Rekening ini nonaktif.")
+    if body.direction not in ("in", "out"):
+        bl.galat("ARAH_TIDAK_SAH", 400, "Arah harus 'in' (uang masuk) atau 'out' (uang keluar).")
+    if getattr(body, "baris", None):     # C1 (flag kasbank_multibaris_v1): beberapa baris akun + pajak -- jalur tunggal di bawah tak berubah
+        from . import kasbank_multibaris as KM
+        return await KM.rencana(conn, tid, ba_id, body, pratinjau, bl, hasil, a)
+    lawan = await cek_akun_lawan(conn, tid, bl, a, body.contra_account_id)
     await periode_terbuka(conn, tid, body.transaction_date, bl)
     jumlah = _d(body.amount)
     if body.direction == "out":
@@ -426,7 +435,7 @@ async def kunci_tx_manual(conn, ba_id) -> None:
 async def tulis_tx_manual(conn, ctx: dict, ba_id, body, r: dict) -> dict:
     """Tulis Uang Masuk/Keluar dari rencana `r` (KT.rencana_tx_manual pratinjau=False): jurnal DRAFT -> baris dari penentu -> POSTED (Law 20), bank_transaction MANUAL,
     source_id jurnal = id bank_transaction (Law 6). Tanpa pemeriksaan: penentu sudah melemparnya. -> {bank_txn_id, journal_id, journal_number}."""
-    amount = body.amount
+    amount = r.get("jumlah", body.amount)       # C1: jumlah total dihitung server (Σ baris + pajak); jalur tunggal = body.amount
     txn_amount = amount if body.direction == "in" else -amount
     running_balance = int(r["akun"]["saldo"]) + txn_amount
     journal_id = uuid_module.uuid4()
@@ -464,6 +473,9 @@ async def tulis_tx_manual(conn, ctx: dict, ba_id, body, r: dict) -> dict:
         journal_id, ctx.get("user_id"),
     )
     await conn.execute("UPDATE journal_entries SET source_id = $1 WHERE id = $2", str(bank_txn_id), journal_id)   # Law 6
+    for urut, b in enumerate(r.get("baris_rinci") or [], 1):     # C1: simpan baris akun lawan (jurnal tetap sumber angka; Law 1)
+        await conn.execute("INSERT INTO bank_transaction_lines (tenant_id, bank_transaction_id, urut, account_id, amount, memo, tax_code_id, tax_amount) "
+                           "VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", ctx["tenant_id"], bank_txn_id, urut, b["account_id"], b["amount"], b["memo"], b["tax_code_id"], b["tax_amount"])
     return {"bank_txn_id": bank_txn_id, "journal_id": journal_id, "journal_number": journal_number}
 
 

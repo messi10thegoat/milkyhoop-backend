@@ -1602,7 +1602,7 @@ async def create_manual_transaction(
                 # BF-1c2: penulis hasil ekstraksi (services/kasbank_tulis.tulis_tx_manual) -- SQL dan urutannya sama dgn handler lama
                 _t = await KT.tulis_tx_manual(conn, ctx, bank_account_id, body, _r)
                 bank_txn_id, journal_id, journal_number = _t["bank_txn_id"], _t["journal_id"], _t["journal_number"]
-                amount = body.amount
+                amount = _r.get("jumlah", body.amount)
 
                 logger.info(
                     f"Manual transaction created: {bank_txn_id}, "
