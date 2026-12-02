@@ -97,6 +97,13 @@ def tambah_teks_penjualan_barang(data: dict, presisi: int) -> dict:
     return data
 
 
+def teks_batch(nomor: Optional[str], exp) -> Optional[str]:
+    """BUG-458: "B-2611-01 · exp 31 Des 2026"; tanpa kedaluwarsa = nomor saja; tanpa batch = None."""
+    if not nomor:
+        return None
+    return f"{nomor} · exp {tg.tanggal_pendek(exp)}" if exp else nomor
+
+
 def tambah_teks_kartu_stok(hasil: dict, satuan: Optional[str], presisi: int, konversi=None) -> dict:
     """hasil = respons history K9 (data[], saldo_awal, ringkasan, filter, item). Mengubah di tempat; item.satuan dipasang.
     konversi (BUG-108) = [(nama satuan besar, faktor)] barang itu -> medan *_campur_text ("14 Karton 4 Pcs"), None bila tak berlaku."""
@@ -116,7 +123,8 @@ def tambah_teks_kartu_stok(hasil: dict, satuan: Optional[str], presisi: int, kon
                  quantity_in_campur_text=campur(masuk, satuan, konversi) if masuk else None, quantity_out_campur_text=campur(keluar, satuan, konversi) if keluar else None,
                  quantity_balance_campur_text=campur(m["quantity_balance"], satuan, konversi),
                  quantity_balance_text=qty(m["quantity_balance"], satuan), unit_cost_text=hpp_satuan(m["unit_cost"]), total_cost_text=uang(m["total_cost"], presisi),
-                 average_cost_text=hpp_satuan(m["average_cost"]) if m["average_cost"] is not None else None)
+                 average_cost_text=hpp_satuan(m["average_cost"]) if m["average_cost"] is not None else None,
+                 batch_text=teks_batch(m.get("batch_number"), m.get("batch_expiry_date")), warehouse_text=m.get("warehouse_name") or "Tanpa gudang")
     rg = hasil.get("ringkasan")
     if rg:
         rg.update(saldo_awal_text=qty(rg["saldo_awal"], satuan), total_masuk_text=qty(rg["total_masuk"], satuan), total_keluar_text=qty(rg["total_keluar"], satuan),

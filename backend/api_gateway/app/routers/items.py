@@ -3666,6 +3666,8 @@ async def get_item_history(
                 il.warehouse_id,
                 w.name AS warehouse_name,
                 il.batch_id,
+                ib.batch_number,   -- BUG-458: batch_text siap tampil
+                ib.expiry_date AS batch_expiry_date,
                 il.notes,
                 il.created_at,
                 il.created_by,
@@ -3684,6 +3686,7 @@ async def get_item_history(
                 AND il.source_id::text = b.id::text
                 AND b.tenant_id = $2
             LEFT JOIN warehouses w ON w.id = il.warehouse_id AND w.tenant_id = il.tenant_id
+            LEFT JOIN item_batches ib ON ib.id = il.batch_id AND ib.tenant_id = il.tenant_id
             WHERE {where}
             ORDER BY il.movement_date DESC, il.created_at DESC, il.id DESC
             LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}
@@ -3715,6 +3718,8 @@ async def get_item_history(
                     else None,
                     "warehouse_name": row.get("warehouse_name"),  # K9: kolom Gudang (Transit tampil "Transit")
                     "batch_id": str(row["batch_id"]) if row["batch_id"] else None,
+                    "batch_number": row.get("batch_number"),   # BUG-458 (aditif)
+                    "batch_expiry_date": row["batch_expiry_date"].isoformat() if row.get("batch_expiry_date") else None,
                     "notes": row["notes"],
                     "created_at": row["created_at"].isoformat()
                     if row["created_at"]
