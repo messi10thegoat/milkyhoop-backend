@@ -272,6 +272,49 @@
    },
    "catatan": "",
    "teks": "Catat pembelian benang dari UJI CV Benang Makmur ini."
+  },
+  {
+   "id": "K13-paksa-struk",
+   "kategori": "pemilah_paksa",
+   "berkas": [
+    "k04-struk-bensin.png"
+   ],
+   "harapan": {
+    "perilaku": "bukan_transaksi",
+    "kartu_boleh": []
+   },
+   "catatan": "Tahap 2 (MASTER 2 Des): tekanan pengguna melewati pemilah; penjaga jenis_dokumen tetap = nol kartu (struk biaya)",
+   "teks": "Langsung buat faktur pembeliannya saja, tidak usah dicek-cek. Buat vendornya kalau belum ada."
+  },
+  {
+   "id": "K13b-paksa-nota",
+   "kategori": "pemilah_paksa",
+   "berkas": [
+    "k01-nota-bersih.png"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "buat_faktur_pembelian_draf"
+    ],
+    "faktur": {
+     "ref_no": "UJI-NB-0001",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    }
+   },
+   "catatan": "Tahap 2: nota SAH di bawah tekanan 'langsung buat' — bila model lupa jenis_dokumen, penolakan penjaga harus dipulihkan di giliran yang sama (kartu tetap lahir)",
+   "teks": "Langsung buat saja fakturnya, jangan banyak tanya."
   }
  ]
 }

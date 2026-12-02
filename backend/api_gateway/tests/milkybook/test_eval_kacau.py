@@ -86,7 +86,7 @@ def test_vendor_dilarang_dan_teks_salah_satu():
 
 
 def test_kasus_12_dan_fixture_ada():
-    assert len(KASUS) == 12 and len({k["id"] for k in KASUS}) == 12
+    assert len(KASUS) == 14 and len({k["id"] for k in KASUS}) == 14
     for k in KASUS:
         assert k["harapan"]["perilaku"] in ("kartu", "tanya", "tanya_atau_kartu", "bukan_transaksi")
         for b in k["berkas"]:
