@@ -674,3 +674,13 @@ def test_bug492_kunci_tulis_ternormalisasi():
     k = PB.kunci_tulis_faktur
     assert k({"vendor_id": VID, "ref_no": " inv-77 "}) == k({"vendor_id": VID, "ref_no": "INV-77"}) is not None
     assert k({"vendor_id": VID, "ref_no": ""}) is None and k({"vendor_id": VID, "ref_no": "INV-78"}) != k({"vendor_id": VID, "ref_no": "INV-77"})
+
+
+def test_daftar_nomor_dan_n_lainnya():
+    """Nit BUG-492/493: lebih dari 3 dokumen sama → 3 nomor + 'dan N lainnya' (dulu dipotong diam-diam)."""
+    from app.milkybook.paket.pembelian import daftar_nomor
+    b = lambda n: {"invoice_number": n}  # noqa: E731
+    assert daftar_nomor([b("PB-1")]) == "PB-1"
+    assert daftar_nomor([b("PB-1"), b("PB-2"), b("PB-3")]) == "PB-1, PB-2, PB-3"
+    assert daftar_nomor([b("PB-1"), b("PB-2"), b("PB-3"), b("PB-4"), b("PB-5")]) == "PB-1, PB-2, PB-3 dan 2 lainnya"
+    assert daftar_nomor([{"id": "x9"}]) == "x9"

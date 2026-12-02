@@ -158,6 +158,13 @@ async def _tagihan_ref_sama(payload: dict, pelaksana):
             and str(b.get("status") or "").lower() not in _BATAL], jb.status
 
 
+def daftar_nomor(sama: list, batas: int = 3) -> str:
+    """Nomor dokumen yang sama, maks `batas` ditulis; sisanya 'dan N lainnya' (nit BUG-492/493: dulu terpotong diam-diam di 3)."""
+    nomor = [str(b.get("invoice_number") or b.get("id")) for b in sama]
+    teks = ", ".join(nomor[:batas])
+    return f"{teks} dan {len(nomor) - batas} lainnya" if len(nomor) > batas else teks
+
+
 async def cek_tulis_faktur(payload: dict, pelaksana) -> Optional[dict]:
     """Pagar SETUJU (di bawah kunci_tulis_faktur): nota ganda = blok; baca gagal = blok (fail-closed, uang). ref kosong = lolos."""
     if not norm_ref(payload.get("ref_no")) or not payload.get("vendor_id"):
@@ -170,7 +177,7 @@ async def cek_tulis_faktur(payload: dict, pelaksana) -> Optional[dict]:
         return {"kode": "duplikat_tak_terperiksa", "pesan": "Nota ganda tidak bisa diperiksa sekarang; faktur tidak dibuat. Coba Setuju lagi."}
     if not sama:
         return None
-    nomor = ", ".join(str(b.get("invoice_number") or b.get("id")) for b in sama[:3])
+    nomor = daftar_nomor(sama)
     return {"kode": "DUPLIKAT_REF_VENDOR",
             "pesan": f"Nomor faktur vendor {payload.get('ref_no')} sudah dipakai di {nomor} untuk vendor ini. Faktur tidak dibuat."}
 
@@ -187,7 +194,7 @@ async def _cek_duplikat(payload: dict, pelaksana) -> Optional[dict]:
         return None
     if not sama:
         return None
-    nomor = ", ".join(str(b.get("invoice_number") or b.get("id")) for b in sama[:3])
+    nomor = daftar_nomor(sama)
     return {"kode": "DUPLIKAT_REF_VENDOR", "medan": "ref_no", "tingkat": "tinggi",
             "pesan": f"Nomor faktur vendor {ref} sudah tercatat untuk vendor ini: {nomor}. Pastikan bukan faktur ganda."}
 
