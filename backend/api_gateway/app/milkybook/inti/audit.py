@@ -10,6 +10,23 @@ from dataclasses import asdict, dataclass, field
 from typing import List, Optional, Protocol
 
 
+# CHECK asisten_aksi_peristiwa_check (migrasi V465): nilai `peristiwa` yang SAH. Penulis palsu (AuditMemori) menegakkannya seperti DB
+# (BUG-490 r: 'kartu_disetujui'/'lampiran'/'lampiran_berkas' lolos gerbang karena audit palsu tak menegakkan CHECK -> Setuju fail-closed di LIVE).
+PERISTIWA_SAH = frozenset({"tool", "kartu_lahir", "kartu_setuju", "kartu_tolak", "kartu_basi", "penjaga_angka", "model", "giliran"})
+# Baris 'kartu_setuju' PRA-tulis (jejak keputusan sebelum tulis uang, fail-closed); pasca-tulis = hasil status kartu + status_be.
+# Konsumen yang menghitung persetujuan WAJIB menyaring hasil <> HASIL_PRA_TULIS.
+HASIL_PRA_TULIS = "pra_tulis"
+
+
+class PelanggaranCheck(ValueError):
+    """Meniru asyncpg CheckViolationError untuk penulis palsu."""
+
+
+def periksa_check(baris: "BarisAudit") -> None:
+    if baris.peristiwa not in PERISTIWA_SAH:
+        raise PelanggaranCheck(f"asisten_aksi_peristiwa_check: peristiwa '{baris.peristiwa}' tak sah")
+
+
 @dataclass
 class BarisAudit:
     tenant_id: str
@@ -53,9 +70,11 @@ class AuditMemori:
         self.baris: List[BarisAudit] = []
 
     async def tulis(self, baris: BarisAudit) -> None:
+        periksa_check(baris)  # DB menolak; penulis DB menelan galat jalur non-wajib -> di sini NAIK supaya tes melihatnya
         self.baris.append(baris)
 
     async def tulis_wajib(self, baris: BarisAudit) -> None:
+        periksa_check(baris)
         self.baris.append(baris)
 
     async def biaya_bulan_ini(self, tenant_id: str) -> float:

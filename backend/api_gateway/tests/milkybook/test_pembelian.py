@@ -356,10 +356,11 @@ async def test_bug490_sidik_lampiran_tercatat_dan_disetujui_sebelum_tulis():
     await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
     await _giliran(p, s, be)
     await _setujui(p, s, s.kartu_menunggu().kartu_id, be)
-    ps = [b.peristiwa for b in p.audit.baris]
-    assert ps.index("kartu_disetujui") < ps.index("kartu_setuju")
-    lb = [b for b in p.audit.baris if b.peristiwa == "lampiran_berkas"]
-    assert len(lb) == 1 and lb[0].payload_hash == s.lampiran[0]["sha256"] and lb[0].hasil.startswith("ok:")
+    st = [b for b in p.audit.baris if b.peristiwa == "kartu_setuju"]
+    assert [b.hasil for b in st][:1] == ["pra_tulis"] and st[0].status_be is None          # pra-tulis SEBELUM tulis
+    assert len(st) == 2 and st[1].hasil != "pra_tulis" and st[1].status_be is not None     # pasca-tulis
+    lb = [b for b in p.audit.baris if b.peristiwa == "tool" and (b.hasil or "").startswith("lampiran_berkas:")]
+    assert len(lb) == 1 and lb[0].payload_hash == s.lampiran[0]["sha256"] and lb[0].hasil.startswith("lampiran_berkas:ok:")
 
 
 async def test_galat_model_ditulis_ke_log(caplog):
@@ -495,3 +496,57 @@ async def test_bug489_lampiran_kartu_gagal_tetap_diklaim_tak_diambil_faktur_baru
     await _giliran(p, s, be, "faktur lain")
     k2 = s.kartu_menunggu()
     assert k2 is not None and k2.lampiran == []                                       # nota milik kartu GAGAL tak diambil
+
+
+# BUG-498: lampiran gagal diam-diam di LIVE (gateway --workers 2: gudang hanya diisi rute pesan-dokumen).
+def test_bug498_putaran_produksi_gudang_terpasang_sejak_dibangun(monkeypatch):
+    from app.milkybook import pasang
+    pasang._putaran.cache_clear()
+    try:
+        p = pasang._putaran()
+        assert p.gudang is not None and type(p.gudang).__name__ == "GudangMinio"
+    finally:
+        pasang._putaran.cache_clear()
+
+
+@pytest.mark.parametrize("gudang_ada,status,sebab", [(False, 201, "sebab=gudang_kosong"), (True, 500, "sebab=status=500")])
+async def test_bug498_sebab_lampiran_gagal_tercatat_di_log(caplog, gudang_ada, status, sebab):
+    gudang = L.GudangMemori()
+    be = be_beli(status_lampiran=status)
+    p = _putaran([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau"), teks("ok")], gudang)
+    s = Sesi("s498", "kaos-biru-konveksi", "u1")
+    await L.simpan_ke_sesi(gudang, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    await _giliran(p, s, be)
+    if not gudang_ada:
+        p.gudang = None  # Setuju ditangani worker yang gudangnya kosong
+    with caplog.at_level("WARNING"):
+        await _setujui(p, s, s.kartu_menunggu().kartu_id, be)
+    baris = [r.getMessage() for r in caplog.records if "lampiran gagal" in r.getMessage()]
+    assert len(baris) == 1 and sebab in baris[0] and "nota.pdf" not in baris[0]
+
+
+async def test_bug498_dua_proses_unggah_di_A_setuju_di_B(monkeypatch):
+    """Meniru gateway --workers 2: dua _putaran() produksi terpisah (lru_cache per proses) berbagi gudang (MinIO).
+    Unggah + giliran lewat A, Setuju lewat B (B tak pernah melayani rute unggah) -> lampiran WAJIB terpasang."""
+    from app.milkybook import pasang
+    bersama = L.GudangMemori()
+    monkeypatch.setattr(pasang, "_gudang", lambda: bersama)
+
+    def proses(naskah):
+        pasang._putaran.cache_clear()
+        p = pasang._putaran()
+        p.pemanggil, p.pemanggil_baca, p.audit = ModelPalsu(naskah), None, AuditMemori()
+        return p
+    try:
+        a = proses([panggil(("buat_faktur_pembelian_draf", DRAF)), teks("tinjau")])
+        b = proses([teks("ok")])
+    finally:
+        pasang._putaran.cache_clear()
+    assert a is not b
+    s = Sesi("s498b", "kaos-biru-konveksi", "u1")
+    be = be_beli()
+    await L.simpan_ke_sesi(bersama, s, L.periksa_berkas([("nota.pdf", PDF)]))
+    await _giliran(a, s, be)
+    await _setujui(b, s, s.kartu_menunggu().kartu_id, be)
+    assert len(be.berkas) == 1 and be.berkas[0]["jalur"] == f"/api/bills/{BID}/attachments"
+    assert [x.hasil for x in b.audit.baris if (x.hasil or "").startswith("lampiran:")] == ["lampiran:terpasang=1 gagal=0"]

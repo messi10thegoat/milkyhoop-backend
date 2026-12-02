@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import aliran, harga_sasaran, penjaga_angka, penjaga_tanggal, ringkas, ubah_kartu as _uk
-from .audit import BarisAudit, PenulisAudit
+from .audit import HASIL_PRA_TULIS, BarisAudit, PenulisAudit
 from .kartu import Kartu, StatusKartu, badan_kanonik
 from .model import GalatModel, HasilModel, PemanggilModel, biaya_usd, pilah_galat_sdk
 from .pelaksana import JawabanBE, Pelaksana
@@ -506,9 +506,9 @@ class Putaran:
         # BUG-490: jejak keputusan WAJIB tercatat SEBELUM tulis uang (fail-closed). Gagal = nol tulisan, kartu tetap menunggu.
         tulis_wajib = getattr(self.audit, "tulis_wajib", None) or self.audit.tulis
         try:
-            await tulis_wajib(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_disetujui", tool=k.tool, kelas="WRITE",
+            await tulis_wajib(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_setuju", tool=k.tool, kelas="WRITE",
                                          payload_hash=k.payload_hash, kunci_idempotensi=k.kunci, kartu_id=k.kartu_id,
-                                         disetujui_oleh=sesi.user_id))
+                                         disetujui_oleh=sesi.user_id, hasil=HASIL_PRA_TULIS))  # CHECK V465: peristiwa sah saja
         except Exception as e:  # noqa: BLE001
             logger.error("[MILKYBOOK] setujui ditolak: audit wajib gagal sesi=%s kartu=%s: %s", sesi.sesi_id, k.kartu_id, type(e).__name__)
             return [{"jenis": "galat", "kode": "audit_gagal", "kartu_id": k.kartu_id,
@@ -569,14 +569,23 @@ class Putaran:
             x = next((a for a in sesi.lampiran if a["id"] == lid), None)
             if x is None or x.get("status") == "terpasang":
                 continue
-            ok = False
+            ok, sebab, tahap = False, "", ""
             try:
-                if jalur and self.gudang is not None:
+                if not jalur:
+                    sebab = "jalur_kosong"
+                elif self.gudang is None:
+                    sebab = "gudang_kosong"
+                else:
+                    tahap = "gudang.ambil"
                     isi = await self.gudang.ambil(x["path"])
+                    tahap = "kirim_berkas"
                     jb = await pelaksana.kirim_berkas(jalur, x["nama"], x["jenis"], isi)
                     ok = jb.status < 400
-            except Exception:  # noqa: BLE001 -- dicatat sebagai gagal; isi berkas tak pernah dicatat
-                ok = False
+                    sebab = "" if ok else f"status={jb.status}"
+            except Exception as e:  # noqa: BLE001 -- dicatat sebagai gagal; isi berkas tak pernah dicatat
+                ok, sebab = False, f"{tahap}:{type(e).__name__}"
+            if not ok:  # BUG-498: sebab gagal terukur di log (tanpa isi berkas/nama berkas)
+                logger.warning("milkybook lampiran gagal kartu=%s lampiran=%s sebab=%s", k.kartu_id, lid, sebab)
             x["status"] = "terpasang" if ok else "gagal"
             if ok:
                 try:
@@ -585,11 +594,11 @@ class Putaran:
                     pass
             hasil.append({"id": lid, "nama": x["nama"], "ok": ok})
             # BUG-490: rantai bukti — sidik berkas per lampiran (bukan isi)
-            await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "lampiran_berkas", tool=k.tool, kartu_id=k.kartu_id,
-                                              payload_hash=x.get("sha256"), hasil=f"{'ok' if ok else 'gagal'}:{lid}"))
+            await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=k.tool, kartu_id=k.kartu_id,
+                                              payload_hash=x.get("sha256"), hasil=f"lampiran_berkas:{'ok' if ok else 'gagal'}:{lid}"))
         gagal = [h["nama"] for h in hasil if not h["ok"]]
-        await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "lampiran", tool=k.tool, kartu_id=k.kartu_id,
-                                          hasil=f"terpasang={len(hasil) - len(gagal)} gagal={len(gagal)}"))
+        await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=k.tool, kartu_id=k.kartu_id,
+                                          hasil=f"lampiran:terpasang={len(hasil) - len(gagal)} gagal={len(gagal)}"))
         ev = {"jenis": "lampiran", "kartu_id": k.kartu_id, "berkas": hasil,
               **({"pesan": "Lampiran gagal dipasang; faktur tetap tersimpan sebagai draf. Coba unggah ulang di halaman faktur."}
                  if gagal else {})}

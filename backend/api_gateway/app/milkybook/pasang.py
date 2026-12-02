@@ -75,7 +75,11 @@ def _putaran():
     from .inti.konfigurasi import buat_putaran_dari_env
     from .inti.registri import Registri
     from .paket import semua
-    return buat_putaran_dari_env(Registri(semua()), _AuditMalas(), antrean_fn=_antrean)
+    p = buat_putaran_dari_env(Registri(semua()), _AuditMalas(), antrean_fn=_antrean)
+    # BUG-498: gudang WAJIB terpasang sejak putaran dibangun. Dulu hanya rute pesan-dokumen yang mengisinya ->
+    # gateway --workers 2: Setuju di worker lain = gudang None = lampiran gagal diam-diam.
+    p.gudang = _gudang()
+    return p
 
 
 @lru_cache(maxsize=1)
