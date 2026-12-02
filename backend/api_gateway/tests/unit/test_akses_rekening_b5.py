@@ -129,3 +129,45 @@ def test_dipasang_di_dependensi_aplikasi():
     m = (APP / "main.py").read_text()
     i = m.index("async def _ag_ctx")
     assert "await _AR.periksa_permintaan(request)" in m[i:i + 900]
+
+
+def test_daftar_ringkasan_mutasi_dasbor_disaring_penentu_sama():
+    ba = (APP / "routers" / "bank_accounts.py").read_text()
+    assert ba.count("AR.izin_aktif(conn, ctx[\"tenant_id\"])") >= 4      # daftar, dropdown, summary, mutasi terakhir
+    assert 'AR.saring_baris(baris, izin_rek, "bank_account_id")[:limit]' in ba
+    db = (APP / "services" / "dashboard_v2.py").read_text()
+    i = db.index("async def kas_bank")
+    assert "_AR.izin_aktif(conn, tenant_id)" in db[i:i + 2500]
+
+
+def test_dasbor_uang_tersedia_hanya_rekening_boleh():
+    from decimal import Decimal
+    from app.services import dashboard_v2 as D
+
+    class K:
+        async def fetch(self, sql, *a):
+            if "DISTINCT ON" in sql:
+                return [{"id": "c1", "account_code": "1-10100", "category": "cash", "jenis_rek": "cash"},
+                        {"id": "c2", "account_code": "1-10200", "category": "bank", "jenis_rek": "bank"}]
+            if "FROM bank_accounts ba JOIN chart_of_accounts" in sql:
+                return [{"account_code": "1-10200"}]
+            if "user_bank_account_access" in sql:
+                return [{"bank_account_id": "b2"}]
+            return []
+
+        async def fetchval(self, sql, *a):
+            return True
+
+    async def kas(conn, tid, hari):
+        return Decimal("8395000"), [{"account_code": "1-10100", "account_name": "Kas", "balance": Decimal("395000")},
+                                    {"account_code": "1-10200", "account_name": "Bank", "balance": Decimal("8000000")}]
+    asli = D.DA.kas_per_akun
+    D.DA.kas_per_akun = kas
+    tok = AG._CTX.set({"tenant_id": "t", "user_id": "u", "business_role_code": "STAFF"})
+    try:
+        r = jalan(D.kas_bank(K(), "t", None))
+        assert (r["total"], r["bank_total"], r["cash_total"]) == (D.uang(Decimal("8000000")), D.uang(Decimal("8000000")), D.uang(Decimal("0")))
+        assert [a["name"] for a in r["accounts"]] == ["Bank"]
+    finally:
+        AG._CTX.reset(tok)
+        D.DA.kas_per_akun = asli

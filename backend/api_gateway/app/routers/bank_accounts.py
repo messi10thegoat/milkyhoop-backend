@@ -50,6 +50,7 @@ from ..services.role_resolver import (
     resolve_account_id_by_role,
 )
 
+from ..services import akses_rekening as AR  # B5 (V521)
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -115,6 +116,12 @@ async def list_bank_accounts(
             if is_active is not None:
                 conditions.append(f"ba.is_active = ${param_idx}")
                 params.append(is_active)
+                param_idx += 1
+
+            izin_rek = await AR.izin_aktif(conn, ctx["tenant_id"])   # B5: rekening yang boleh (None = semua)
+            if izin_rek is not None:
+                conditions.append(f"ba.id::text = ANY(${param_idx}::text[])")
+                params.append(list(izin_rek))
                 param_idx += 1
 
             if account_type:
@@ -265,6 +272,7 @@ async def get_bank_accounts_dropdown(request: Request):
                 ctx["tenant_id"],
             )
 
+            rows = AR.saring_baris(rows, await AR.izin_aktif(conn, ctx["tenant_id"]))   # B5
             accounts = [
                 {
                     "id": str(row["id"]),
@@ -300,9 +308,12 @@ async def ringkasan_kas_bank(request: Request):
     pool = await get_pool()
     async with pool.acquire() as conn:
         baris = await conn.fetch(KR.SQL_RINGKASAN, ctx["tenant_id"])
+        izin_rek = await AR.izin_aktif(conn, ctx["tenant_id"])   # B5: ringkasan & hitungan hanya rekening yang boleh
+        baris = AR.saring_baris(baris, izin_rek)
         k = await conn.fetchrow("SELECT " + ", ".join(f"COUNT(*) FILTER (WHERE {KD.sql_aksi_rekening(x)}) AS {x}_count"
                                                        for x in KD.SEMUA_KUNCI_REKENING)
-                                + " FROM bank_accounts ba WHERE ba.tenant_id = $1", ctx["tenant_id"])
+                                + " FROM bank_accounts ba WHERE ba.tenant_id = $1" + AR.saring(izin_rek, "ba.id", 2),
+                                ctx["tenant_id"], *([list(izin_rek)] if izin_rek is not None else []))
         data = KR.ringkasan(baris, await tanggal_dokumen(conn, ctx["tenant_id"]))
         return {"success": True, "data": {**data, **{f"{x}_count": int(k[f"{x}_count"]) for x in KD.SEMUA_KUNCI_REKENING}}}
 
@@ -325,7 +336,9 @@ async def mutasi_terakhir_kas_bank(request: Request, limit: int = Query(10, ge=1
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
-        baris = await conn.fetch(KR.SQL_MUTASI_TANPA_BATAL if tanpa_batal else KR.SQL_MUTASI, ctx["tenant_id"], limit)
+        izin_rek = await AR.izin_aktif(conn, ctx["tenant_id"])   # B5: mutasi hanya rekening yang boleh (ambil lebih, saring, potong)
+        baris = await conn.fetch(KR.SQL_MUTASI_TANPA_BATAL if tanpa_batal else KR.SQL_MUTASI, ctx["tenant_id"], limit if izin_rek is None else 500)
+        baris = AR.saring_baris(baris, izin_rek, "bank_account_id")[:limit]
     return {"success": True, "data": {"items": KR.mutasi(baris)}}
 
 
