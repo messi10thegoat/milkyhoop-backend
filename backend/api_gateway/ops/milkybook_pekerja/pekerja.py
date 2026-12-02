@@ -36,7 +36,8 @@ def baca_konfig(jalur: str = KONFIG) -> dict:
 
 def log(**medan) -> None:
     """HANYA medan aman (id, durasi, status, ukuran, versi) — tak pernah isi tugas/transkrip/berkas/teks."""
-    aman = {k: v for k, v in medan.items() if k in ("peristiwa", "id", "durasi_ms", "status", "ukuran", "versi", "rc", "slot", "paralel")}
+    aman = {k: v for k, v in medan.items() if k in ("peristiwa", "id", "durasi_ms", "status", "ukuran", "versi", "rc", "slot", "paralel",
+                                                      "ke", "jeda", "percobaan")}
     print(json.dumps({"t": int(time.time()), **aman}), flush=True)
 
 
@@ -45,6 +46,28 @@ def kirim(url: str, token: str, jalur: str, badan: dict, batas: int = 35) -> dic
                                  headers={"Content-Type": "application/json", "X-Pekerja-Token": token}, method="POST")
     with urllib.request.urlopen(req, timeout=batas) as r:
         return json.loads(r.read() or b"{}")
+
+
+# BUG-505 (2 Des): sambungan pekerja->gateway putus sesaat saat restart BE / SWAP FE. Dulu hasil dikirim SEKALI -> hasil model hilang ->
+# gateway menunggu sampai batas (45 dtk) -> "MilkyBook sedang lambat". Kini ulang 3x (jeda 2/4/8 dtk, batas 6 dtk/percobaan;
+# total terburuk 4x6 + 14 = 38 dtk < 45). Server menyimpan hasil per id (rpush + blpop): kiriman ganda AMAN (yang pertama dipakai).
+UNDUR_HASIL = (2, 4, 8)
+BATAS_HASIL_DTK = 6
+
+
+def kirim_hasil_ulang(kirim_fn, url: str, token: str, id_: str, hasil: dict, slot: int, tidur=time.sleep) -> bool:
+    terakhir = None
+    for ke, jeda in enumerate((0,) + UNDUR_HASIL):
+        if jeda:
+            log(peristiwa="hasil_ulang", slot=slot, id=id_, ke=ke, jeda=jeda, status=terakhir)
+            tidur(jeda)
+        try:
+            kirim_fn(url, token, "hasil/" + id_, hasil, batas=BATAS_HASIL_DTK)
+            return True
+        except Exception as e:  # noqa: BLE001
+            terakhir = type(e).__name__
+    log(peristiwa="hasil_gagal", slot=slot, id=id_, status=terakhir, percobaan=1 + len(UNDUR_HASIL))
+    return False
 
 
 def versi_cli(claude: str) -> tuple:
@@ -132,10 +155,7 @@ def loop_pekerja(slot: int, url: str, token: str, claude: str, berhenti: threadi
             continue
         mulai = time.time()
         hasil = kerjakan_fn(t, claude)
-        try:
-            kirim_fn(url, token, "hasil/" + t["id"], hasil, batas=20)
-        except Exception as e:  # noqa: BLE001
-            log(peristiwa="hasil_gagal", slot=slot, id=t.get("id"), status=type(e).__name__)
+        kirim_hasil_ulang(kirim_fn, url, token, t["id"], hasil, slot, tidur=lambda d: berhenti.wait(d))
         log(peristiwa="tugas", slot=slot, id=t.get("id"), durasi_ms=int((time.time() - mulai) * 1000),
             status="galat" if hasil.get("galat") else "ok", ukuran=len(json.dumps(t)))
 
