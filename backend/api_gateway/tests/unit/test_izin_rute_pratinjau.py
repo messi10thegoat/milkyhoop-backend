@@ -25,6 +25,8 @@ INVENTARIS = DISINI / "inventaris_rute_tulis.txt"
 KHUSUS = {
     # PARITAS-4b: pratinjau akses gudang -> PUT /team-members/{id}/warehouse-access (penentu SAMA: akses_gudang.rencana_ganti; izin team_management U)
     "POST /api/team-members/{member_id}/warehouse-access/preview": "PUT /api/team-members/{member_id}/warehouse-access",
+    # B5 (V521): pratinjau akses rekening -> PUT (penentu SAMA: akses_rekening.rencana_ganti; izin team_management U)
+    "POST /api/team-members/{member_id}/bank-account-access/preview": "PUT /api/team-members/{member_id}/bank-account-access",
     # MN-1: pratinjau simpan minimum per gudang -> PUT /inventory/stok-minimum/{id} (penentu SAMA: stok_minimum_gudang.ukur_rencana; izin item U)
     "POST /api/inventory/stok-minimum/{item_id}/preview": "PUT /api/inventory/stok-minimum/{item_id}",
     # Batch B: pratinjau ubah batch -> PATCH /item-batches/{id} (penentu SAMA: batch_aksi.rencana_ubah; izin item_batch U)
