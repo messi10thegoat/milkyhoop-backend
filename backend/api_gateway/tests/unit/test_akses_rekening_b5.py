@@ -45,11 +45,11 @@ def test_bawaan_aman_semua_rekening():
 def test_wajib_tolak_rekening_luar_akses_dan_transfer_dua_sisi():
     tok = AG._CTX.set(CTX)
     try:
-        jalan(AR.wajib(Kon(akses=["b1"]), "t", ["b1", None]))
+        jalan(AR.wajib(KonPeta(akses=["b1"]), "t", ["b1", None]))
         with pytest.raises(GalatBerkode) as e:
-            jalan(AR.wajib(Kon(akses=["b1"]), "t", ["b1", "b2"], "to_account_id"))   # transfer: wajib KEDUA rekening
+            jalan(AR.wajib(KonPeta(akses=["b1"]), "t", ["b1", "b2"], "to_account_id"))   # transfer: wajib KEDUA rekening
         assert (e.value.status_code, e.value.code) == (403, "REKENING_TANPA_AKSES") and "BCA Operasional" in e.value.detail
-        assert jalan(AR.tolak(Kon(akses=["b1"]), "lain", ["b2"])) is None           # tenant lain di ctx = tak berlaku
+        assert jalan(AR.tolak(KonPeta(akses=["b1"]), "lain", ["b2"])) is None           # tenant lain di ctx = tak berlaku
     finally:
         AG._CTX.reset(tok)
 
@@ -81,3 +81,51 @@ def test_rute_kelola_owner_saja_dan_flag():
     blok = src[i:src.index("@router.get", i)]
     assert "AR.flag_nyala" in blok and "FITUR_BELUM_AKTIF" in blok and '!= "OWNER"' in blok and "HANYA_OWNER" in blok
     assert "PERAN_SEMUA_REKENING" in src and "BANK_ACCOUNT_ACCESS_CHANGED" in src
+
+
+class KonPeta(Kon):
+    async def fetch(self, sql, *a):
+        if "FROM bank_accounts" in sql:
+            return [{"id": "b1", "coa": "c1", "account_name": "Kas Toko"}, {"id": "b2", "coa": "c2", "account_name": "BCA Operasional"}]
+        return [{"bank_account_id": b} for b in self.akses]
+
+
+def test_coa_id_dipetakan_ke_rekening_dan_akun_lain_dilewati():
+    tok = AG._CTX.set(CTX)
+    try:
+        assert jalan(AR.tolak(KonPeta(akses=["b1"]), "t", ["c1"])) is None            # coa rekening yang boleh
+        b = jalan(AR.tolak(KonPeta(akses=["b1"]), "t", ["c2"]))                        # coa rekening di luar akses
+        assert b["code"] == "REKENING_TANPA_AKSES" and "BCA Operasional" in b["message"]
+        assert jalan(AR.tolak(KonPeta(akses=["b1"]), "t", ["akun-lain"])) is None      # bukan rekening kas/bank
+    finally:
+        AG._CTX.reset(tok)
+
+
+def test_kumpulkan_id_jalur_badan_dan_baris():
+    ids = AR.kumpulkan_id({"bank_account_id": "p"}, {"from_bank_id": "f", "to_bank_id": "t", "amount": 5,
+                                                      "lines": [{"bank_account_id": "l1"}, {"x": 1}], "bank_fee_account_id": "abaikan"})
+    assert ids == ["p", "f", "t", "l1"]
+    assert AR.kumpulkan_id({}, None) == [] and AR.kumpulkan_id({}, [1, 2]) == []
+
+
+def test_periksa_permintaan_lewat_cepat_tanpa_db():
+    from starlette.requests import Request
+    def req(path, method="GET"):
+        return Request({"type": "http", "method": method, "path": path, "headers": [], "query_string": b"", "path_params": {"bank_account_id": "b9"}})
+    for ctx in (None, {**CTX, "business_role_code": "OWNER"}, {**CTX, "user_id": None}):
+        tok = AG._CTX.set(ctx)
+        try:
+            jalan(AR.periksa_permintaan(req("/api/bank-accounts/b9")))     # tak menyentuh DB (pool tak tersedia di tes) -> lolos
+        finally:
+            AG._CTX.reset(tok)
+    tok = AG._CTX.set(CTX)
+    try:
+        jalan(AR.periksa_permintaan(req("/api/team-members/m/bank-account-access", "PUT")))   # kelola akses tidak diperiksa
+    finally:
+        AG._CTX.reset(tok)
+
+
+def test_dipasang_di_dependensi_aplikasi():
+    m = (APP / "main.py").read_text()
+    i = m.index("async def _ag_ctx")
+    assert "await _AR.periksa_permintaan(request)" in m[i:i + 900]
