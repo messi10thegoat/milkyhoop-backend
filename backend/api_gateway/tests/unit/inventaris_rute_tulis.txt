@@ -98,6 +98,7 @@ DELETE /api/milkybook/sesi/{sesi_id}/antre/{id_pesan}
 POST /api/milkybook/kartu/{kartu_id}/setuju
 POST /api/milkybook/kartu/{kartu_id}/tolak
 POST /api/milkybook/kartu/{kartu_id}/ubah
+POST /api/milkybook/pekerja/ack/{id_tugas}
 POST /api/milkybook/pekerja/ambil
 POST /api/milkybook/pekerja/detak
 POST /api/milkybook/pekerja/hasil/{id_tugas}

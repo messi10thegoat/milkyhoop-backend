@@ -153,6 +153,10 @@ def loop_pekerja(slot: int, url: str, token: str, claude: str, berhenti: threadi
             continue
         if not t:
             continue
+        try:  # BUG-506: ack SEGERA (sewa 15 dtk di server); gagal ack = tetap kerjakan (hasil ganda aman, server ambil yang pertama)
+            kirim_fn(url, token, "ack/" + t["id"], {}, batas=10)
+        except Exception as e:  # noqa: BLE001
+            log(peristiwa="ack_gagal", slot=slot, id=t.get("id"), status=type(e).__name__)
         mulai = time.time()
         hasil = kerjakan_fn(t, claude)
         kirim_hasil_ulang(kirim_fn, url, token, t["id"], hasil, slot, tidur=lambda d: berhenti.wait(d))

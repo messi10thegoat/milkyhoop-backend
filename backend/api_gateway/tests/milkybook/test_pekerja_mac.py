@@ -67,6 +67,8 @@ def test_paralel_tiga_slot_mengerjakan_bersamaan():
         with kunci:
             if jalur == "ambil":
                 return {"tugas": antre.pop(0) if antre else None}
+            if jalur.startswith("ack/"):   # BUG-506: ack bukan hasil
+                return {"ok": True}
             hasil[jalur] = badan
             return {"ok": True}
 
@@ -182,6 +184,16 @@ def test_bug505_kiriman_ganda_aman_di_handler_server_nyata():
             if self.d.get(k):
                 return (k, self.d[k].pop(0))
             return None
+
+        async def set(self, k, v, ex=None):   # BUG-506: penanda selesai (tak dihitung di ttl daftar)
+            self.d[k] = v
+
+        async def lrange(self, k, a, b):
+            return list(self.d.get(k, []))
+
+        async def lrem(self, k, n, v):
+            if v in self.d.get(k, []):
+                self.d[k].remove(v)
 
     async def jalan():
         r = RedisPalsu()
