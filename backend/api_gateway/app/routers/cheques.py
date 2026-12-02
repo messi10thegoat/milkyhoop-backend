@@ -43,6 +43,7 @@ from ..utils.tanggal_tenant import tanggal_dokumen
 from typing import Optional, Literal
 from uuid import UUID
 import logging
+import re
 import asyncpg
 from datetime import date
 import uuid as uuid_module
@@ -78,6 +79,23 @@ CHEQUES_PAYABLE = "2-10500"  # Giro Diberikan
 AR_ACCOUNT = "1-10300"  # Piutang Usaha
 AP_ACCOUNT = "2-10100"  # Hutang Usaha
 OTHER_INCOME = "4-20100"  # Pendapatan Lain-lain
+
+
+_NAMA_GIRO = re.compile(r"\b(giro|cek|cheque)\b", re.IGNORECASE)
+
+
+async def _akun_giro(conn, tenant_id: str, jenis: str) -> str:
+    """PENGAMAN (BE3 2 Des 2026, GO MASTER): kode tetap 1-10600/2-10500 di CoA seed = Persediaan / Uang Muka Pelanggan, BUKAN akun giro.
+    Fail-closed: akun hasil resolve harus bertipe benar (ASSET utk giro diterima, LIABILITY utk giro diberikan) DAN bernama giro/cek;
+    bila tidak -> 409 GIRO_AKUN_BELUM_DIATUR, nol jurnal. Tanpa aturan uang baru; B1 penuh (account_roles giro) menunggu putusan pemilik."""
+    from ..services.galat_berkode import GalatBerkode
+    kode, tipe = (CHEQUES_RECEIVABLE, "ASSET") if jenis == "received" else (CHEQUES_PAYABLE, "LIABILITY")
+    r = await conn.fetchrow("SELECT id, account_type, name FROM chart_of_accounts WHERE tenant_id = $1 AND account_code = $2 AND is_active = true",
+                            tenant_id, kode)
+    if not r or str(r["account_type"] or "").upper() != tipe or not _NAMA_GIRO.search(r["name"] or ""):
+        raise GalatBerkode(409, "GIRO_AKUN_BELUM_DIATUR",
+                           "Akun giro belum diatur di Daftar Akun. Transaksi giro dinonaktifkan sementara agar tidak tercatat ke akun yang salah.")
+    return str(r["id"])
 
 
 async def get_pool() -> asyncpg.Pool:
@@ -784,9 +802,7 @@ async def receive_cheque(request: Request, body: ReceiveChequeRequest):
                 await conn.execute("SELECT seed_cheque_accounts($1)", ctx["tenant_id"])
 
                 # Law 27: resolve_account_id
-                cheques_receivable_id = await resolve_account_id(
-                    conn, ctx["tenant_id"], CHEQUES_RECEIVABLE
-                )
+                cheques_receivable_id = await _akun_giro(conn, ctx["tenant_id"], "received")
                 ar_account_id = await resolve_account_id(
                     conn, ctx["tenant_id"], AR_ACCOUNT
                 )
@@ -908,9 +924,7 @@ async def issue_cheque(request: Request, body: IssueChequeRequest):
                 await conn.execute("SELECT seed_cheque_accounts($1)", ctx["tenant_id"])
 
                 # Law 27: resolve_account_id
-                cheques_payable_id = await resolve_account_id(
-                    conn, ctx["tenant_id"], CHEQUES_PAYABLE
-                )
+                cheques_payable_id = await _akun_giro(conn, ctx["tenant_id"], "issued")
                 ap_account_id = await resolve_account_id(
                     conn, ctx["tenant_id"], AP_ACCOUNT
                 )
@@ -1058,9 +1072,7 @@ async def deposit_cheque(request: Request, cheque_id: UUID, body: DepositChequeR
                     )
 
                 # Law 27: resolve_account_id
-                cheques_receivable_id = await resolve_account_id(
-                    conn, ctx["tenant_id"], CHEQUES_RECEIVABLE
-                )
+                cheques_receivable_id = await _akun_giro(conn, ctx["tenant_id"], "received")
 
                 # Create journal entry (Law 5 + Law 20 enforced inside helper)
                 # Dr. Bank, Cr. Giro Diterima
@@ -1169,6 +1181,8 @@ async def clear_cheque(request: Request, cheque_id: UUID, body: ClearChequeReque
                         status_code=404, detail="Deposited cheque not found"
                     )
 
+                await _akun_giro(conn, ctx["tenant_id"], cheque["cheque_type"])  # PENGAMAN giro (fail-closed)
+
                 # Update cheque (no additional journal for simple flow)
                 await conn.execute(
                     """
@@ -1247,11 +1261,11 @@ async def bounce_cheque(request: Request, cheque_id: UUID, body: BounceChequeReq
 
                 journal_ids = []
 
+                await _akun_giro(conn, ctx["tenant_id"], cheque["cheque_type"])  # PENGAMAN giro (fail-closed)
+
                 if cheque["cheque_type"] == "received":
                     # Law 27: resolve_account_id
-                    cheques_receivable_id = await resolve_account_id(
-                        conn, ctx["tenant_id"], CHEQUES_RECEIVABLE
-                    )
+                    cheques_receivable_id = await _akun_giro(conn, ctx["tenant_id"], "received")
                     ar_account_id = await resolve_account_id(
                         conn, ctx["tenant_id"], AR_ACCOUNT
                     )
@@ -1409,6 +1423,8 @@ async def cancel_cheque(request: Request, cheque_id: UUID, body: CancelChequeReq
                     raise HTTPException(
                         status_code=404, detail="Pending cheque not found"
                     )
+
+                await _akun_giro(conn, ctx["tenant_id"], cheque["cheque_type"])  # PENGAMAN giro (fail-closed)
 
                 # Law 2: Create reversal journal instead of DELETE
                 if cheque["receipt_journal_id"]:
