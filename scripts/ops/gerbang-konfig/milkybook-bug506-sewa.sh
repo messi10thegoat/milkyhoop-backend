@@ -1,6 +1,6 @@
 # Gerbang BUG-506 (GO MASTER 2 Des): reliable queue pekerja (BLMOVE + sewa 15 dtk + ack + penuai ulang SATU kali; hasil sudah masuk = tak diulang)
 # + kasus eval kacau K13/K13b (AMBANG 14). Rute mesin baru /pekerja/ack = pola izin rute mesin sejenis (butir 6). Tanpa migrasi/uang. URUTAN-RILIS BE 6.
-W=/root/mb506-gerbang; CABANG=fix/milkybook-bug506-sewa-gerbang; NAMA_JENDELA=milkybook-bug506-sewa
+W=/root/mb506-gerbang; CABANG=fix/milkybook-bug506-sewa-gerbang-r2; NAMA_JENDELA=milkybook-bug506-sewa
 POLA_UNIT="bug506|pekerja_mac|langganan|test_aktivasi|router_penyimpanan|eval_kacau"
 HARNESS=scripts/ops/uji-salinan-milkybook-bug506-sewa.sh
 PENANDA_BERKAS=milkybook/inti/langganan.py; PENANDA="async def tuai"
