@@ -129,3 +129,18 @@ def test_izin_salinan_clear_dan_bounce():
     for pola, aksi in (("cairkan$", '"P"'), ("cairkan/preview$", '"P"'), ("tolak$", '"V"'), ("tolak/preview$", '"V"')):
         baris = [l for l in src.splitlines() if f'/api/cheques/[^/]+/{pola}"' in l]
         assert baris and '"kas_bank"' in baris[0] and aksi in baris[0], pola
+
+
+def test_izin_setara_persis_clear_bounce_dan_berjangkar():
+    """Syarat GO MASTER butir 6: regex berjangkar ^...$ dan (modul, aksi, metode) == rute sumber."""
+    import re as _re
+    baris = [l.strip() for l in inspect.getsource(PM).splitlines() if l.strip().startswith('(r"^/api/cheques/')]
+    def ent(akhir):
+        l = [x for x in baris if f'/api/cheques/[^/]+/{akhir}$"' in x]
+        assert len(l) == 1, akhir
+        m = _re.match(r'\(r"(\^[^"]+\$)", \[([^\]]+)\], "([a-z_]+)", "([A-Z])"\),', l[0])
+        assert m, l[0]
+        return m.group(1), m.group(2), m.group(3), m.group(4)
+    for baru, sumber in (("cairkan", "clear"), ("cairkan/preview", "clear"), ("tolak", "bounce"), ("tolak/preview", "bounce")):
+        b, s = ent(baru), ent(sumber)
+        assert b[0].startswith("^") and b[0].endswith("$") and b[1:] == s[1:], (baru, b, s)
