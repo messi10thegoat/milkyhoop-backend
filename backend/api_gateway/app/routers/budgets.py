@@ -26,6 +26,7 @@ from ..schemas.budgets import (
     BudgetSummaryResponse,
     BudgetStatus,
 )
+from ..services.teks_giro_anggaran import persen_text, uang_text
 
 router = APIRouter()
 
@@ -688,6 +689,10 @@ async def get_budget_vs_actual(
                 percentage_used=float(row["percentage_used"])
                 if row["percentage_used"]
                 else 0,
+                budget_amount_text=uang_text(row["budget_amount"]),
+                actual_amount_text=uang_text(row["actual_amount"]),
+                variance_text=uang_text(row["variance"]),
+                percentage_used_text=persen_text(float(row["percentage_used"]) if row["percentage_used"] else 0),
             )
             for row in rows
         ]
@@ -702,6 +707,9 @@ async def get_budget_vs_actual(
             total_budget=total_budget,
             total_actual=total_actual,
             total_variance=total_budget - total_actual,
+            total_budget_text=uang_text(total_budget),
+            total_actual_text=uang_text(total_actual),
+            total_variance_text=uang_text(total_budget - total_actual),
         )
 
 

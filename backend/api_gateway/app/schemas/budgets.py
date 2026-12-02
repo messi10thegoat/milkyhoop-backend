@@ -130,6 +130,10 @@ class BudgetVsActualItem(BaseModel):
     actual_amount: int
     variance: int
     percentage_used: float
+    budget_amount_text: Optional[str] = None
+    actual_amount_text: Optional[str] = None
+    variance_text: Optional[str] = None
+    percentage_used_text: Optional[str] = None
 
 
 class BudgetVsActualResponse(BaseModel):
@@ -139,6 +143,9 @@ class BudgetVsActualResponse(BaseModel):
     total_budget: int
     total_actual: int
     total_variance: int
+    total_budget_text: Optional[str] = None
+    total_actual_text: Optional[str] = None
+    total_variance_text: Optional[str] = None
 
 
 class BudgetVsActualMonthlyItem(BaseModel):
