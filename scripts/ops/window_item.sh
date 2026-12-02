@@ -15,6 +15,14 @@
 set -uo pipefail
 N=$1; W=$2; B=$3; MF=$4; MT=$5; MAIN=${MH_MAIN:-/root/milkyhoop-dev}; G=milkyhoop-dev-api_gateway
 log(){ echo "[item $N] $*"; }
+# 3 Des 2026 (BACKEND 2, usul MASTER): TOLAK bila server SIBUK (window/gerbang/apply_mig lain atau kontainer sekali-pakai). PAKSA_SIBUK=1 = lewati, tercatat.
+# CEK_SIBUK_ABAIKAN=1: proses window_item ini sendiri tak dihitung. Lewati juga untuk CEK_SAJA (tanpa efek ke server).
+if [ "${CEK_SAJA:-0}" != "1" ]; then
+  if ! CEK_SIBUK_ABAIKAN=1 ${CEK_SIBUK:-/root/.backend-cek-sibuk.sh}; then
+    if [ "${PAKSA_SIBUK:-0}" = "1" ]; then log "PAKSA_SIBUK=1: lanjut walau SIBUK (dicatat)"; echo "$(date -Iseconds) item=$N PAKSA_SIBUK" >> /root/paksa-sibuk.log
+    else log "REFUSE: server SIBUK (lihat baris di atas) -- tunggu BEBAS atau PAKSA_SIBUK=1"; exit 6; fi
+  fi
+fi
 cd "$W" || { log "REFUSE: no worktree"; exit 3; }
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$B" ] || { log "REFUSE: not on $B"; exit 3; }
 [ -z "$(git status --porcelain)" ] || { log "REFUSE: worktree dirty"; exit 3; }
