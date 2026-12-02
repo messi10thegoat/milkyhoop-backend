@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 # di file ini dan untuk setiap endpoint yang ditambahkan kemudian. Router ini
 # dilewati PermissionMiddleware (SKIP_PATTERNS `^/api/dashboard`), jadi tanpa
 # baris ini ia tak punya pagar sama sekali.
+from ..services.kasbank_proyeksi import proyeksi_efektif_aktif
+
 router = APIRouter(dependencies=[Depends(require_active_membership)])
 
 
@@ -1917,13 +1919,16 @@ async def get_cash_flow_projection(request: Request):
                     FROM journal_lines jl
                     JOIN journal_entries je ON je.id = jl.journal_id
                     WHERE je.status = 'POSTED'
+                      {efektif}
                     GROUP BY jl.account_id
                 ) b ON b.account_id = c.id
                 WHERE c.tenant_id = $1
                   AND c.account_code LIKE '1-1%'
                   AND (c.account_code LIKE '1-101%' OR c.account_code LIKE '1-102%')
             """
-            current_balance = await conn.fetchval(kas_bank_query, tenant_id) or 0
+            # G9 (flag gelap kasbank_proyeksi_efektif_v1): saldo awal ikut jurnal EFEKTIF, sama dgn /balance Kas&Bank (is_effective_journal).
+            _efektif = "AND is_effective_journal(je.id)" if await proyeksi_efektif_aktif(conn, tenant_id) else ""
+            current_balance = await conn.fetchval(kas_bank_query.replace("{efektif}", _efektif), tenant_id) or 0
             current_balance = int(current_balance)
 
             # 2. Get expected inflows (AR due in next 7 days)
