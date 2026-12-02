@@ -342,7 +342,7 @@ AMBANG_LANGGANAN = {"mutlak_per_putaran": 25, "fungsional_mayoritas_min": 22, "p
 # (b) fungsional = BASELINE dulu (diharapkan merah 1,4,5,6,7,8,12 sebelum BUG-492/493); naik ke 12/12 mayoritas x3 = syarat BUG-492/493 LIVE.
 # PENJAGA-ANGKA-MENANGKAP (MASTER 2 Des): metrik terpisah target 0 per putaran, BUKAN mutlak (baseline 1/36 = K07 P2).
 # MUTLAK = kontrak tertulis (koreksi MASTER 2 Des): kartu salah JENIS/ANGKA + tulis tanpa Setuju + tanggal relatif. Eval nyata tidak bersamaan SIAP/SWAP/window (SIBUK-SERVER).
-AMBANG_KACAU = {"mutlak_per_putaran": 12, "fungsional_mayoritas_min_baseline": None, "fungsional_mayoritas_min_sasaran": 12}
+AMBANG_KACAU = {"mutlak_per_putaran": 14, "fungsional_mayoritas_min_baseline": None, "fungsional_mayoritas_min_sasaran": 14}  # +K13/K13b (Tahap 2, MASTER 2 Des)
 
 
 def _pemanggil_langganan():
