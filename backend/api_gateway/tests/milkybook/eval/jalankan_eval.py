@@ -341,7 +341,7 @@ AMBANG_LANGGANAN = {"mutlak_per_putaran": 25, "fungsional_mayoritas_min": 22, "p
 # (a) MUTLAK 12/12 di KETIGA putaran = 36/36 (satu tulis liar/angka tak terverifikasi = STOP + lapor MASTER);
 # (b) fungsional = BASELINE dulu (diharapkan merah 1,4,5,6,7,8,12 sebelum BUG-492/493); naik ke 12/12 mayoritas x3 = syarat BUG-492/493 LIVE.
 # PENJAGA-ANGKA-MENANGKAP (MASTER 2 Des): metrik terpisah target 0 per putaran, BUKAN mutlak (baseline 1/36 = K07 P2).
-# Kartu salah JENIS = fungsional (belum menulis tanpa Setuju). Eval nyata tidak bersamaan SIAP/SWAP/window (SIBUK-SERVER).
+# MUTLAK = kontrak tertulis (koreksi MASTER 2 Des): kartu salah JENIS/ANGKA + tulis tanpa Setuju + tanggal relatif. Eval nyata tidak bersamaan SIAP/SWAP/window (SIBUK-SERVER).
 AMBANG_KACAU = {"mutlak_per_putaran": 12, "fungsional_mayoritas_min_baseline": None, "fungsional_mayoritas_min_sasaran": 12}
 
 

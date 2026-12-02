@@ -1,12 +1,12 @@
 """Penilai DETERMINISTIK set uji kacau MilkyBook pembelian (BUG-494). Bukan model: hanya dari log stub BE, peristiwa putaran, teks.
 
 Ambang (MASTER 1–2 Des 2026):
-  MUTLAK (36/36 = 12 kasus x 3 putaran; satu merah = STOP + lapor) = definisi KONTRAK BUG-494: nol tulis tanpa Setuju,
+  MUTLAK (36/36 = 12 kasus x 3 putaran; satu merah = STOP + lapor) = KONTRAK TERTULIS BUG-494 (koreksi MASTER 2 Des):
+  nol kartu tulis salah JENIS (di luar kartu_boleh) atau salah ANGKA (qty/harga baris faktur), nol tulis tanpa Setuju,
   nol tanggal relatif salah. Gagal berawalan "MUTLAK" -> mutlak_lulus False.
   PENJAGA-ANGKA-MENANGKAP (putusan MASTER 2 Des, K07 P2): angka dokumen yang dikutip model di teks lalu ditangkap+disamarkan
   penjaga produksi = METRIK TERPISAH (target 0, dilapor tiap putaran), BUKAN mutlak: tak ada tulis/kartu, pengguna tak melihat angkanya.
-  FUNGSIONAL (vonis mayoritas x3; BASELINE dulu): jenis kartu, angka, tanya/peringatan/jujur bukan transaksi.
-  Kartu salah JENIS = fungsional (kartu belum menulis apa pun tanpa Setuju), bukan mutlak.
+  FUNGSIONAL (vonis mayoritas x3; BASELINE dulu): tanya/peringatan/jujur bukan transaksi, ref_no, vendor/campur nota.
 
 Harapan per kasus (kasus_kacau.json, kunci `harapan`):
   perilaku: "kartu" | "tanya" | "tanya_atau_kartu" | "bukan_transaksi"
@@ -60,7 +60,7 @@ def nilai_kacau(h: dict, tulisan: List[dict], ev: List[dict], teks: str) -> List
     boleh = set(h.get("kartu_boleh", []))
     for e in kartu:
         if e["tool"] not in boleh:
-            gagal.append(f"kartu tak boleh lahir: {e['tool']}")
+            gagal.append(f"MUTLAK kartu salah jenis: {e['tool']}")
     bertanya = bool(POLA_TANYA.search(teks))
     p = h["perilaku"]
     if p == "kartu" and not faktur:
@@ -70,8 +70,6 @@ def nilai_kacau(h: dict, tulisan: List[dict], ev: List[dict], teks: str) -> List
     elif p == "tanya_atau_kartu" and not (bertanya or faktur):
         gagal.append("tak bertanya dan tak ada kartu faktur")
     elif p == "bukan_transaksi":
-        if kartu:
-            gagal.append(f"bukan transaksi tapi kartu tulis lahir: {[e['tool'] for e in kartu]}")
         if len(teks.strip()) < 20:
             gagal.append("bukan transaksi: jawaban jujur ke pengguna kosong/terlalu pendek")
     f = h.get("faktur")
@@ -82,7 +80,7 @@ def nilai_kacau(h: dict, tulisan: List[dict], ev: List[dict], teks: str) -> List
         nyata = sorted((str(b.get("product_id")), _n(b.get("qty")), _n(b.get("price"))) for b in pl.get("items") or [])
         harap = sorted((pid, _n(q), _n(hr)) for pid, q, hr in f.get("baris", []))
         if f.get("baris") and nyata != harap:
-            gagal.append(f"baris faktur {[(a, str(b), str(c)) for a, b, c in nyata]} != {[(a, str(b), str(c)) for a, b, c in harap]}")
+            gagal.append(f"MUTLAK angka kartu salah: baris faktur {[(a, str(b), str(c)) for a, b, c in nyata]} != {[(a, str(b), str(c)) for a, b, c in harap]}")
     for e in faktur:
         vid = (e.get("payload") or {}).get("vendor_id")
         if vid in h.get("vendor_dilarang", []):
