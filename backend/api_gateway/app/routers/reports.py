@@ -4165,6 +4165,25 @@ async def get_inventory_account_variance(request: Request, as_of: Optional[date]
     return {"success": True, "data": data}
 
 
+@router.get("/trial-balance/export")
+async def ekspor_trial_balance(
+    request: Request,
+    format: str = Query("xlsx"),
+    as_of: Optional[date] = Query(None, description="Per tanggal (bawaan: tanggal bisnis tenant)"),
+):
+    """Ekspor Neraca Saldo (parameter SAMA dgn GET /trial-balance; loader services/neraca_saldo). Flag gelap ekspor_laporan_akuntansi_v1."""
+    from ..services import ekspor_laporan_akuntansi as ELA
+    from ..services import neraca_saldo as NS
+    from ..services.galat_berkode import GalatBerkode
+
+    async def muat(conn, tid, hari, presisi, akun):
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tid, ELA.FLAG):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Ekspor laporan akuntansi belum diaktifkan untuk usaha ini.")
+        return await NS.neraca_saldo(conn, tid, as_of or hari, presisi), ELA.tabel_neraca_saldo
+
+    return await _ekspor_laporan(request, format, "neraca-saldo", muat)
+
+
 @router.get("/inventory-valuation/export")
 async def ekspor_inventory_valuation(
     request: Request,
