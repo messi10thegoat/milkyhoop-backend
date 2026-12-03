@@ -62,6 +62,15 @@ async def rencana_cair(conn, ctx: dict, cheque_id, bank_account_id, tanggal, kun
                                 rp["bank_account_id"] if rp else None, c["cheque_number"])}
 
 
+def peringatan_cair(c, tanggal) -> list:
+    """MURNI (paritas: Accurate tak punya alur cair; pola SAP = peringatan, bukan blok). cheque_date = jatuh tempo giro."""
+    if c["cheque_date"] and tanggal < c["cheque_date"]:
+        return [{"code": "GIRO_CAIR_SEBELUM_JATUH_TEMPO",
+                 "message": f"Tanggal cair {tanggal:%d-%m-%Y} sebelum jatuh tempo giro {c['cheque_date']:%d-%m-%Y}; "
+                            "bank biasanya menolak giro sebelum jatuh tempo."}]
+    return []
+
+
 def baris_cair(nominal: Decimal, akun_bank, akun_giro, nomor: str) -> list:
     """MURNI: Dr Bank / Cr Giro Diterima sebesar nominal giro (dipakai penulis & pratinjau)."""
     return [{"account_id": akun_bank, "debit": nominal, "credit": 0, "memo": f"Pencairan giro {nomor}"},

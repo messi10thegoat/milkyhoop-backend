@@ -144,3 +144,20 @@ def test_izin_setara_persis_clear_bounce_dan_berjangkar():
     for baru, sumber in (("cairkan", "clear"), ("cairkan/preview", "clear"), ("tolak", "bounce"), ("tolak/preview", "bounce")):
         b, s = ent(baru), ent(sumber)
         assert b[0].startswith("^") and b[0].endswith("$") and b[1:] == s[1:], (baru, b, s)
+
+
+def test_peringatan_cair_sebelum_jatuh_tempo_bukan_blok():
+    c = {**LEMBAR, "cheque_date": date(2026, 12, 20)}
+    p = GA.peringatan_cair(c, date(2026, 12, 3))
+    assert [x["code"] for x in p] == ["GIRO_CAIR_SEBELUM_JATUH_TEMPO"] and "20-12-2026" in p[0]["message"]
+    assert GA.peringatan_cair(c, date(2026, 12, 20)) == []
+    r = run(GA.rencana_cair(Conn(c, dict(RP_OK)), CTX, "cek-1", "ba-1", date(2026, 12, 3)))
+    assert r["blocks"] == []  # penulis tetap boleh
+    assert '"peringatan": GA.peringatan_cair(c, body.tanggal)' in inspect.getsource(CH._pratinjau_cair)
+
+
+def test_penulis_jurnal_cheques_kolom_nyata():
+    s = inspect.getsource(CH.create_journal_entry)
+    assert "TO_CHAR($1::date, 'YYMM')" in s and "description" in s
+    for hantu in ("posted_by", "posted_at", "updated_by", "journal_date, memo,"):
+        assert hantu not in s, hantu

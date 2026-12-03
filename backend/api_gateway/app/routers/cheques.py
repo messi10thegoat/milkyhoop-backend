@@ -1664,7 +1664,7 @@ async def _pratinjau_cair(conn, ctx, cheque_id, body):
     ok = not r["blocks"]
     akun = await _nama_akun(conn, ctx["tenant_id"], [b["account_id"] for b in r["baris"]]) if ok else {}
     c = r["cheque"]
-    return {"action": "cairkan", "can_proceed": ok, "blocks": r["blocks"],
+    return {"action": "cairkan", "can_proceed": ok, "blocks": r["blocks"], "peringatan": GA.peringatan_cair(c, body.tanggal),
             "before": {"status": c["status"]}, "after": {"status": "cleared" if ok else c["status"]},
             "journals": [{"source_type": "CHEQUE_DEPOSIT", "journal_date": body.tanggal.isoformat(),
                           "lines": [{"account_code": akun[b["account_id"]]["account_code"], "account_name": akun[b["account_id"]]["name"],
