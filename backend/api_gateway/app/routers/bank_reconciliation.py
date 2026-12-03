@@ -440,16 +440,12 @@ async def get_session(request: Request, session_id: UUID):
             )
 
             # Compute ledger_balance from journal_lines (BankSync Rule 6)
-            ledger_balance = await conn.fetchval(
-                """
-                SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0)
-                FROM journal_lines jl
-                JOIN journal_entries je ON je.id = jl.journal_id
-                WHERE jl.account_id = (SELECT coa_id FROM bank_accounts WHERE id = $1)
-                AND je.status = 'POSTED'
-                """,
-                row["account_id"],
-            )
+            # Saldo buku = SATU definisi dgn /bank-accounts (jurnal efektif + tenant eksplisit, Law 16); Decimal sampai sen
+            ledger_balance = Decimal(str(await conn.fetchval(
+                f"""SELECT COALESCE(lb.ledger_balance, 0) FROM bank_accounts ba {SR.lateral_saldo_buku('$2')}
+                    WHERE ba.id = $1 AND ba.tenant_id = $2""",
+                row["account_id"], ctx["tenant_id"],
+            ) or 0))
 
             return {
                 "success": True,
@@ -465,7 +461,8 @@ async def get_session(request: Request, session_id: UUID):
                     "status": row["status"],
                     "cleared_balance": row["cleared_balance"],
                     "difference": row["difference"],
-                    "ledger_balance": int(ledger_balance) if ledger_balance else 0,
+                    "ledger_balance": float(ledger_balance),
+                    "ledger_balance_text": uang_text(ledger_balance),
                     "statistics": {
                         "total_statement_lines": stats["total_lines"] or 0,
                         "matched_count": stats["matched_count"] or 0,
