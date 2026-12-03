@@ -97,3 +97,23 @@ def test_rute_l2_l3_terdaftar_dan_izin_baca():
     from app.routers import bank_accounts as B
     for p in ("/laporan/arus-per-dokumen", "/laporan/arus-per-dokumen/export", "/laporan/beban-pembayaran", "/laporan/beban-pembayaran/export"):
         assert p in {r.path for r in B.router.routes} and f("/api/bank-accounts" + p, "GET") == ("kas_bank", "R")
+
+
+def test_koherensi_l2_sama_l1_per_arah_dan_l3_bagian_dari_keluar_l1():
+    rows = ROWS + [_r("b1", "BCA", 40, no="J6", src="RECEIVE_PAYMENT"), _r("b2", "Kas", -75, no="J7", src="EXPENSE")]
+    for arah in ("in", "out"):
+        l1, l2 = K.susun(arah, "ringkasan", rows), K.susun_per_sumber(arah, rows)
+        assert l1["total"] == l2["total"] and l1["jumlah_transaksi"] == l2["jumlah_transaksi"]
+        assert sum(b["total"] for b in l1["rekening"]) == l1["total"] == sum(s["total"] for s in l2["jenis"])
+    keluar = K.susun("out", "ringkasan", rows)["total"]                     # 115 = 40 (J2) + 75 (J7)
+    beban = K.susun_beban("ringkasan", [_b("a1", "6-1", "Listrik", 75, "J7"), _b("a2", "6-2", "Internet", 30, "J2")])
+    assert beban["total"] <= keluar                                          # Σ L3 (beban dari jurnal keluar) tak melebihi total keluar L1
+
+
+def test_ekspor_sama_dengan_layar_angka_mesin_dan_total():
+    from app.services.ekspor_laporan_persediaan import Angka
+    lap = K.susun("in", "rincian", ROWS)
+    _, baris, bawah = K.tabel(lap, 0)
+    sel = [c for r in baris for c in r if isinstance(c, Angka)]
+    assert sum(c.nilai for c in sel) == lap["total"]                          # sel angka mesin ekspor = angka layar (pola 28eb1496b)
+    assert ["Total", "185"] in bawah and len(baris) == sum(len(b["baris"]) for b in lap["rekening"])
