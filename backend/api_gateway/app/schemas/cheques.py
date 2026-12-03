@@ -15,6 +15,7 @@ Account Codes Used:
 - 2-10500: Giro Diberikan (Cheques Payable - Liability)
 """
 
+from .aksi_tersedia import AksiTersediaPeta
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional, List, Dict, Any, Literal
 from datetime import date, datetime
@@ -193,7 +194,7 @@ class ChequeDetail(BaseModel):
     # B1b (BE-BUTUH MILKYBOOK #2, aditif): teks uang server + aksi dihitung server + penerimaan asal
     amount_text: Optional[str] = None
     bounce_charges_text: Optional[str] = None
-    aksi_tersedia: List[str] = []
+    aksi_tersedia: AksiTersediaPeta = {}
     penerimaan: Optional[Dict[str, Any]] = None
 
 

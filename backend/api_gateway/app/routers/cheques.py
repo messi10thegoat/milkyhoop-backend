@@ -699,7 +699,7 @@ async def get_cheque(request: Request, cheque_id: UUID):
             from ..services.tenant_features import fitur_aktif as _fitur
             _pen = await _GA.info_penerimaan(conn, ctx["tenant_id"], row)
             _aksi = _GA.aksi_tersedia(row, _pen["payment_method"] if _pen else None,
-                                      _FLAG_GIRO in await _fitur(conn, ctx["tenant_id"])) if _pen else []
+                                      _FLAG_GIRO in await _fitur(conn, ctx["tenant_id"])) if _pen else {}
 
             return {
                 "success": True,

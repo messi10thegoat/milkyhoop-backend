@@ -44,16 +44,21 @@ def test_kode_giro_diteruskan_ke_blok_pratinjau():
 
 
 @pytest.mark.parametrize("c,metode,flag,harap", [
-    (B1A, "giro", True, ["cairkan", "tolak"]),
-    (B1A, "giro", False, []),
-    ({**B1A, "reference_type": None}, "giro", True, []),  # giro lama
-    ({**B1A, "status": "cleared"}, "giro", True, []),
-    ({**B1A, "status": "bounced"}, "giro", True, []),
-    (B1A, "bank_transfer", True, []),
-    ({**B1A, "cheque_type": "issued"}, "giro", True, []),
+    (B1A, "giro", True, {"cairkan": True, "tolak": True}),
+    (B1A, "giro", False, {}),
+    ({**B1A, "reference_type": None}, "giro", True, {}),  # giro lama
+    ({**B1A, "status": "cleared"}, "giro", True, {"cairkan": False, "tolak": False}),
+    ({**B1A, "status": "bounced"}, "giro", True, {"cairkan": False, "tolak": False}),
+    (B1A, "bank_transfer", True, {}),
+    ({**B1A, "cheque_type": "issued"}, "giro", True, {}),
 ])
 def test_aksi_tersedia(c, metode, flag, harap):
-    assert GA.aksi_tersedia(c, metode, flag) == harap
+    from app.schemas.aksi_tersedia import AksiTersedia
+    r = GA.aksi_tersedia(c, metode, flag)
+    assert {k: v["tersedia"] for k, v in r.items()} == harap and list(r) == list(harap)
+    for v in r.values():
+        AksiTersedia.model_validate(v)
+        assert (v["alasan"] is None) == v["tersedia"]
 
 
 def test_info_penerimaan_dan_detail_memakai_server():

@@ -123,12 +123,19 @@ async def batalkan_lembar_bila_void(conn, tid: str, payment_id) -> None:
            AND reference_id = $2 AND cheque_type = 'received' AND status = 'pending'""", tid, payment_id)
 
 
-def aksi_tersedia(c, metode_penerimaan, flag_nyala: bool) -> list:
-    """MURNI: aksi giro yang boleh ditampilkan FE (pola aksi_tersedia FPB). Hanya lembar B1a, pending, flag nyala."""
+def aksi_tersedia(c, metode_penerimaan, flag_nyala: bool) -> dict:
+    """MURNI, bentuk baku AksiTersediaPeta (schemas/aksi_tersedia): {} untuk lembar lama / flag mati / bukan giro penerimaan;
+    lembar B1a -> {"cairkan": .., "tolak": ..} dengan alasan server bila tak tersedia."""
+    from ..schemas.aksi_tersedia import aksi
     if (not flag_nyala or c["cheque_type"] != "received" or c["reference_type"] != "payment_receipt"
-            or metode_penerimaan != "giro" or c["status"] != "pending"):
-        return []
-    return ["cairkan", "tolak"]
+            or metode_penerimaan != "giro"):
+        return {}
+    st = c["status"]
+    if st == "pending":
+        return {"cairkan": aksi(True, None), "tolak": aksi(True, None)}
+    sudah = {"cleared": "Giro sudah dicairkan.", "bounced": "Giro sudah ditolak.", "cancelled": "Penerimaan giro sudah dibatalkan."}
+    alasan = sudah.get(st, f"Giro berstatus {st}.")
+    return {"cairkan": aksi(False, alasan), "tolak": aksi(False, alasan)}
 
 
 async def info_penerimaan(conn, tid: str, c) -> dict | None:
