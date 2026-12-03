@@ -86,6 +86,28 @@ async def jatuh_tempo(request: Request):
         return {"success": True, "data": data, **KB.ringkas_jatuh_tempo(data)}
 
 
+@router.get("/export")
+async def ekspor(request: Request, format: str = "xlsx", jatuh_tempo: bool = False):
+    """E3: ekspor daftar templat berulang (xlsx|csv); jatuh_tempo=true = hanya yang jatuh tempo (sama dengan /due). Data = perkaya yang SAMA."""
+    from ..services import ekspor_kasbank as EK
+    from ..services import kasbank_ekspor_daftar as KED
+    from ..services.uang_presisi import presisi_tenant
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv.", "field": "format"})
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        await KB.siap(conn, ctx["tenant_id"])
+        if jatuh_tempo:
+            rows = await conn.fetch(f"SELECT {KOLOM} FROM {KB.TABEL} WHERE tenant_id = $1 AND status = 'active' AND next_date <= $2 ORDER BY next_date, nama LIMIT $3",
+                                    ctx["tenant_id"], date.today(), EK.MAKS_BARIS + 1)
+        else:
+            rows = await conn.fetch(f"SELECT {KOLOM} FROM {KB.TABEL} WHERE tenant_id = $1 ORDER BY next_date NULLS LAST, nama LIMIT $2", ctx["tenant_id"], EK.MAKS_BARIS + 1)
+        data = await KB.perkaya(conn, ctx["tenant_id"], [_baris(r) for r in rows])
+        presisi = await presisi_tenant(conn, ctx["tenant_id"])
+    kolom, baris, bawah = KED.tabel_berulang(data, presisi, jatuh_tempo)
+    return EK.respons_ekspor(format, "berulang", "transaksi-berulang" + ("-jatuh-tempo" if jatuh_tempo else ""), kolom, baris, bawah)
+
+
 @router.get("/{templat_id}")
 async def rincian(request: Request, templat_id: UUID):
     ctx = get_user_context(request)

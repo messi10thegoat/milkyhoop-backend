@@ -2291,7 +2291,7 @@ async def get_session_summary(request: Request, session_id: UUID):
 
 
 @router.get("/sessions/{session_id}/report")
-async def get_session_report(request: Request, session_id: UUID, format: Literal["json", "csv"] = Query("json")):
+async def get_session_report(request: Request, session_id: UUID, format: Literal["json", "csv", "xlsx"] = Query("json")):
     """C3-laporan: Laporan Rekonsiliasi Bank (saldo koran + dalam perjalanan - belum cair = disesuaikan vs buku). READ ONLY."""
     from fastapi.responses import Response
 
@@ -2312,6 +2312,14 @@ async def get_session_report(request: Request, session_id: UUID, format: Literal
         cocok = await conn.fetch(KRL.SQL_TERCOCOK, session_id, tid)
         tak = await conn.fetch(KRL.SQL_TAK_COCOK, session_id, tid)
     lap = KRL.susun(dict(s), buku, belum, cocok, tak)
+    if format == "xlsx":      # E1: tabel bergrup + ringkasan; angka = laporan yang SAMA
+        from ..services import ekspor_kasbank as EK
+        from ..services import kasbank_ekspor_daftar as KED
+        from ..services.uang_presisi import presisi_tenant
+        async with pool.acquire() as conn:
+            presisi = await presisi_tenant(conn, tid)
+        kolom, baris, bawah = KED.tabel_rekon(lap, presisi)
+        return EK.respons_ekspor("xlsx", "rekonsiliasi", f"rekonsiliasi-{akhir}", kolom, baris, bawah)
     if format == "csv":
         return Response(KRL.csv_dari(lap), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="rekonsiliasi-{akhir}.csv"'})

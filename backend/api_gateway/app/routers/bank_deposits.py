@@ -83,6 +83,23 @@ async def daftar(request: Request, limit: int = Query(50, ge=1, le=200), offset:
         return {"success": True, "data": [_ringkas(r) for r in rows], "total": int(total), "limit": limit, "offset": offset}
 
 
+@router.get("/export")
+async def ekspor(request: Request, format: str = Query("xlsx")):
+    """E2: ekspor daftar setoran (xlsx|csv); baris & total = GET "" yang SAMA. 422 TERLALU_BANYAK >20000."""
+    from ..services import ekspor_kasbank as EK
+    from ..services import kasbank_ekspor_daftar as KED
+    from ..services.uang_presisi import presisi_tenant
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv.", "field": "format"})
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        await KS.siap(conn, ctx["tenant_id"])
+        rows = await conn.fetch(KS.SQL_DAFTAR, ctx["tenant_id"], EK.MAKS_BARIS + 1, 0)
+        presisi = await presisi_tenant(conn, ctx["tenant_id"])
+    kolom, baris, bawah = KED.tabel_setoran([_ringkas(r) for r in rows], presisi)
+    return EK.respons_ekspor(format, "setoran", "setoran-dana-belum-disetor", kolom, baris, bawah)
+
+
 @router.get("/{setoran_id}")
 async def rincian(request: Request, setoran_id: UUID):
     ctx = get_user_context(request)
