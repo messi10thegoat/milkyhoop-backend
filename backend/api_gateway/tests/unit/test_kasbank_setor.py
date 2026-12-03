@@ -25,9 +25,10 @@ def _baris(jumlah, nomor):
 class _CS(_C):
     """_C + flag C4/C1 + tabel + penampung + baris menunggu + item/batch. voided = bank_txn id yang di-void lewat rute Uang Masuk biasa."""
 
-    def __init__(self, *a, flag=True, tabel=True, tipe="ASSET", pending=(), **k):
+    def __init__(self, *a, flag=True, tabel=True, tipe="ASSET", pending=(), aktif=True, header=False, kandidat=(), tertahan=(), **k):
         super().__init__(*a, **k)
-        self.flag, self.tabel, self.tipe, self.pending = flag, tabel, tipe, list(pending)
+        self.flag, self.tabel, self.tipe, self.pending, self.aktif, self.header = flag, tabel, tipe, list(pending), aktif, header
+        self.kandidat, self.tertahan = list(kandidat), list(tertahan)
         self.sql, self.items, self.batch, self.voided = [], [], [], set()
         self.kunci = []
 
@@ -44,7 +45,7 @@ class _CS(_C):
     async def fetchrow(self, sql, *a):
         self.sql.append(sql)
         if sql == KS.SQL_PENAMPUNG:
-            return {"id": a[0], "name": "Dana Belum Disetor", "account_type": self.tipe} if a[0] == PEN else None
+            return {"id": a[0], "name": "Dana Belum Disetor", "account_type": self.tipe, "is_active": self.aktif, "is_header": self.header} if a[0] == PEN else None
         return await super().fetchrow(sql, *a)
 
     def _bebas(self):
@@ -57,6 +58,10 @@ class _CS(_C):
         if sql == KS.SQL_ITEM_DIPILIH:
             assert a[0] == T
             return [p for p in self._bebas() if p["line_id"] in a[2]]
+        if sql == KS.SQL_PENAMPUNG_KANDIDAT:
+            return self.kandidat
+        if sql == KS.SQL_TERTAHAN:
+            return [x for x in self.tertahan if x["account_id"] in a[1]]
         if "tax_codes" in sql:
             return []
         return await super().fetch(sql, *a)
@@ -231,8 +236,54 @@ def test_sql_dan_kabel_struktural():
         assert "tenant_id = $" in s
     app = Path(__file__).resolve().parents[2] / "app"
     src = (app / "routers" / "bank_deposits.py").read_text()
-    assert src.count("await KS.siap(") == 6 and "KT.rencana_tx_manual" not in src
+    assert src.count("await KS.siap(") == 7 and "KT.rencana_tx_manual" not in src
     pm = (app / "middleware" / "permission_middleware.py").read_text()
     assert len(re.findall(r'\^/api/bank-deposits', pm)) >= 5
-    assert {r.path for r in R.router.routes} >= {"", "/pending", "/{setoran_id}", "/preview", "/{setoran_id}/void"}
+    assert {r.path for r in R.router.routes} >= {"", "/pending", "/clearing-accounts", "/{setoran_id}", "/preview", "/{setoran_id}/void"}
     assert 'bank_deposits.router, prefix="/api/bank-deposits"' in (app / "main.py").read_text()
+
+
+def _kand(kode, nama, tipe="ASSET", aktif=True, header=False, bank=False):
+    return {"id": uuid4(), "account_code": kode, "name": nama, "account_type": tipe, "is_active": aktif, "is_header": header, "is_bank": bank}
+
+
+def test_daftar_penampung_sah_dan_total_tertahan_aturan_sama_dengan_validasi(monkeypatch):
+    ok1, ok2 = _kand("1-1900", "Dana Belum Disetor"), _kand("1-1901", "Kas Titipan")
+    tolak = {"PENAMPUNG_BUKAN_ASET": _kand("4-1000", "Penjualan", "REVENUE"), "PENAMPUNG_HEADER": _kand("1-0000", "Aset", header=True),
+             "PENAMPUNG_NONAKTIF": _kand("1-1999", "Lama", aktif=False), "PENAMPUNG_AKUN_BANK": _kand("1-1100", "BCA", bank=True)}
+    um = _kand("1-2400", "Uang Muka Pelanggan")
+
+    async def um_kode(conn, tid, ids):
+        return {"1-2400"}
+    monkeypatch.setattr(KS, "uang_muka_kode", um_kode)
+    c = _CS(kandidat=[ok1, ok2, um, *tolak.values()], tertahan=[{"account_id": ok1["id"], "total": D("500000"), "jumlah_item": 2}])
+    out = run(KS.penampung_sah(c, T))
+    assert [x["account_code"] for x in out] == ["1-1900", "1-1901"]                                  # hanya yang sah, urut kode
+    assert (out[0]["total"], out[0]["total_text"], out[0]["jumlah_item"]) == (500000, "500.000", 2)
+    assert (out[1]["total"], out[1]["jumlah_item"]) == (0, 0)                                          # tanpa tertahan = 0
+    for kode, a in tolak.items():                  # SATU sumber aturan: validasi tulis menolak dengan kode yang sama dan tak ada di daftar
+        assert KS.alasan_penampung(a, a["is_bank"])[0] == kode
+    assert KS.alasan_penampung(ok1, False) is None
+
+
+@pytest.mark.parametrize("kw,kode", [({"tipe": "REVENUE"}, "PENAMPUNG_BUKAN_ASET"), ({"header": True}, "PENAMPUNG_HEADER"), ({"aktif": False}, "PENAMPUNG_NONAKTIF")])
+def test_validasi_tulis_header_nonaktif_dan_bukan_aset(kw, kode):
+    b = _akun("bank", 10 ** 6, nama="BCA")
+    p = [_baris(300000, "RCV-1")]
+    assert _kode(run(_rencana(_CS([b], pending=p, **kw), b, [p[0]["line_id"]], True))) == [kode]
+
+
+def test_validasi_tulis_akun_uang_muka_ditolak(monkeypatch):
+    async def um_kode(conn, tid, ids):
+        return {"X"}
+    monkeypatch.setattr(KS, "uang_muka_kode", um_kode)
+    b = _akun("bank", 10 ** 6, nama="BCA")
+    p = [_baris(300000, "RCV-1")]
+    assert _kode(run(_rencana(_CS([b], pending=p), b, [p[0]["line_id"]], True))) == ["PENAMPUNG_UANG_MUKA"]
+
+
+def test_sql_daftar_setoran_paginasi_nama_dan_tenant():
+    s = KS.SQL_DAFTAR
+    assert "LIMIT $2 OFFSET $3" in s and "b.tenant_id = $1" in s and "bank_nama" in s and "penampung_nama" in s and "jumlah_item" in s
+    assert "ba.tenant_id = b.tenant_id" in s and "c.tenant_id = b.tenant_id" in s and "tenant_id = $1" in KS.SQL_DAFTAR_TOTAL
+    assert "GROUP BY jl.account_id" in KS.SQL_TERTAHAN and "is_effective_journal" in KS.SQL_TERTAHAN and "i.aktif" in KS.SQL_TERTAHAN

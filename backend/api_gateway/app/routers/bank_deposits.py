@@ -41,9 +41,13 @@ class BatalSetor(BaseModel):
 
 
 def _ringkas(r) -> dict:
-    return {"id": str(r["id"]), "nomor": r["nomor"], "bank_account_id": str(r["bank_account_id"]), "clearing_account_id": str(r["clearing_account_id"]),
-            "deposit_date": r["deposit_date"].isoformat(), "total": int(r["total"]), "memo": r["memo"],
-            "status": "void" if r["status"] == "void" or r["bt_status"] == "VOIDED" else "posted", "bank_transaction_id": str(r["bank_transaction_id"])}
+    from ..services.teks_giro_anggaran import uang_text
+    o = {"id": str(r["id"]), "nomor": r["nomor"], "bank_account_id": str(r["bank_account_id"]), "clearing_account_id": str(r["clearing_account_id"]),
+         "deposit_date": r["deposit_date"].isoformat(), "total": int(r["total"]), "total_text": uang_text(int(r["total"])), "memo": r["memo"],
+         "status": "void" if r["status"] == "void" or r["bt_status"] == "VOIDED" else "posted", "bank_transaction_id": str(r["bank_transaction_id"])}
+    if "jumlah_item" in r.keys():
+        o.update(jumlah_item=int(r["jumlah_item"]), bank_nama=r["bank_nama"], penampung_nama=r["penampung_nama"])
+    return o
 
 
 @router.get("/pending")
@@ -59,14 +63,24 @@ async def menunggu(request: Request, clearing_account_id: UUID = Query(...)):
             return {"success": True, "data": data, "total": sum(x["jumlah"] for x in data)}
 
 
+@router.get("/clearing-accounts")
+async def akun_penampung(request: Request):
+    """Akun yang SAH jadi penampung (aset non-bank; aturan SAMA dengan validasi setoran) + total tertahan per akun dari jurnal."""
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction():
+            await KS.siap(conn, ctx["tenant_id"])
+            return {"success": True, "data": await KS.penampung_sah(conn, ctx["tenant_id"])}
+
+
 @router.get("")
-async def daftar(request: Request):
+async def daftar(request: Request, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
     ctx = get_user_context(request)
     async with (await get_pool()).acquire() as conn:
         await KS.siap(conn, ctx["tenant_id"])
-        rows = await conn.fetch(f"SELECT b.*, bt.status AS bt_status FROM {KS.BATCH} b JOIN bank_transactions bt ON bt.id = b.bank_transaction_id AND bt.tenant_id = b.tenant_id "
-                                "WHERE b.tenant_id = $1 ORDER BY b.deposit_date DESC, b.created_at DESC", ctx["tenant_id"])
-        return {"success": True, "data": [_ringkas(r) for r in rows]}
+        rows = await conn.fetch(KS.SQL_DAFTAR, ctx["tenant_id"], limit, offset)
+        total = await conn.fetchval(KS.SQL_DAFTAR_TOTAL, ctx["tenant_id"])
+        return {"success": True, "data": [_ringkas(r) for r in rows], "total": int(total), "limit": limit, "offset": offset}
 
 
 @router.get("/{setoran_id}")

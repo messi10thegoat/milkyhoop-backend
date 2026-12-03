@@ -18,7 +18,10 @@ BATCH, ITEM = "bank_deposit_batches", "bank_deposit_items"
 SQL_FLAG = "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)"
 SQL_TABEL = f"SELECT to_regclass('public.{BATCH}') IS NOT NULL AND to_regclass('public.{ITEM}') IS NOT NULL"
 SQL_KUNCI = "SELECT pg_advisory_xact_lock(hashtext($1))"
-SQL_PENAMPUNG = "SELECT id, name, account_type FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2"
+SQL_PENAMPUNG = "SELECT id, name, account_type, is_active, is_header FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2"
+SQL_PENAMPUNG_KANDIDAT = """SELECT c.id, c.account_code, c.name, c.account_type, c.is_active, c.is_header,
+  EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.coa_id = c.id AND ba.tenant_id = c.tenant_id) AS is_bank
+FROM chart_of_accounts c WHERE c.tenant_id = $1 ORDER BY c.account_code"""
 SQL_LEPAS_MALAS = f"""UPDATE {ITEM} i SET aktif = false FROM {BATCH} b JOIN bank_transactions bt ON bt.id = b.bank_transaction_id AND bt.tenant_id = b.tenant_id
 WHERE i.batch_id = b.id AND i.tenant_id = $1 AND i.aktif AND bt.status = 'VOIDED'"""
 # penerimaan menunggu = baris DEBIT jurnal efektif pada akun penampung tanpa item aktif (jurnal pembalik tak efektif: reversal_of_id)
@@ -27,6 +30,15 @@ WHERE jl.account_id = $2 AND jl.debit > 0 AND NOT EXISTS (SELECT 1 FROM {ITEM} i
 _KOLOM = "SELECT jl.id AS line_id, jl.debit AS jumlah, je.id AS jurnal_id, je.journal_date, je.journal_number, je.source_type, je.source_id, je.description "
 SQL_MENUNGGU = _KOLOM + _MENUNGGU + " ORDER BY je.journal_date, je.journal_number, jl.line_number"
 SQL_ITEM_DIPILIH = _KOLOM + _MENUNGGU + " AND jl.id = ANY($3::uuid[]) ORDER BY je.journal_date, je.journal_number, jl.line_number"
+SQL_TERTAHAN = ("SELECT jl.account_id, COALESCE(SUM(jl.debit), 0) AS total, COUNT(*) AS jumlah_item "
+                + _MENUNGGU.replace("jl.account_id = $2", "jl.account_id = ANY($2::uuid[])") + " GROUP BY jl.account_id")
+SQL_DAFTAR = (f"SELECT b.*, bt.status AS bt_status, ba.account_name AS bank_nama, c.name AS penampung_nama, "
+              f"(SELECT COUNT(*) FROM {ITEM} i WHERE i.batch_id = b.id AND i.tenant_id = b.tenant_id) AS jumlah_item "
+              f"FROM {BATCH} b JOIN bank_transactions bt ON bt.id = b.bank_transaction_id AND bt.tenant_id = b.tenant_id "
+              "JOIN bank_accounts ba ON ba.id = b.bank_account_id AND ba.tenant_id = b.tenant_id "
+              "LEFT JOIN chart_of_accounts c ON c.id = b.clearing_account_id AND c.tenant_id = b.tenant_id "
+              "WHERE b.tenant_id = $1 ORDER BY b.deposit_date DESC, b.created_at DESC LIMIT $2 OFFSET $3")
+SQL_DAFTAR_TOTAL = f"SELECT COUNT(*) FROM {BATCH} WHERE tenant_id = $1"
 SQL_BATCH_INS = (f"INSERT INTO {BATCH} (id, tenant_id, nomor, bank_account_id, clearing_account_id, deposit_date, total, memo, bank_transaction_id, created_by) "
                  "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
 SQL_ITEM_INS = (f"INSERT INTO {ITEM} (tenant_id, batch_id, journal_line_id, amount, source_type, source_id, memo) VALUES ($1,$2,$3,$4,$5,$6,$7)")
@@ -55,8 +67,22 @@ async def siap(conn, tid: str) -> None:
         raise galat("SETORAN_TABEL_BELUM_ADA", 503)
 
 
+def alasan_penampung(a, is_bank: bool):
+    """SATU sumber aturan akun penampung (validasi tulis DAN daftar clearing-accounts). None = sah; selain itu (kode, status, pesan).
+    a = baris akun (name, account_type, is_active, is_header)."""
+    if a["account_type"] != "ASSET":
+        return "PENAMPUNG_BUKAN_ASET", 400, f"Akun penampung harus akun aset (mis. Dana Belum Disetor); {a['name']} bukan akun aset."
+    if a["is_header"]:
+        return "PENAMPUNG_HEADER", 400, f"{a['name']} adalah akun induk (header); pilih akun penampung yang bisa dipakai transaksi."
+    if not a["is_active"]:
+        return "PENAMPUNG_NONAKTIF", 400, f"{a['name']} nonaktif; aktifkan dulu atau pilih akun penampung lain."
+    if is_bank:
+        return "PENAMPUNG_AKUN_BANK", 400, f"{a['name']} adalah rekening kas/bank; pakai akun penampung terpisah (bukan rekening)."
+    return None
+
+
 async def periksa_penampung(conn, tid: str, akun_id, bl: Blok, KT) -> None:
-    """Akun penampung WAJIB aset non-bank: tolak tak ditemukan, bukan ASSET (AR/pendapatan/dst), dan CoA milik rekening kas/bank."""
+    """Akun penampung WAJIB aset non-bank (aturan: alasan_penampung): tolak tak ditemukan/bukan ASSET/header/nonaktif/rekening kas-bank/uang muka."""
     try:
         uid = akun_id if isinstance(akun_id, UUID) else UUID(str(akun_id))
     except (ValueError, TypeError):
@@ -65,10 +91,34 @@ async def periksa_penampung(conn, tid: str, akun_id, bl: Blok, KT) -> None:
     a = await conn.fetchrow(SQL_PENAMPUNG, uid, tid)
     if not a:
         bl.galat("PENAMPUNG_TIDAK_DITEMUKAN", 404, "Akun penampung tidak ditemukan di usaha ini.")
-    elif a["account_type"] != "ASSET":
-        bl.galat("PENAMPUNG_BUKAN_ASET", 400, f"Akun penampung harus akun aset (mis. Dana Belum Disetor); {a['name']} bukan akun aset.")
-    elif await conn.fetchrow(KT.SQL_REKENING_DARI_COA, uid, tid):
-        bl.galat("PENAMPUNG_AKUN_BANK", 400, f"{a['name']} adalah rekening kas/bank; pakai akun penampung terpisah (bukan rekening).")
+        return
+    is_bank = bool(await conn.fetchrow(KT.SQL_REKENING_DARI_COA, uid, tid))
+    x = alasan_penampung(a, is_bank)
+    if x:
+        bl.galat(*x)
+    elif await uang_muka_kode(conn, tid, [uid]):
+        bl.galat("PENAMPUNG_UANG_MUKA", 400, f"{a['name']} adalah akun Uang Muka Pelanggan; tidak bisa dipakai sebagai akun penampung.")
+
+
+async def uang_muka_kode(conn, tid: str, ids) -> set:
+    from .pagar_uang_muka import akun_uang_muka_tersentuh
+    return {r["account_code"] for r in await akun_uang_muka_tersentuh(conn, tid, list(ids))}
+
+
+async def penampung_sah(conn, tid: str) -> list:
+    """Daftar akun yang SAH jadi penampung (aturan SAMA dengan periksa_penampung) + total tertahan per akun dari jurnal efektif."""
+    from .teks_giro_anggaran import uang_text
+    await conn.execute(SQL_LEPAS_MALAS, tid)
+    kand = [r for r in await conn.fetch(SQL_PENAMPUNG_KANDIDAT, tid) if alasan_penampung(r, r["is_bank"]) is None]
+    um = await uang_muka_kode(conn, tid, [r["id"] for r in kand])
+    kand = [r for r in kand if r["account_code"] not in um]
+    t = {r["account_id"]: r for r in await conn.fetch(SQL_TERTAHAN, tid, [r["id"] for r in kand])} if kand else {}
+    out = []
+    for r in kand:
+        x = t.get(r["id"])
+        tot = int(x["total"]) if x else 0
+        out.append({"id": str(r["id"]), "account_code": r["account_code"], "name": r["name"], "total": tot, "total_text": uang_text(tot), "jumlah_item": int(x["jumlah_item"]) if x else 0})
+    return out
 
 
 async def menunggu(conn, tid: str, clearing_id) -> list:

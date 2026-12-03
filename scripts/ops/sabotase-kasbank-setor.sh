@@ -14,8 +14,10 @@ K=app/services/kasbank_setor.py; B=app/routers/bank_deposits.py; P=app/middlewar
 printf "%-44s %s\n" "kontrol:" "$(run)"
 sab s1-flag-diabaikan $K 'if (await conn.fetchval(SQL_FLAG, tid, FLAG)) is not True:' 'if False:'
 sab s2-tabel-tak-dicek $K 'if (await conn.fetchval(SQL_TABEL)) is not True:' 'if False:'
-sab s3-penampung-bukan-aset-lolos $K 'elif a["account_type"] != "ASSET":' 'elif False:'
-sab s4-penampung-rekening-bank-lolos $K 'elif await conn.fetchrow(KT.SQL_REKENING_DARI_COA, uid, tid):' 'elif False:'
+sab s3-penampung-bukan-aset-lolos $K 'if a["account_type"] != "ASSET":' 'if False:'
+sab s4-penampung-rekening-bank-lolos $K '    if is_bank:
+        return "PENAMPUNG_AKUN_BANK"' '    if False:
+        return "PENAMPUNG_AKUN_BANK"'
 sab s5-tanpa-kunci-penasihat $K '        await conn.execute(SQL_KUNCI, f"BANK_DEPOSIT:{clearing_id}")' '        pass'
 sab s6-item-aktif-diabaikan-di-sql $K 'i.tenant_id = $1 AND i.aktif)' 'i.tenant_id = $1)'
 sab s7-jurnal-tak-efektif-ikut $K ' AND is_effective_journal(je.id)' ''
@@ -34,4 +36,12 @@ sab s16-buat-tanpa-pagar-flag $B '            await KS.siap(conn, ctx["tenant_id
             r = await _rencana' '            r = await _rencana'
 sab s17-izin-void-hilang $P '    (r"^/api/bank-deposits/[^/]+/void$", ["POST"], "kas_bank", "V"),' ''
 sab s18-router-tak-terpasang $M '    bank_deposits.router, prefix="/api/bank-deposits", tags=["bank-deposits"]' '    bank_transfers.router, prefix="/api/bank-deposits-x", tags=["bank-deposits"]'
+sab s19-header-lolos $K 'if a["is_header"]:' 'if False:'
+sab s20-nonaktif-lolos $K 'if not a["is_active"]:' 'if False:'
+sab s21-daftar-tak-pakai-aturan $K 'if alasan_penampung(r, r["is_bank"]) is None]' 'if True]'
+sab s22-daftar-uang-muka-ikut $K 'kand = [r for r in kand if r["account_code"] not in um]' 'kand = kand'
+sab s23-total-tertahan-nol $K 'tot = int(x["total"]) if x else 0' 'tot = 0'
+sab s24-daftar-tanpa-paginasi $K 'LIMIT $2 OFFSET $3")' '")'
+sab s25-rute-clearing-hilang $B '@router.get("/clearing-accounts")' '@router.get("/clearing-accounts-x")'
+sab s26-validasi-uang-muka-hilang $K 'elif await uang_muka_kode(conn, tid, [uid]):' 'elif False:'
 printf "%-44s %s\n" "pulih:" "$(run)"
