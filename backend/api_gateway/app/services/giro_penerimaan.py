@@ -70,4 +70,8 @@ async def catat_lembar_giro(conn, ctx: dict, body, payment_id, payment_number: s
         body.customer_id, body.customer_name, payment_id, payment_number, body.payment_date, journal_id, body.notes,
         ctx.get("user_id"),
     )
+    # Giro r2: pemicu V058 hanya AFTER UPDATE -> baris riwayat pembuatan ditulis aplikasi (tanpa DDL)
+    await conn.execute(
+        """INSERT INTO cheque_status_history (cheque_id, old_status, new_status, changed_by, notes, journal_id)
+           VALUES ($1, NULL, 'pending', $2, 'Giro diterima', $3)""", cid, ctx.get("user_id"), journal_id)
     return str(cid)

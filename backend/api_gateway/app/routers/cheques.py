@@ -370,7 +370,7 @@ async def list_cheques(
             total = await conn.fetchval(count_query, *params)
 
             query = f"""
-                SELECT id, cheque_number, cheque_date, bank_name, cheque_type,
+                SELECT id, cheque_number, cheque_date, bank_name, cheque_type, received_date, issued_date,
                        amount, party_name, status, reference_number,
                        (cheque_date - CURRENT_DATE) as days_until_due
                 FROM cheques
@@ -395,6 +395,8 @@ async def list_cheques(
                     "status": row["status"],
                     "reference_number": row["reference_number"],
                     "days_until_due": row["days_until_due"],
+                    "received_date": row["received_date"],  # Giro r2: kolom 'Tgl. diterima'
+                    "issued_date": row["issued_date"],
                 }
                 for row in rows
             ]
@@ -1752,7 +1754,7 @@ async def tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroRequest):
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"CHEQUE_TOLAK:{cheque_id}")
             r, rv = await _rencana_tolak_lengkap(conn, ctx, cheque_id, body.alasan, kunci=True)
             _naikkan_blok(r["blocks"])
-            hasil = await RP._tulis_void_pembayaran(conn, ctx, r["penerimaan"]["id"], r["alasan"], rv)
+            hasil = await RP._tulis_void_pembayaran(conn, ctx, r["penerimaan"]["id"], r["alasan"], rv, lewati_lembar_giro=True)
             await GA.tandai_tolak(conn, r["cheque"], r["alasan"], rv["hari_ini"], UUID(hasil["data"]["void_journal_id"]))
             return {"success": True, "message": "Giro ditolak; penerimaan dibatalkan",
                     "data": {"id": str(cheque_id), "status": "bounced", "payment_void": hasil["data"]}}

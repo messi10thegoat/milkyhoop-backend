@@ -161,3 +161,14 @@ def test_penulis_jurnal_cheques_kolom_nyata():
     assert "TO_CHAR($1::date, 'YYMM')" in s and "description" in s
     for hantu in ("posted_by", "posted_at", "updated_by", "journal_date, memo,"):
         assert hantu not in s, hantu
+
+
+def test_tolak_melewati_pembatalan_lembar_riwayat_pending_ke_bounced():
+    assert "lewati_lembar_giro=True" in inspect.getsource(CH.tolak_giro)
+    w = inspect.getsource(RP._tulis_void_pembayaran)
+    assert 'if payment.get("payment_method") == "giro" and not lewati_lembar_giro:' in w and "lewati_lembar_giro: bool = False" in w
+
+
+def test_daftar_giro_tanggal_terima_dan_beri():
+    s = inspect.getsource(CH.list_cheques)
+    assert "cheque_type, received_date, issued_date," in s and '"received_date": row["received_date"]' in s

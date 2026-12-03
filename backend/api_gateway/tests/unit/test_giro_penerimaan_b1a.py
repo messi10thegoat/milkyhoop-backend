@@ -35,6 +35,9 @@ class Conn:
         assert "FROM chart_of_accounts" in sql and a[1] == "giro-coa"
         return self.akun
 
+    async def execute(self, sql, *a):
+        self.riwayat = getattr(self, "riwayat", []) + [(sql, a)]
+
     async def fetchval(self, sql, *a):
         if sql.lstrip().startswith("INSERT INTO cheques"):
             self.sisip.append(a)
@@ -125,6 +128,7 @@ def test_lembar_giro_ditautkan_ke_penerimaan_dan_jurnal():
     b.customer_name = "Toko"
     cid = _jalan(G.catat_lembar_giro(c, {"tenant_id": "t", "user_id": "u"}, b, "rp-1", "RCV-1", "jr-1"))
     a = c.sisip[0]
+    assert "INSERT INTO cheque_status_history" in c.riwayat[0][0] and "NULL, 'pending'" in c.riwayat[0][0] and c.riwayat[0][1] == ("cek-1", "u", "jr-1")
     assert cid == "cek-1" and a[1] == "GR-001" and a[2] == date(2027, 1, 10) and a[7] == "rp-1" and a[8] == "RCV-1" and a[10] == "jr-1"
     with pytest.raises(GalatBerkode):
         _jalan(G.catat_lembar_giro(c, {"tenant_id": "t"}, b, "rp-1", "RCV-1", None))

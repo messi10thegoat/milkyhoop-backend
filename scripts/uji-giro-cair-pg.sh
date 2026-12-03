@@ -56,6 +56,19 @@ async def main():
     assert [(l["account_id"], l["debit"], l["credit"]) for l in ln] == [(bca, Decimal("20000"), 0), (giro, 0, Decimal("20000"))], ln
     assert bt and bt["amount"] == Decimal("20000") and bt["bank_account_id"] == ba, bt
     print("cair:", d)
+    # Giro r2: riwayat pembuatan (ditulis aplikasi) + tolak tanpa status antara (pemicu V058 nyata)
+    from types import SimpleNamespace as NS
+    from app.services.giro_penerimaan import catat_lembar_giro
+    from app.schemas.receive_payments import GiroPenerimaanInput
+    body = NS(giro=GiroPenerimaanInput(nomor="UJI-GR-003", tanggal_jatuh_tempo=date(2026,12,20), bank="BCA"), total_amount=Decimal("5000"),
+              customer_id=None, customer_name="Toko", payment_date=date(2026,12,3), notes=None)
+    cid = await catat_lembar_giro(c, ctx, body, rp, "RCV-U1", jr)
+    lembar = await c.fetchrow("SELECT * FROM cheques WHERE id=$1", uuid.UUID(cid))
+    async with c.transaction():
+        await GA.tandai_tolak(c, lembar, "Dana kurang", date(2026,12,4), None)
+    h = [(x["old_status"], x["new_status"]) for x in await c.fetch("SELECT old_status,new_status FROM cheque_status_history WHERE cheque_id=$1 ORDER BY changed_at, (old_status IS NOT NULL)", uuid.UUID(cid))]
+    assert h == [(None, "pending"), ("pending", "bounced")], h
+    print("riwayat:", h)
     print("GIRO CAIR UJI: LULUS")
 asyncio.run(main())
 PY

@@ -77,8 +77,12 @@ async def test_kartu_stok_tanpa_filter_perilaku_lama_plus_kolom_gudang(monkeypat
     u = utama(c)
     assert "LEFT JOIN warehouses w ON w.id = il.warehouse_id AND w.tenant_id = il.tenant_id" in u and "w.name AS warehouse_name" in u and "LIMIT $3 OFFSET $4" in u
     assert r["data"][0]["warehouse_name"] == "Transit" and r["data"][0]["quantity_balance"] == 8
-    assert r["saldo_awal"] == 0 and r["ringkasan"] is None and r["filter"] == {"warehouse_id": None, "date_from": None, "date_to": None}
-    assert not any("AS masuk" in s or re.search(r"movement_date < \$\d", s) for s in c.sql)              # tanpa filter: nol kueri tambahan
+    assert r["saldo_awal"] == 0 and r["filter"] == {"warehouse_id": None, "date_from": None, "date_to": None}
+    # Kartu Stok 'Semua' (MASTER 3 Des): ringkasan SELALU ada, sejak awal: saldo awal 0, saldo akhir = Σ masuk - Σ keluar seluruh riwayat
+    assert {k: v for k, v in r["ringkasan"].items() if not k.endswith("_text")} == {"saldo_awal": D("0"), "total_masuk": D("30"), "total_keluar": D("12"), "saldo_akhir": D("18")}
+    rg = [s for s in c.sql if "AS masuk" in s]
+    assert len(rg) == 1 and rg[0].endswith("WHERE il.product_id = $1 AND il.tenant_id = $2")  # saringan SAMA dengan baris (tanpa filter)
+    assert not any(re.search(r"movement_date < \$\d", s) for s in c.sql)              # tanpa tanggal mulai: tak ada kueri saldo awal
     sejajar(c)
 
 

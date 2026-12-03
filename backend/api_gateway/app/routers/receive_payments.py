@@ -3067,7 +3067,7 @@ async def _rencana_void_pembayaran(conn, ctx, payment_id, reason, wajib_alasan: 
             "orig_bt": orig_bt, "alokasi": alokasi, "hari_ini": hari_ini}
 
 
-async def _tulis_void_pembayaran(conn, ctx, payment_id, reason: str, r: dict) -> dict:
+async def _tulis_void_pembayaran(conn, ctx, payment_id, reason: str, r: dict, lewati_lembar_giro: bool = False) -> dict:
     """PENULIS void (isi lama dipindah utuh). Di transaksi PEMANGGIL; satu-satunya penulis untuk /void dan pratinjau."""
     payment, _lepas, hari_ini = r["payment"], r["lepas"], r["hari_ini"]
     # Create reversal journal
@@ -3278,7 +3278,7 @@ async def _tulis_void_pembayaran(conn, ctx, payment_id, reason: str, r: dict) ->
         reason,
     )
 
-    if payment.get("payment_method") == "giro":  # B1b: lembar giro pending ikut batal (tolak menimpanya jadi bounced)
+    if payment.get("payment_method") == "giro" and not lewati_lembar_giro:  # B1b: lembar giro pending ikut batal; tolak giro melewatinya (riwayat pending->bounced) (tolak menimpanya jadi bounced)
         from ..services.giro_aksi import batalkan_lembar_bila_void
         await batalkan_lembar_bila_void(conn, ctx["tenant_id"], payment_id)
 

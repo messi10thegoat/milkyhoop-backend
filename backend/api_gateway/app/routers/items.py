@@ -3637,12 +3637,12 @@ async def get_item_history(
             awal_sql = (f"SELECT COALESCE(SUM(COALESCE(il.quantity_in, 0) - COALESCE(il.quantity_out, 0)), 0) FROM inventory_ledger il "
                         f"WHERE {' AND '.join(awal)} AND il.movement_date < ${len(awal_params)}")
             saldo_awal = Decimal(str(await conn.fetchval(awal_sql, *awal_params) or 0))
-        ringkasan = None
-        if wid or df or dt:
-            rg = await conn.fetchrow(f"SELECT COALESCE(SUM(il.quantity_in), 0) AS masuk, COALESCE(SUM(il.quantity_out), 0) AS keluar "
-                                     f"FROM inventory_ledger il WHERE {where}", *params)
-            masuk, keluar = Decimal(str(rg["masuk"])), Decimal(str(rg["keluar"]))
-            ringkasan = {"saldo_awal": saldo_awal, "total_masuk": masuk, "total_keluar": keluar, "saldo_akhir": saldo_awal + masuk - keluar}
+        # Kartu Stok 'Semua' (MASTER 3 Des, pola Accurate/QBO): ringkasan SELALU ada; tanpa filter = sejak awal (saldo awal 0),
+        # dari saringan & ledger yang SAMA dengan baris.
+        rg = await conn.fetchrow(f"SELECT COALESCE(SUM(il.quantity_in), 0) AS masuk, COALESCE(SUM(il.quantity_out), 0) AS keluar "
+                                 f"FROM inventory_ledger il WHERE {where}", *params)
+        masuk, keluar = Decimal(str(rg["masuk"])), Decimal(str(rg["keluar"]))
+        ringkasan = {"saldo_awal": saldo_awal, "total_masuk": masuk, "total_keluar": keluar, "saldo_akhir": saldo_awal + masuk - keluar}
 
         # Get stock movements from inventory_ledger with counterparty info
         # f-string: kosakata ledger disisipkan (dulu string BIASA -> "{sql_daftar(...)}" terkirim mentah -> 500)
@@ -3747,7 +3747,7 @@ async def get_item_history(
             "limit": limit,
             "has_more": (offset + limit) < (total or 0),
             "saldo_awal": saldo_awal,
-            "ringkasan": ringkasan,  # K9: null bila tanpa filter gudang/periode
+            "ringkasan": ringkasan,  # K9: selalu ada (tanpa filter = sejak awal)
             "filter": {"warehouse_id": str(wid) if wid else None, "date_from": df.isoformat() if df else None, "date_to": dt.isoformat() if dt else None},
             "item": {
                 "id": str(item["id"]),

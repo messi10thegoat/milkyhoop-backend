@@ -137,6 +137,8 @@ class ChequeItem(BaseModel):
     status: str
     reference_number: Optional[str] = None
     days_until_due: Optional[int] = None
+    received_date: Optional[date] = None
+    issued_date: Optional[date] = None
 
 
 class ChequeDetail(BaseModel):
