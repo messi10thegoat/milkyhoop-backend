@@ -329,6 +329,10 @@ class SessionDetail(BaseModel):
     # Ledger balance from journal_lines (BankSync Rule 6)
     ledger_balance: Optional[float] = None  # saldo buku jurnal efektif sampai sen (= /bank-accounts)
     ledger_balance_text: Optional[str] = None
+    cleared_balance_signed: Optional[float] = None  # Σ baris tercocok bertanda (kredit +, debit −)
+    can_complete: bool = False  # penentu SAMA dgn POST /complete (services/rekon_selisih)
+    blocked_code: Optional[str] = None
+    blocked_message: Optional[str] = None
 
     # Status
     status: Literal["in_progress", "completed", "cancelled"]

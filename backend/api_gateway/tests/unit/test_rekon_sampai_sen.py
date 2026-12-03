@@ -22,7 +22,7 @@ class _Conn:
         if "as cleared_balance" in sql:
             return {"cleared_balance": 0, "cleared_count": 0, "total_lines": 2}
         if "statement_ending_balance" in sql:
-            return {"statement_ending_balance": 0}
+            return {"tenant_id": "t", "statement_beginning_balance": 0, "statement_ending_balance": 0}
         if "FROM reconciliation_sessions" in sql:
             return {"status": "in_progress", "account_id": UUID(int=9)}
         if "COUNT(*)" in sql:
@@ -106,9 +106,9 @@ def test_tak_ada_int_pemotong_nominal_di_impor_dan_ofx():
 
 
 def test_selisih_dihitung_ulang_dari_numeric_bukan_kolom_bigint():
-    row = {"statement_ending_balance": Decimal("1000.75"), "cleared_balance": Decimal("1000.00"), "difference": 1}
+    row = {"statement_beginning_balance": Decimal("0"), "statement_ending_balance": Decimal("1000.75"), "cleared_balance": Decimal("1000.00"), "difference": 1}
     assert BR._selisih(row) == 0.75
-    assert BR._selisih({"statement_ending_balance": None, "cleared_balance": 1}) is None
+    assert BR._selisih({"statement_beginning_balance": 0, "statement_ending_balance": None, "cleared_balance": 1}) is None
     assert "difference = $4::numeric" in inspect.getsource(BR.update_reconciliation_session_stats)
     d = SessionDetail.model_fields
     assert d["difference"].annotation.__args__[0] is float and "difference_text" in d and d["cleared_balance"].annotation.__args__[0] is float
@@ -121,3 +121,21 @@ def test_v523_skema_saja_dan_rollback_menjaga_sen():
     assert "ALTER COLUMN difference TYPE NUMERIC(18,2)" in s and "RAISE EXCEPTION 'V523" in s and "BEGIN;" not in s
     r = (mig / "V523__rekon_difference_numeric_ROLLBACK.sql").read_text()
     assert "difference <> trunc(difference)" in r and "TYPE BIGINT" in r
+
+
+def test_satu_rumus_selisih_stats_respons_complete():
+    from app.services import rekon_selisih as RS
+    # kasus FE3: awal 1.000.000, akhir 1.200.000, tercocok bertanda +200.000 -> dulu stats (akhir − Σ) = 1.000.000 tapi
+    # complete memakai juga awal -> 409 walau stats bilang lain. Kini satu rumus: 0 di keduanya.
+    sel = RS.hitung(Decimal("1000000"), Decimal("1200000"), Decimal("200000"))
+    assert sel == 0 and RS.status_selesai(sel)["can_complete"] and BR.blok_selesai(sel, []) is None
+    sel2 = RS.hitung(Decimal("1000000"), Decimal("1200000.50"), Decimal("200000"))
+    st = RS.status_selesai(sel2)
+    assert sel2 == Decimal("0.50") and not st["can_complete"] and BR.blok_selesai(sel2, [])["code"] == st["blocked_code"]
+    assert RS.status_selesai(None)["blocked_code"] == "SELISIH_REKONSILIASI"
+    assert "CASE WHEN l.type = 'credit' THEN l.amount ELSE -l.amount END" in RS.SQL_TERCOCOK_BERTANDA
+    for f in (BR.update_reconciliation_session_stats, BR.get_session, BR.complete_session):
+        src = inspect.getsource(f)
+        assert "RS.SQL_TERCOCOK_BERTANDA" in src and "RS.hitung(" in src, f.__name__
+    assert "RS.hitung(" in inspect.getsource(BR._selisih)
+    assert 'data.get("can_complete")' in inspect.getsource(BR.get_session_summary)
