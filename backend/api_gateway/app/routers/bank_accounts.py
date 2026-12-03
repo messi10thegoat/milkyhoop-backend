@@ -24,8 +24,8 @@ from datetime import date
 import uuid as uuid_module
 from zoneinfo import ZoneInfo
 from datetime import datetime as _dt
-from app.services import kasbank_mutasi_ringkas as KMR
-from app.services.teks_giro_anggaran import uang_text
+from ..services import kasbank_mutasi_ringkas as KMR
+from ..services.teks_giro_anggaran import uang_text
 from decimal import Decimal
 
 from ..services import teks_galat as tg
