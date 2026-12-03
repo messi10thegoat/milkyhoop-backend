@@ -209,8 +209,9 @@ async def calculate_employee_slip(
     variable_inputs: Dict[str, Any],
     ytd_data: Optional[dict] = None,
     piece_lines: Optional[List[dict]] = None,
+    ter_year: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Calculate a single employee's payroll slip."""
+    """Calculate a single employee's payroll slip. ter_year (BG-5, flag gaji_validasi_v1): tahun TER dari periode + galat bila tabelnya kosong; None = lama (2024 tetap)."""
 
     proration = calc_proration(
         employee.get("join_date"), employee.get("resign_date"), period_start, period_end
@@ -376,8 +377,11 @@ async def calculate_employee_slip(
 
     # PPh 21
     if period_month <= 11:
+        if ter_year is not None:
+            from .payroll_validasi import tolak_bila_ter_kosong
+            await tolak_bila_ter_kosong(conn, ter_year)
         ter_rate = await lookup_ter_rate(
-            conn, employee.get("ptkp_status", "TK0"), gross
+            conn, employee.get("ptkp_status", "TK0"), gross, **({"year": ter_year} if ter_year is not None else {})
         )
         pph21 = round2(gross * ter_rate)
     else:
