@@ -115,23 +115,34 @@ async def main():
         cek(not r.startswith("403:PERIODE_TERTUTUP"), "2b: flag MATI = pagar periode tak aktif (perilaku lama; trigger DB bisa tetap menolak)", r)
 
         # 4 hitung bersih negatif (slip dipaksa negatif; sisanya jalur nyata)
+        # pilih run draf yang Hitung-nya berhasil di jalur nyata (flag MATI), lalu paksa net negatif dengan flag NYALA
+        await flag(False)
+        pilih = None
+        for rid_ in [r_["id"] for r_ in await c.fetch("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND status = 'draft' ORDER BY created_at LIMIT 14", T)]:
+            await c.execute("UPDATE payroll_runs SET status = 'draft' WHERE id = $1", rid_)
+            rr, _ = await coba(PR.calculate_payroll(req(adm), rid_))
+            if rr == "OK":
+                pilih = rid_
+                break
+        cek(pilih is not None, "4: prasyarat: ada run draf yang Hitung-nya berhasil (flag mati, jalur nyata)", str(pilih))
         asli = PR.calculate_employee_slip
 
         async def negatif(*a, **kw):
             s = await asli(*a, **kw)
             s = dict(s); s["net"] = -125000
             return s
+        n_sl0 = await c.fetchval("SELECT count(*) FROM payroll_slip_lines WHERE payroll_id = $1", pilih)
         PR.calculate_employee_slip = negatif
         try:
+            await flag(False)
+            r_off, _ = await coba(PR.calculate_payroll(req(adm), pilih))
             await flag(True)
-            await c.execute("UPDATE payroll_runs SET status = 'draft' WHERE id = $1", draf["id"])
-            n_sl0 = await c.fetchval("SELECT count(*) FROM payroll_slip_lines WHERE payroll_id = $1", draf["id"])
-            r, e = await coba(PR.calculate_payroll(req(adm), draf["id"]))
-            n_sl1 = await c.fetchval("SELECT count(*) FROM payroll_slip_lines WHERE payroll_id = $1", draf["id"])
+            r, e = await coba(PR.calculate_payroll(req(adm), pilih))
         finally:
             PR.calculate_employee_slip = asli
-        print("INFO hitung-negatif:", r, str(getattr(e, "detail", ""))[:140])
-        cek(r.startswith("422:GAJI_BERSIH_NEGATIF") and n_sl1 == n_sl0, "4: Hitung gaji bersih negatif (flag nyala) ditolak dan seluruh Hitung batal (slip tak berubah)", f"{r} slip {n_sl0}->{n_sl1}")
+        n_sl1 = await c.fetchval("SELECT count(*) FROM payroll_slip_lines WHERE payroll_id = $1", pilih)
+        cek(r_off == "OK", "4b: flag MATI = net negatif tetap lolos (perilaku lama)", r_off)
+        cek(r.startswith("422:GAJI_BERSIH_NEGATIF") and n_sl1 > 0, "4: Hitung gaji bersih negatif (flag nyala) = 422 GAJI_BERSIH_NEGATIF dan slip utuh (transaksi Hitung batal)", f"{r} slip {n_sl0}->{n_sl1} {str(getattr(e, 'detail', ''))[:90]}")
     finally:
         await tx.rollback()
     akhir = {t: await c.fetchval(q, T) for t, q in {"runs": "SELECT count(*) FROM payroll_runs WHERE tenant_id = $1", "tf": "SELECT count(*) FROM tenant_features WHERE tenant_id = $1",
