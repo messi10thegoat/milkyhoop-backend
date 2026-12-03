@@ -25,6 +25,7 @@ import uuid as uuid_module
 from zoneinfo import ZoneInfo
 from datetime import datetime as _dt
 from ..services import kasbank_mutasi_ringkas as KMR
+from ..services import kasbank_void_bisa as KVB
 from ..services.teks_giro_anggaran import uang_text
 from decimal import Decimal
 
@@ -1163,6 +1164,7 @@ async def get_bank_transactions(
             params.extend([limit, skip])
 
             rows = await conn.fetch(query, *params)
+            _bisa = await KVB.hitung(conn, ctx["tenant_id"], [r["id"] for r in rows if r.get("source") != "jurnal_lawan"])
 
             items = [
                 {
@@ -1191,6 +1193,7 @@ async def get_bank_transactions(
                     "voided_by": str(row["voided_by"]) if row["voided_by"] else None,
                     "voided_at": row["voided_at"].isoformat() if row["voided_at"] else None,
                     "void_reason": row["void_reason"],
+                    **_bisa.get(str(row["id"]), KVB.putusan({"asal_sah": False, "ada_jurnal": False})),
                     **_penanda_mutasi(row),
                 }
                 for row in rows
