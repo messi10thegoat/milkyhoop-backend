@@ -341,6 +341,12 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank-recurring/[^/]+/(pause|resume)$", ["POST"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["PATCH"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["DELETE"], "kas_bank", "D"),
+    # C4 setoran bank / dana belum disetor (flag gelap kasbank_setor_v1): salinan izin Uang Masuk (kas_bank), butir 6
+    (r"^/api/bank-deposits(/[^/]+)?$", ["GET"], "kas_bank", "R"),
+    (r"^/api/bank-deposits/pending$", ["GET"], "kas_bank", "R"),
+    (r"^/api/bank-deposits$", ["POST"], "kas_bank", "C"),
+    (r"^/api/bank-deposits/preview$", ["POST"], "kas_bank", "C"),
+    (r"^/api/bank-deposits/[^/]+/void$", ["POST"], "kas_bank", "V"),
     (r"^/api/bank-transfers/[^/]+/submit-approval$", ["POST"], "kas_bank", "C"),  # C6a: ajukan persetujuan transfer draf; izin = buat transfer (salinan rute sejenis)
     (r"^/api/bank-transfers/[^/]+/post$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-transfers/[^/]+/post/preview$", ["POST"], "kas_bank", "P"),  # B8 pratinjau posting, izin = posting

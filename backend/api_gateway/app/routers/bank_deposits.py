@@ -1,0 +1,119 @@
+"""C4 Dana Belum Disetor + Setoran Bank (flag gelap kasbank_setor_v1). Logika + penjelasan di services/kasbank_setor.py."""
+from datetime import date
+from typing import List, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from ..schemas.bank_accounts import BarisTransaksiManual, CreateManualTransactionRequest
+from ..services import kasbank_setor as KS
+from ..services import kasbank_tulis as KT
+
+router = APIRouter()
+
+
+async def get_pool():
+    from ..services.db_pool import get_db_pool
+    return await get_db_pool()
+
+
+def get_user_context(request: Request) -> dict:
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="Silakan masuk terlebih dahulu.")
+    if not user.get("tenant_id"):
+        raise HTTPException(status_code=401, detail="Sesi tidak valid, silakan masuk lagi.")
+    uid = user.get("user_id")
+    return {"tenant_id": user["tenant_id"], "user_id": UUID(uid) if uid else None}
+
+
+class SetorBaru(BaseModel):
+    bank_account_id: UUID
+    clearing_account_id: UUID = Field(..., description="Akun penampung (aset non-bank) tempat penerimaan ditahan")
+    deposit_date: date
+    item_ids: List[UUID] = Field(..., description="journal_line_id penerimaan menunggu (dari GET /pending)")
+    memo: Optional[str] = Field(None, max_length=500)
+
+
+class BatalSetor(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=500)
+
+
+def _ringkas(r) -> dict:
+    return {"id": str(r["id"]), "nomor": r["nomor"], "bank_account_id": str(r["bank_account_id"]), "clearing_account_id": str(r["clearing_account_id"]),
+            "deposit_date": r["deposit_date"].isoformat(), "total": int(r["total"]), "memo": r["memo"],
+            "status": "void" if r["status"] == "void" or r["bt_status"] == "VOIDED" else "posted", "bank_transaction_id": str(r["bank_transaction_id"])}
+
+
+@router.get("/pending")
+async def menunggu(request: Request, clearing_account_id: UUID = Query(...)):
+    """Penerimaan yang ditahan di akun penampung dan belum disetor."""
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction():
+            await KS.siap(conn, ctx["tenant_id"])
+            rows = await KS.menunggu(conn, ctx["tenant_id"], clearing_account_id)
+            data = [{"id": str(r["line_id"]), "tanggal": r["journal_date"].isoformat(), "nomor": r["journal_number"], "sumber": r["source_type"],
+                     "keterangan": r["description"], "jumlah": int(r["jumlah"])} for r in rows]
+            return {"success": True, "data": data, "total": sum(x["jumlah"] for x in data)}
+
+
+@router.get("")
+async def daftar(request: Request):
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        await KS.siap(conn, ctx["tenant_id"])
+        rows = await conn.fetch(f"SELECT b.*, bt.status AS bt_status FROM {KS.BATCH} b JOIN bank_transactions bt ON bt.id = b.bank_transaction_id AND bt.tenant_id = b.tenant_id "
+                                "WHERE b.tenant_id = $1 ORDER BY b.deposit_date DESC, b.created_at DESC", ctx["tenant_id"])
+        return {"success": True, "data": [_ringkas(r) for r in rows]}
+
+
+@router.get("/{setoran_id}")
+async def rincian(request: Request, setoran_id: UUID):
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        await KS.siap(conn, ctx["tenant_id"])
+        b = await conn.fetchrow(KS.SQL_BATCH_BACA.replace(" FOR UPDATE OF b", ""), setoran_id, ctx["tenant_id"])
+        if not b:
+            raise KS.galat("SETORAN_TIDAK_DITEMUKAN", 404)
+        its = await conn.fetch(f"SELECT journal_line_id, amount, source_type, source_id, memo FROM {KS.ITEM} WHERE batch_id = $1 AND tenant_id = $2 ORDER BY created_at", setoran_id, ctx["tenant_id"])
+        return {"success": True, "data": {**_ringkas(b), "items": [{"id": str(i["journal_line_id"]), "jumlah": int(i["amount"]), "sumber": i["source_type"],
+                                                                   "nomor": i["memo"]} for i in its]}}
+
+
+def _rencana(tid: str, body: SetorBaru, pratinjau: bool):
+    return lambda c: KS.rencana(c, tid, body.bank_account_id, body.clearing_account_id, body.deposit_date, list(body.item_ids), body.memo, pratinjau,
+                                CreateManualTransactionRequest, BarisTransaksiManual, KT)
+
+
+@router.post("/preview")
+async def pratinjau(request: Request, body: SetorBaru):
+    """Pratinjau READ ONLY: penentu SAMA dengan POST (blok, jurnal, saldo)."""
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await KS.siap(conn, ctx["tenant_id"])
+    return await KT.pratinjau(pool, ctx["tenant_id"], _rencana(ctx["tenant_id"], body, True), body.model_dump(mode="json"))
+
+
+@router.post("", status_code=201)
+async def buat(request: Request, body: SetorBaru):
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction():
+            await KS.siap(conn, ctx["tenant_id"])
+            r = await _rencana(ctx["tenant_id"], body, False)(conn)
+            h = await KS.tulis(conn, ctx, body.bank_account_id, body.clearing_account_id, body.deposit_date, body.memo, r, KT)
+            return {"success": True, "data": h}
+
+
+@router.post("/{setoran_id}/void")
+async def batal(request: Request, setoran_id: UUID, body: BatalSetor):
+    ctx = get_user_context(request)
+    if not ctx["user_id"]:
+        raise HTTPException(status_code=401, detail="ID pengguna wajib ada.")
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction():
+            await KS.siap(conn, ctx["tenant_id"])
+            return {"success": True, "data": await KS.batal(conn, ctx, setoran_id, body.reason, KT)}

@@ -62,6 +62,7 @@ from .routers import storage_locations
 from .routers import bank_accounts
 from .routers import bank_transfers
 from .routers import bank_recurring
+from .routers import bank_deposits
 from .routers import stock_adjustments
 from .routers import stock_opnames
 from .routers import customer_deposits
@@ -734,6 +735,9 @@ app.include_router(
 app.include_router(
     bank_recurring.router, prefix="/api/bank-recurring", tags=["bank-recurring"]
 )  # C5 transaksi berulang (flag gelap kasbank_berulang_v1)
+app.include_router(
+    bank_deposits.router, prefix="/api/bank-deposits", tags=["bank-deposits"]
+)  # C4 setoran bank / dana belum disetor (flag gelap kasbank_setor_v1)
 
 # Stock Adjustments router (Penyesuaian Stok)
 app.include_router(
