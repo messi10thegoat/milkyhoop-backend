@@ -1134,7 +1134,7 @@ async def get_bank_transactions(
             total = await conn.fetchval(cte_sql + " SELECT COUNT(*) FROM txn_data" + _w_arah, *params)
             # A2: ringkasan periode atas SELURUH baris periode (tanpa saringan arah supaya kartu atas stabil; ikut saringan lain)
             _rk = await conn.fetchrow(cte_sql + " SELECT COALESCE(SUM(amount) FILTER (WHERE amount > 0), 0) AS masuk, COALESCE(SUM(amount) FILTER (WHERE amount < 0), 0) AS keluar FROM txn_data", *params)
-            ringkas = KMR.ringkasan(saldo_awal, _rk["masuk"], _rk["keluar"])
+            ringkas = KMR.ringkasan(saldo_awal, _rk.get("masuk"), _rk.get("keluar"))
             # saldo berjalan dihitung atas SEMUA baris (sebelum saringan arah) mulai dari saldo pembuka; saringan arah hanya menyaring tampilan
             saldo_param = f"${param_idx}"
             params.append(saldo_awal)
