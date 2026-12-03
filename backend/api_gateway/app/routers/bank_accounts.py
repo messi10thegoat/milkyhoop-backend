@@ -22,6 +22,11 @@ import logging
 import asyncpg
 from datetime import date
 import uuid as uuid_module
+from zoneinfo import ZoneInfo
+from datetime import datetime as _dt
+from app.services import kasbank_mutasi_ringkas as KMR
+from app.services.teks_giro_anggaran import uang_text
+from decimal import Decimal
 
 from ..services import teks_galat as tg
 from ..services import kasbank_daftar as KD
@@ -989,6 +994,8 @@ async def get_bank_transactions(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     tanpa_batal: bool = Query(False),
+    direction: Optional[str] = Query(None, description="in|out (A2): saringan arah; absen/all = semua"),
+    period: Optional[str] = Query(None, description="7d|30d|3m|all (A2): periode relatif; date_from eksplisit menang"),
 ):
     """Get transaction history for a bank account. tanpa_batal=true (BUG-141): tanpa baris dibatalkan + pembaliknya (KR.sql_bt_tanpa_batal,
     satu definisi dgn /transactions/recent), di COUNT dan daftar; saldo berjalan dihitung sesudah saring (pasangan net nol)."""
@@ -1011,6 +1018,21 @@ async def get_bank_transactions(
                 raise HTTPException(status_code=404, detail="Bank account not found")
 
             coa_id = ba["coa_id"]
+
+            # A2: saringan arah + periode (dulu dikirim FE tapi diabaikan diam-diam); date_from eksplisit menang atas period
+            try:
+                arah = KMR.cek_arah(direction if isinstance(direction, str) else None)
+                if date_from is None and isinstance(period, str):
+                    date_from = KMR.periode_dari(period, _dt.now(ZoneInfo("Asia/Jakarta")).date())
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            # A2: saldo pembuka = saldo efektif akun SEBELUM date_from (sumber sama dgn /balance) -> kolom Saldo = saldo rekening sebenarnya
+            saldo_awal = Decimal(0)
+            if date_from:
+                saldo_awal = await conn.fetchval(
+                    """SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0) FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id
+                       WHERE jl.account_id = $1 AND je.tenant_id = $2 AND is_effective_journal(je.id) AND je.journal_date < $3""",
+                    coa_id, ctx["tenant_id"], date_from)
 
             # Build query
             conditions = ["bt.bank_account_id = $1"]
@@ -1108,11 +1130,21 @@ async def get_bank_transactions(
                     LEFT JOIN bank_transfers trf ON bt.reference_type = 'transfer' AND trf.id = bt.reference_id AND trf.tenant_id = {tenant_param}
                     WHERE {where_clause}{jurnal_sql}
                 )"""
-            total = await conn.fetchval(cte_sql + " SELECT COUNT(*) FROM txn_data", *params)
+            _w_arah = (" WHERE " + KMR.sql_arah(arah)) if arah else ""
+            total = await conn.fetchval(cte_sql + " SELECT COUNT(*) FROM txn_data" + _w_arah, *params)
+            # A2: ringkasan periode atas SELURUH baris periode (tanpa saringan arah supaya kartu atas stabil; ikut saringan lain)
+            _rk = await conn.fetchrow(cte_sql + " SELECT COALESCE(SUM(amount) FILTER (WHERE amount > 0), 0) AS masuk, COALESCE(SUM(amount) FILTER (WHERE amount < 0), 0) AS keluar FROM txn_data", *params)
+            ringkas = KMR.ringkasan(saldo_awal, _rk["masuk"], _rk["keluar"])
+            # saldo berjalan dihitung atas SEMUA baris (sebelum saringan arah) mulai dari saldo pembuka; saringan arah hanya menyaring tampilan
+            saldo_param = f"${param_idx}"
+            params.append(saldo_awal)
+            param_idx += 1
             query = cte_sql + f"""
-                SELECT *,
-                    SUM(amount) OVER (ORDER BY transaction_date ASC, created_at ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) as running_balance
-                FROM txn_data
+                SELECT * FROM (
+                    SELECT *,
+                        {saldo_param}::numeric + SUM(amount) OVER (ORDER BY transaction_date ASC, created_at ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) as running_balance
+                    FROM txn_data
+                ) _x{_w_arah}
                 ORDER BY transaction_date DESC, created_at DESC
                 LIMIT ${param_idx} OFFSET ${param_idx + 1}
             """
@@ -1127,6 +1159,8 @@ async def get_bank_transactions(
                     "transaction_type": row["transaction_type"],
                     "amount": row["amount"],
                     "running_balance": row["running_balance"],
+                    "amount_text": uang_text(row["amount"]),
+                    "running_balance_text": uang_text(row["running_balance"]),
                     "description": row["description"],
                     "payee_payer": row["payee_payer"],
                     "reference_type": row["reference_type"],
@@ -1150,7 +1184,7 @@ async def get_bank_transactions(
                 for row in rows
             ]
 
-            return {"items": items, "total": total, "has_more": (skip + limit) < total}
+            return {"items": items, "total": total, "has_more": (skip + limit) < total, "summary": ringkas}
 
     except HTTPException:
         raise

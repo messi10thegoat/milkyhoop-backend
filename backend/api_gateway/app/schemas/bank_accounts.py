@@ -13,6 +13,7 @@ Flow:
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Optional, List, Dict, Any, Literal
 from datetime import date
+from decimal import Decimal
 
 from .aksi_tersedia import AksiTersediaPeta
 
@@ -232,6 +233,7 @@ class BankAccountDetail(BaseModel):
     status_text: Optional[str] = None
     account_type_text: Optional[str] = None
     aksi_tersedia: Optional[AksiTersediaPeta] = None
+    transaction_count: Optional[int] = None  # A2: sudah dikirim router (tanpa baris 'opening'); dulu dibuang response_model
 
 
 class BankTransactionListItem(BaseModel):
@@ -242,6 +244,8 @@ class BankTransactionListItem(BaseModel):
     transaction_type: str
     amount: int
     running_balance: int
+    amount_text: Optional[str] = None            # A2: teks tampil dari server (ribuan titik, negatif dalam kurung)
+    running_balance_text: Optional[str] = None
     description: Optional[str] = None
     payee_payer: Optional[str] = None
     reference_type: Optional[str] = None
@@ -314,12 +318,26 @@ class BankAccountListResponse(BaseModel):
     sum_kewajiban_kartu: Optional[str] = None   # with_totals: Σ terutang kartu kredit terfilter (positif)
 
 
+class RingkasanMutasi(BaseModel):
+    """A2: ringkasan periode Detail Rekening (journal-derived efektif; total_keluar = besaran positif)."""
+
+    saldo_awal: Decimal
+    total_masuk: Decimal
+    total_keluar: Decimal
+    saldo_akhir: Decimal
+    saldo_awal_text: Optional[str] = None
+    total_masuk_text: Optional[str] = None
+    total_keluar_text: Optional[str] = None
+    saldo_akhir_text: Optional[str] = None
+
+
 class BankTransactionListResponse(BaseModel):
     """Response for list bank transactions."""
 
     items: List[BankTransactionListItem]
     total: int
     has_more: bool = False
+    summary: Optional[RingkasanMutasi] = None
 
 
 class BankAccountBalanceResponse(BaseModel):
