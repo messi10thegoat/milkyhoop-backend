@@ -1,6 +1,6 @@
 cd ~/milkyhoop-be-b2/backend/api_gateway
 T="tests/unit/test_kasbank_laporan_arus.py"; F=app/services/kasbank_laporan_arus.py
-run(){ PYTHONPATH=.:../.. /tmp/vt/bin/python -m pytest -q --noconftest -p no:cacheprovider --no-cov -o addopts="" $T 2>&1 | tail -1; }
+run(){ PYTHONPYCACHEPREFIX=$(mktemp -d) PYTHONPATH=.:../.. /tmp/vt/bin/python -m pytest -q --noconftest -p no:cacheprovider --no-cov -o addopts="" $T 2>&1 | tail -1; }
 cp $F /tmp/kla.bak
 echo kontrol; run
 sed -i '' 's/        if (net > 0) != masuk or net == 0:\n            continue\n        jml/X/' $F

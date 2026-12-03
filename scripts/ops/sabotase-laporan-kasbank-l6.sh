@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/../../backend/api_gateway" || exit 2
 T="tests/unit/test_kasbank_laporan_arus.py tests/unit/test_kasbank_rekon_sisi.py"
 A=app/services/kasbank_laporan_arus.py; R=app/services/kasbank_rekon_laporan.py
-run(){ PYTHONPATH=.:../.. /tmp/vt/bin/python -m pytest -q --noconftest -p no:cacheprovider --no-cov -o addopts="" $T 2>&1 | tail -1; }
+run(){ PYTHONPYCACHEPREFIX=$(mktemp -d) PYTHONPATH=.:../.. /tmp/vt/bin/python -m pytest -q --noconftest -p no:cacheprovider --no-cov -o addopts="" $T 2>&1 | tail -1; }
 sab(){ # berkas, lama, baru, nama
   cp "$1" /tmp/sab.bak
   python3 - "$1" "$2" "$3" <<'PY'

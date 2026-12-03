@@ -480,6 +480,127 @@ async def employee_balances(request: Request):
     return {"success": True, "data": [dict(r) for r in rows]}
 
 
+# =============================================================================
+# L5 LAPORAN KASBON PER KARYAWAN (read-only). SATU pembangun data = `_ambil_gerakan` -> PAGAR pay-group + tenant di SATU tempat,
+# dipakai rute layar DAN /export (ekspor tak bisa melewati pagar). Izin = payroll R (menyalin rute kembaran GET /employee-advances).
+# =============================================================================
+async def _ambil_gerakan(conn, ctx, employee_id=None) -> list:
+    """Gerakan kasbon dalam cakupan pemanggil. employee_id diberikan: karyawan tak ada ATAU di luar cakupan -> 404 SAMA (tak membocorkan keberadaan);
+    tanpa employee_id: saringan pay-group daftar (tanpa akses sama sekali -> [])."""
+    from ..services import employee_advance_laporan as L
+    from ..services.pay_group_access import employee_in_scope
+    tid = ctx["tenant_id"]
+    params = [tid]
+    extra = ""
+    if employee_id is not None:
+        ada = await conn.fetchval("SELECT 1 FROM employees WHERE id = $1 AND tenant_id = $2", employee_id, tid)
+        if not ada or not await employee_in_scope(conn, tid, ctx["user_id"], employee_id):
+            raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
+        params.append(employee_id)
+        extra = f" AND m.employee_id = ${len(params)}"
+    else:
+        pg = await _saring_pay_group(conn, ctx, "m.employee_id", params)
+        if pg == "":
+            return []
+        if pg:
+            extra = " AND " + pg
+    return await conn.fetch(L.SQL_GERAKAN.format(extra=extra), *params)
+
+
+def _hari_ini() -> date:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Asia/Jakarta")).date()
+
+
+def _cek_periode(date_from: date, date_to: date):
+    if date_to < date_from:
+        raise HTTPException(status_code=422, detail={"code": "PERIODE_TIDAK_SAH", "message": "date_to tidak boleh sebelum date_from.", "field": "date_to"})
+
+
+def _cek_format(format: str):
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv.", "field": "format"})
+
+
+async def _lap_piutang(request: Request, per_tanggal: Optional[date]) -> dict:
+    from ..services import employee_advance_laporan as L
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await _ambil_gerakan(conn, ctx)
+    return L.susun_piutang(rows, per_tanggal or _hari_ini())
+
+
+async def _lap_angsuran(request: Request, date_from: date, date_to: date, employee_id: Optional[UUID]) -> dict:
+    from ..services import employee_advance_laporan as L
+    _cek_periode(date_from, date_to)
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await _ambil_gerakan(conn, ctx, employee_id)
+    return L.susun_angsuran(rows, date_from, date_to)
+
+
+async def _lap_history(request: Request, employee_id: UUID) -> dict:
+    from ..services import employee_advance_laporan as L
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await _ambil_gerakan(conn, ctx, employee_id)
+    return L.susun_history(rows)
+
+
+async def _ekspor(request: Request, format: str, nama: str, tabel, lap: dict):
+    from ..services import ekspor_kasbank as EK
+    from ..services.uang_presisi import presisi_tenant
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        presisi = await presisi_tenant(conn, get_user_context(request)["tenant_id"])
+    kolom, baris, bawah = tabel(lap, presisi)
+    return EK.respons_ekspor(format, nama, f"{nama}-{_hari_ini()}", kolom, baris, bawah)
+
+
+@router.get("/laporan/piutang-karyawan")
+async def laporan_piutang_karyawan(request: Request, per_tanggal: Optional[date] = Query(None)):
+    """R1 (Accurate: Daftar Piutang Karyawan): sisa kasbon per karyawan pada per_tanggal (bawaan hari ini); Σ sisa == Σ /balances."""
+    return {"success": True, "data": await _lap_piutang(request, per_tanggal)}
+
+
+@router.get("/laporan/piutang-karyawan/export")
+async def laporan_piutang_karyawan_export(request: Request, per_tanggal: Optional[date] = Query(None), format: str = Query("xlsx")):
+    from ..services import employee_advance_laporan as L
+    _cek_format(format)
+    return await _ekspor(request, format, "piutang-karyawan", L.tabel_piutang, await _lap_piutang(request, per_tanggal))
+
+
+@router.get("/laporan/angsuran-per-karyawan")
+async def laporan_angsuran_per_karyawan(request: Request, date_from: date = Query(...), date_to: date = Query(...), employee_id: Optional[UUID] = Query(None)):
+    """R2 (Accurate: Angsuran Pinjaman per Karyawan): potongan gaji kasbon (dan pembatalannya) per karyawan dalam periode + sisa kasbon sesudahnya."""
+    return {"success": True, "data": await _lap_angsuran(request, date_from, date_to, employee_id)}
+
+
+@router.get("/laporan/angsuran-per-karyawan/export")
+async def laporan_angsuran_per_karyawan_export(request: Request, date_from: date = Query(...), date_to: date = Query(...), employee_id: Optional[UUID] = Query(None),
+                                               format: str = Query("xlsx")):
+    from ..services import employee_advance_laporan as L
+    _cek_format(format)
+    return await _ekspor(request, format, "angsuran-per-karyawan", L.tabel_angsuran, await _lap_angsuran(request, date_from, date_to, employee_id))
+
+
+@router.get("/laporan/history-per-karyawan")
+async def laporan_history_per_karyawan(request: Request, employee_id: UUID = Query(...)):
+    """R3 (Accurate: History Peminjaman per Karyawan): semua gerakan kasbon satu karyawan lintas kasbon + saldo berjalan; sisa_akhir == sisa R1."""
+    return {"success": True, "data": await _lap_history(request, employee_id)}
+
+
+@router.get("/laporan/history-per-karyawan/export")
+async def laporan_history_per_karyawan_export(request: Request, employee_id: UUID = Query(...), format: str = Query("xlsx")):
+    from ..services import employee_advance_laporan as L
+    _cek_format(format)
+    return await _ekspor(request, format, "history-per-karyawan", L.tabel_history, await _lap_history(request, employee_id))
+
+
 async def check_period_is_open(conn, tenant_id: str, transaction_date) -> None:
     """Law 5: periode akuntansi tanggal ini harus terbuka (salinan expenses.py).
 

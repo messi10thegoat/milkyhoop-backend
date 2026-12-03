@@ -1635,16 +1635,8 @@ async def laporan_arus_per_bank_export(request: Request, date_from: date = Query
 
 
 async def _ekspor_laporan(request: Request, format: str, nama: str, nama_berkas: str, kolom, baris, bawah):
-    """Pembangun respons ekspor L2/L3 (pola statement/export; X-Ekspor-Jumlah; 422 TERLALU_BANYAK)."""
-    from fastapi.responses import Response
     from ..services import ekspor_kasbank as EK
-    if len(baris) > EK.MAKS_BARIS:
-        raise HTTPException(status_code=422, detail={"code": "TERLALU_BANYAK", "message": f"Maksimal {EK.MAKS_BARIS} baris per ekspor; persempit periode."})
-    if format == "csv":
-        isi, mt = EK.bangun_csv(kolom, baris, bawah), "text/csv; charset=utf-8"
-    else:
-        isi, mt = EK.bangun_xlsx(nama, kolom, baris, bawah), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    return Response(content=isi, media_type=mt, headers={"Content-Disposition": f"attachment; filename={nama_berkas}.{format}", "X-Ekspor-Jumlah": str(len(baris))})
+    return EK.respons_ekspor(format, nama, nama_berkas, kolom, baris, bawah)
 
 
 def _cek_format(format: str):

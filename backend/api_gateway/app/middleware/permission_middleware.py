@@ -1394,6 +1394,8 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/employee-advances/summary$", ["GET"], "payroll", "R"),
     (r"^/api/employee-advances/[^/]+$", ["GET"], "payroll", "R"),
     (r"^/api/employee-advances/[^/]+/history$", ["GET"], "payroll", "R"),
+    (r"^/api/employee-advances/laporan/[^/]+$", ["GET"], "payroll", "R"),
+    (r"^/api/employee-advances/laporan/[^/]+/export$", ["GET"], "payroll", "R"),
 ]
 
 # F2 (PEMILIK LANGSUNG 1 Des, tabel 14 peran): rute agen MilkyBook BERSAMA = SALAH SATU izin modul paket aktif (penawaran R ATAU
