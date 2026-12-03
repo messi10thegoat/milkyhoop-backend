@@ -893,65 +893,6 @@ async def toggle_recurring_expense(request: Request, template_id: str):
 
 
 # =============================================================================
-# EMPLOYEES
-# =============================================================================
-
-
-@router.get("/employees")
-async def list_employees(
-    request: Request,
-    limit: int = Query(50, ge=1, le=200),
-    is_active: Optional[bool] = Query(None),
-):
-    """List employees."""
-    try:
-        ctx = get_user_context(request)
-        pool = await get_pool()
-
-        async with pool.acquire() as conn:
-            filter_clause = ""
-            params = [ctx["tenant_id"], limit]
-
-            if is_active is not None:
-                filter_clause = " AND is_active = $3"
-                params.append(is_active)
-
-            from ..services.pay_group_access import accessible_pay_group_filter
-            _isall, _acc = await accessible_pay_group_filter(conn, ctx["tenant_id"], ctx["user_id"])
-            if not _isall:
-                params.append(_acc or [])
-                filter_clause += f" AND pay_group_id = ANY(${len(params)}::uuid[])"
-            rows = await conn.fetch(
-                f"""
-                SELECT id, employee_code, name, email, department, position, is_active
-                FROM employees
-                WHERE tenant_id = $1 {filter_clause}
-                ORDER BY name ASC
-                LIMIT $2
-            """,
-                *params,
-            )
-
-            employees = [
-                {
-                    "id": str(row["id"]),
-                    "code": row.get("employee_code"),
-                    "name": row.get("name"),
-                    "email": row.get("email"),
-                    "department": row.get("department"),
-                    "position": row.get("position"),
-                    "is_active": row.get("is_active", True),
-                }
-                for row in rows
-            ]
-
-            return {"success": True, "employees": employees}
-    except Exception as e:
-        logger.error(f"Error listing employees: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to list employees")
-
-
-# =============================================================================
 # SALESPERSONS
 # =============================================================================
 

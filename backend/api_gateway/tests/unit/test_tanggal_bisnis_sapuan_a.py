@@ -17,7 +17,6 @@ from fastapi import HTTPException
 APP = Path(__file__).resolve().parents[2] / "app"
 SASARAN = {
     "routers/bill_payments.py": ["get_bill_payments_summary", "get_vendor_open_bills"],
-    "routers/payroll.py": ["get_payroll_summary"],
     "routers/employees.py": ["get_salary_config"],
     "routers/periods.py": ["get_current_period"],
     "routers/kasbank.py": ["get_account_summary"],

@@ -23,7 +23,6 @@ KASUS = [(datetime(2026, 9, 30, 18, 0, tzinfo=timezone.utc), date(2026, 10, 1)),
          (datetime(2026, 9, 30, 10, 0, tzinfo=timezone.utc), date(2026, 9, 30))]
 
 FUNGSI = {
-    "routers/payroll.py": ["get_next_payroll_number", "void_payroll"],
     "routers/payroll_runs.py": ["void_payroll"],
     "routers/payroll_payments.py": ["void_payment"],
     "routers/employee_advances.py": ["void_advance"],
@@ -84,31 +83,6 @@ def jam(monkeypatch):
 
     yield pasang
     tt._cache.clear()
-
-
-@pytest.mark.parametrize("instant,harap", KASUS)
-@pytest.mark.asyncio
-async def test_nomor_gaji_cadangan_ikut_bulan_bisnis(jam, instant, harap):
-    """Jalur NOMOR cadangan PR-YYYYMM (fungsi DB tak menghasilkan nomor)."""
-    from app.routers import payroll as pr
-
-    jam(instant)
-
-    class _C:
-        def __init__(self):
-            self.pola = None
-
-        async def fetchval(self, q, *a):
-            if "timezone" in q:
-                return "Asia/Jakarta"
-            if "LIKE" in q:
-                self.pola = a[1]
-            return None
-
-    c = _C()
-    nomor = await pr.get_next_payroll_number(c, TENANT)
-    assert c.pola.startswith(f"PR-{harap.strftime('%Y%m')}"), c.pola
-    assert nomor.startswith(f"PR-{harap.strftime('%Y%m')}"), nomor
 
 
 def test_ledger_dan_jurnal_penyesuaian_cepat_satu_tanggal():
