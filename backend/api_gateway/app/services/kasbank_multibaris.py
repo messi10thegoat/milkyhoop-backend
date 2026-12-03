@@ -106,7 +106,7 @@ async def rencana(conn, tid: str, ba_id, body, pratinjau: bool, bl, hasil: dict,
         if not pratinjau:
             await KT.kunci_kas(conn, tid, a["coa_id"])
             a = await KT.akun(conn, tid, ba_id)
-        KT._kas_minus(bl, a, jumlah)
+        KT._kas_minus(bl, a, jumlah, await KT.minus_izin(conn, tid))
     hasil.update(akun=a, baris=s["jurnal"], jumlah=int(s["jumlah"]), pajak_total=s["pajak_total"], baris_rinci=s["baris_rinci"],
                  saldo=[KT._saldo(a, jumlah if arah == "in" else -jumlah)])
     return hasil

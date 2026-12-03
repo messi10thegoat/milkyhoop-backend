@@ -108,7 +108,11 @@ def test_rencana_hidup_total_sama_jurnal():
     assert [b["amount"] for b in r["baris_rinci"]] == [1_000_000, 500_000]
 
 
-def test_rencana_keluar_kas_minus():
+def test_rencana_keluar_kas_minus(monkeypatch):
+    async def _mati(conn, tid):
+        return False
+    import app.services.kasbank_tulis as _KT
+    monkeypatch.setattr(_KT, "minus_izin", _mati)  # butir 26: flag saldo-minus MATI = KAS_MINUS (putusan 6 Nov)
     bl = Blok(True)
     hasil = {"blocks": bl.daftar, "akun": None, "baris": [], "saldo": []}
     a = {"id": "ba", "account_name": "Kas", "account_type": "cash", "coa_id": BANK, "is_active": True, "saldo": Decimal(100_000)}

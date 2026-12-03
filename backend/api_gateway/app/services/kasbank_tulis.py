@@ -85,7 +85,7 @@ async def tolak_kas_minus_coa(conn, tid: str, coa_id, keluar, bl: Blok = None, k
         await kunci_kas(conn, tid, coa_id)
     a = await conn.fetchrow(SQL_AKUN_COA, coa_id, tid, None) if coa_id else None
     if a:
-        _kas_minus(bl, a, _d(keluar))
+        _kas_minus(bl, a, _d(keluar), await minus_izin(conn, tid))
     return bl.daftar
 
 
@@ -105,11 +105,26 @@ async def tolak_kas_minus_baris(conn, tid: str, baris, bl: Blok = None, kunci: b
     return bl.daftar
 
 
-def _kas_minus(bl: Blok, a, keluar: Decimal) -> None:
-    """Putusan 1: kas fisik tak mungkin minus -> catatan salah; tawarkan hitung fisik (kode KAS_MINUS = sinyal FE)."""
-    if a["account_type"] in TIPE_KAS and _d(a["saldo"]) - keluar < 0:
+FLAG_MINUS_IZIN = "kasbank_saldo_minus_izin_v1"
+
+
+async def minus_izin(conn, tid: str) -> bool:
+    """Butir 26: flag per tenant (tenant_features, tanpa migrasi). NYALA = ikut Accurate: tak ada akun kas/bank yang diblok karena saldo, hanya peringatan."""
+    return (await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tid, FLAG_MINUS_IZIN)) is True
+
+
+def _kas_minus(bl: Blok, a, keluar: Decimal, izin: bool = False) -> None:
+    """SATU penentu saldo untuk semua jalur kas/bank keluar. Saldo sesudah >= 0 = tak ada apa-apa. Minus:
+    kas (cash/petty_cash) dan flag MATI -> blok KAS_MINUS (putusan 6 Nov: kas fisik tak mungkin minus; tawarkan hitung fisik);
+    selain itu (bank/e-wallet = overdraft B8, atau flag NYALA = pola Accurate) -> PERINGATAN SALDO_MINUS 'saldo akan Rp -X'."""
+    sesudah = _d(a["saldo"]) - keluar
+    if sesudah >= 0:
+        return
+    if a["account_type"] in TIPE_KAS and not izin:
         bl.galat("KAS_MINUS", 400, f"Saldo {a['account_name']} sekarang {tg.rp(a['saldo'])}, tidak cukup untuk {tg.rp(keluar)}; "
                                    "kas tidak bisa minus. Bila uang di laci berbeda dengan catatan, hitung fisik kas dulu.")
+    else:
+        bl.peringatan.append({"code": "SALDO_MINUS", "message": f"Saldo {a['account_name']} akan menjadi {tg.rp(sesudah)}."})
 
 
 def _saldo(a, gerak: Decimal) -> dict:
@@ -140,7 +155,7 @@ async def cek_akun_lawan(conn, tid: str, bl: Blok, a, lawan_mentah):
 async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dict:
     """POST /{id}/transactions (+/preview). Urutan blok = urutan pemeriksaan lama; KAS_MINUS (baru) terakhir."""
     bl = Blok(pratinjau)
-    hasil = {"blocks": bl.daftar, "akun": None, "baris": [], "saldo": []}
+    hasil = {"blocks": bl.daftar, "peringatan": bl.peringatan, "akun": None, "baris": [], "saldo": []}
     a = await akun(conn, tid, ba_id)
     if not a:
         bl.galat("REKENING_TIDAK_DITEMUKAN", 404, "Rekening tidak ditemukan di usaha ini.")
@@ -160,7 +175,7 @@ async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dic
         if not pratinjau:  # K1: kunci per CoA lalu saldo dibaca ULANG (dibaca di atas tanpa kunci)
             await kunci_kas(conn, tid, a["coa_id"])
             a = await akun(conn, tid, ba_id)
-        _kas_minus(bl, a, jumlah)
+        _kas_minus(bl, a, jumlah, await minus_izin(conn, tid))
     masuk = body.direction == "in"
     bank, lwn = (a["coa_id"], jumlah, Decimal(0), body.description), (lawan, Decimal(0), jumlah, body.description)
     hasil["baris"] = [bank, lwn] if masuk else [(lawan, jumlah, Decimal(0), body.description), (a["coa_id"], Decimal(0), jumlah, body.description)]
@@ -228,10 +243,7 @@ async def rencana_posting_transfer(conn, tid: str, t, bl: Blok) -> dict:
         segar = await akun(conn, tid, t["from_bank_id"])
         if segar:
             asal["saldo"] = segar["saldo"]
-    if t["from_type"] in TIPE_KAS:
-        _kas_minus(bl, asal, total)
-    elif _d(asal["saldo"]) < total:
-        bl.galat("SALDO_TIDAK_CUKUP", 400, f"Saldo {t['from_name']} {tg.rp(asal['saldo'])} tidak cukup untuk {tg.rp(total)}.")
+    _kas_minus(bl, asal, total, await minus_izin(conn, tid))   # butir 26: SATU penentu; transfer dari BANK tak lagi diblok SALDO_TIDAK_CUKUP (putusan B8 6 Nov: bank boleh minus)
     await periode_terbuka(conn, tid, t["transfer_date"], bl)
     if biaya > 0:
         try:
@@ -267,13 +279,13 @@ async def rencana_posting_transfer_id(conn, tid: str, transfer_id) -> dict:
     if not t:
         bl.galat("TRANSFER_TIDAK_DITEMUKAN", 404, "Transfer tidak ditemukan di usaha ini.")
         return {"blocks": bl.daftar, "baris": [], "saldo": []}
-    return {"blocks": bl.daftar, **await rencana_posting_transfer(conn, tid, t, bl)}
+    return {"blocks": bl.daftar, "peringatan": bl.peringatan, **await rencana_posting_transfer(conn, tid, t, bl)}
 
 
 async def rencana_buat_transfer(conn, tid: str, body, pratinjau: bool) -> dict:
     """POST /bank-transfers (+/preview): rekening asal/tujuan milik tenant + aktif; auto_post -> penentu posting juga (blok ikut)."""
     bl = Blok(pratinjau)
-    hasil = {"blocks": bl.daftar, "asal": None, "tujuan": None, "baris": [], "saldo": []}
+    hasil = {"blocks": bl.daftar, "peringatan": bl.peringatan, "asal": None, "tujuan": None, "baris": [], "saldo": []}
     i_asal = _uuid(bl, body.from_bank_id, "REKENING_ASAL_TIDAK_DITEMUKAN", "Rekening asal tidak ditemukan.")
     f = await akun(conn, tid, i_asal) if i_asal else None
     if i_asal and not f:
@@ -409,7 +421,7 @@ async def keluaran(conn, tid: str, r: dict, payload) -> dict:
     tambahan = {"selisih": _rp(r["selisih"])} if "selisih" in r else {}
     if r.get("catatan"):
         tambahan["catatan"] = r["catatan"]
-    return {"ok": not blocks, "blocks": blocks, **tambahan,
+    return {"ok": not blocks, "blocks": blocks, "peringatan": list(r.get("peringatan") or []), **tambahan,
             "jurnal": [{"account_id": str(i) if i else None, "account_name": nama.get(i), "debit": _rp(d), "credit": _rp(k), "memo": m}
                        for i, d, k, m in r["baris"]],
             "saldo": [{**s, "sebelum": _rp(s["sebelum"]), "sesudah": _rp(s["sesudah"]), "minus": s["sesudah"] < 0} for s in r["saldo"]],
