@@ -287,6 +287,7 @@ POST /api/bank-transfers
 POST /api/bank-transfers/preview
 POST /api/bank-transfers/{transfer_id}/post
 POST /api/bank-transfers/{transfer_id}/post/preview
+POST /api/bank-transfers/{transfer_id}/submit-approval
 POST /api/bank-transfers/{transfer_id}/void
 POST /api/bank-transfers/{transfer_id}/void/preview
 POST /api/bill-payments
