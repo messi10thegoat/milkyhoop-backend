@@ -243,7 +243,11 @@ async def rencana_posting_transfer(conn, tid: str, t, bl: Blok) -> dict:
         segar = await akun(conn, tid, t["from_bank_id"])
         if segar:
             asal["saldo"] = segar["saldo"]
-    _kas_minus(bl, asal, total, await minus_izin(conn, tid))   # butir 26: SATU penentu; transfer dari BANK tak lagi diblok SALDO_TIDAK_CUKUP (putusan B8 6 Nov: bank boleh minus)
+    izin = await minus_izin(conn, tid)
+    if izin or t["from_type"] in TIPE_KAS:
+        _kas_minus(bl, asal, total, izin)   # butir 26: SATU penentu (kas MATI = blok KAS_MINUS; NYALA = hanya peringatan, ikut Accurate)
+    elif _d(asal["saldo"]) < total:         # flag MATI: transfer dari BANK tetap diblok PERSIS perilaku LIVE (MASTER 3 Des: tenant nyata tak berubah)
+        bl.galat("SALDO_TIDAK_CUKUP", 400, f"Saldo {t['from_name']} {tg.rp(asal['saldo'])} tidak cukup untuk {tg.rp(total)}.")
     await periode_terbuka(conn, tid, t["transfer_date"], bl)
     if biaya > 0:
         try:

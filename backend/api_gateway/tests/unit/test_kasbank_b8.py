@@ -213,8 +213,7 @@ def test_posting_transfer_kas_minus_bank_saldo_tidak_cukup_biaya_status():
     kas, bank, tujuan = _akun("cash", 50000), _akun("bank", 50000, nama="BCA"), _akun("bank", 0, nama="Mandiri")
     kode = lambda t: [b["code"] for b in run(KT.rencana_posting_transfer_id(_C(transfer=t), T, uuid4()))["blocks"]]  # noqa: E731
     assert kode(_trf(kas, tujuan)) == ["KAS_MINUS"]
-    assert kode(_trf(bank, tujuan)) == []  # butir 26: transfer dari BANK tak diblok (putusan B8: bank boleh minus), hanya peringatan
-    assert [p["code"] for p in run(KT.rencana_posting_transfer_id(_C(transfer=_trf(bank, tujuan)), T, uuid4())).get("peringatan", [])] == ["SALDO_MINUS"]
+    assert kode(_trf(bank, tujuan)) == ["SALDO_TIDAK_CUKUP"]  # butir 26: flag MATI = perilaku LIVE persis
     assert kode(_trf(bank, tujuan, 10000, status="posted")) == ["TRANSFER_BUKAN_DRAF"]
     r = run(KT.rencana_posting_transfer_id(_C(transfer=_trf(bank, tujuan, 10000, 2500)), T, uuid4()))
     assert r["blocks"] == [] and [(x[0], x[1], x[2]) for x in r["baris"]] == [
