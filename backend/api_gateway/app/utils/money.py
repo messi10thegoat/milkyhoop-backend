@@ -23,13 +23,14 @@ def cents_to_decimal_string(amount: Optional[Union[int, Decimal]]) -> Optional[s
         cents_to_decimal_string(416250) -> "416250.00"
         cents_to_decimal_string(Decimal('55000.00')) -> "55000.00"
         cents_to_decimal_string(0) -> "0.00"
+        cents_to_decimal_string(Decimal('112613.21')) -> "112613.21"
         cents_to_decimal_string(None) -> None
     """
     if amount is None:
         return None
-    # Cast to int first — IDR has no decimal places, and Decimal inputs
-    # from DB would produce "55000.00.00" without this.
-    return f"{int(amount)}.00"
+    # Nilai PERSIS 2 desimal (ikut Accurate, putusan pemilik 3 Des): numeric(18,2) bersen tak boleh dipotong
+    # (dulu int() -> 112613.21 jadi '112613.00'). int lama tetap 'N.00'; tanpa '.00.00'.
+    return str(Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def decimal_string_to_cents(value: Union[str, int, float, Decimal, None]) -> Optional[int]:
