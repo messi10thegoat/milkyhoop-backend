@@ -4,9 +4,10 @@ Expense Extended Router - Expense Claims, Policies, and Recurring Expenses
 Additional endpoints for the expense module.
 """
 
-from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from typing import Optional
 from ..utils.tanggal_tenant import tanggal_dokumen
+from ..services.klaim_biaya_siap import pagar_tabel as _pagar_tabel_klaim  # tabel klaim tak ada di prod -> 503 FITUR_BELUM_TERSEDIA
 import logging
 import asyncpg
 
@@ -154,7 +155,7 @@ async def update_expense_policy(request: Request):
 # =============================================================================
 
 
-@router.get("/expense-claims")
+@router.get("/expense-claims", dependencies=[Depends(_pagar_tabel_klaim)])
 async def list_expense_claims(
     request: Request,
     page: int = Query(1, ge=1),
@@ -237,7 +238,7 @@ async def list_expense_claims(
         raise HTTPException(status_code=500, detail="Failed to list claims")
 
 
-@router.get("/expense-claims/summary")
+@router.get("/expense-claims/summary", dependencies=[Depends(_pagar_tabel_klaim)])
 async def get_expense_claims_summary(request: Request):
     """Get expense claims summary statistics."""
     try:
@@ -278,7 +279,7 @@ async def get_expense_claims_summary(request: Request):
         raise HTTPException(status_code=500, detail="Failed to get summary")
 
 
-@router.get("/expense-claims/approval-stats")
+@router.get("/expense-claims/approval-stats", dependencies=[Depends(_pagar_tabel_klaim)])
 async def get_approval_stats(request: Request):
     """Get approval statistics for the current user."""
     try:
@@ -312,7 +313,7 @@ async def get_approval_stats(request: Request):
         raise HTTPException(status_code=500, detail="Failed to get stats")
 
 
-@router.get("/expense-claims/{claim_id}")
+@router.get("/expense-claims/{claim_id}", dependencies=[Depends(_pagar_tabel_klaim)])
 async def get_expense_claim(request: Request, claim_id: str):
     """Get expense claim detail."""
     try:
@@ -387,7 +388,7 @@ async def get_expense_claim(request: Request, claim_id: str):
         raise HTTPException(status_code=500, detail="Failed to get claim")
 
 
-@router.post("/expense-claims")
+@router.post("/expense-claims", dependencies=[Depends(_pagar_tabel_klaim)])
 async def create_expense_claim(request: Request):
     """Create a new expense claim."""
     try:
@@ -447,7 +448,7 @@ async def create_expense_claim(request: Request):
         raise HTTPException(status_code=500, detail="Failed to create claim")
 
 
-@router.delete("/expense-claims/{claim_id}")
+@router.delete("/expense-claims/{claim_id}", dependencies=[Depends(_pagar_tabel_klaim)])
 async def delete_expense_claim(request: Request, claim_id: str):
     """Delete an expense claim (only if draft status)."""
     try:
@@ -484,7 +485,7 @@ async def delete_expense_claim(request: Request, claim_id: str):
         raise HTTPException(status_code=500, detail="Failed to delete claim")
 
 
-@router.post("/expense-claims/{claim_id}/submit")
+@router.post("/expense-claims/{claim_id}/submit", dependencies=[Depends(_pagar_tabel_klaim)])
 async def submit_expense_claim(request: Request, claim_id: str):
     """Submit an expense claim for approval."""
     try:
@@ -513,7 +514,7 @@ async def submit_expense_claim(request: Request, claim_id: str):
         raise HTTPException(status_code=500, detail="Failed to submit claim")
 
 
-@router.post("/expense-claims/{claim_id}/approve")
+@router.post("/expense-claims/{claim_id}/approve", dependencies=[Depends(_pagar_tabel_klaim)])
 async def approve_expense_claim(request: Request, claim_id: str):
     """Approve an expense claim."""
     try:
@@ -546,7 +547,7 @@ async def approve_expense_claim(request: Request, claim_id: str):
         raise HTTPException(status_code=500, detail="Failed to approve claim")
 
 
-@router.post("/expense-claims/{claim_id}/reject")
+@router.post("/expense-claims/{claim_id}/reject", dependencies=[Depends(_pagar_tabel_klaim)])
 async def reject_expense_claim(request: Request, claim_id: str):
     """Reject an expense claim."""
     try:
@@ -577,7 +578,7 @@ async def reject_expense_claim(request: Request, claim_id: str):
         raise HTTPException(status_code=500, detail="Failed to reject claim")
 
 
-@router.post("/expense-claims/{claim_id}/reimburse")
+@router.post("/expense-claims/{claim_id}/reimburse", dependencies=[Depends(_pagar_tabel_klaim)])
 async def reimburse_expense_claim(request: Request, claim_id: str):
     """Mark an expense claim as reimbursed."""
     try:
