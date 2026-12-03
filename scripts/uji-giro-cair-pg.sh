@@ -10,6 +10,7 @@ docker run -d --rm --name girocpg --network $NET --memory 700m -e POSTGRES_PASSW
 trap 'docker rm -f girocpg >/dev/null 2>&1' EXIT
 for i in $(seq 60); do docker exec girocpg psql -h localhost -U postgres -c 'select 1' >/dev/null 2>&1 && break; sleep 1; done
 docker exec $SRC pg_dump -U "$U" -d "$DB" --schema-only --no-owner --no-privileges | docker exec -i girocpg psql -U postgres -q -o /dev/null 2>/dev/null || true
+docker exec $SRC pg_dump -U "$U" -d "$DB" --data-only -t journal_source_types | docker exec -i girocpg psql -U postgres -q -o /dev/null  # referensi (bukan data tenant)
 docker exec -i girocpg psql -U postgres -v ON_ERROR_STOP=1 -qAt <<'S'
 DO $$ DECLARE r record; BEGIN
   FOR r IN SELECT conrelid::regclass t, conname FROM pg_constraint WHERE contype='f' AND confrelid IN ('"Tenant"'::regclass, '"User"'::regclass) LOOP
