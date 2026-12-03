@@ -25,6 +25,7 @@ from app.services import giro_aksi as GA
 from app.routers.cheques import create_journal_entry
 from app.services.bank_sync import create_bank_transaction_for_journal
 T = "tuji"
+UID = uuid.uuid4()
 async def main():
     c = await asyncpg.connect(os.environ["PGURL"])
     async def coa(code, name, typ, nb):
@@ -33,14 +34,14 @@ async def main():
     await c.execute("INSERT INTO chart_of_accounts(tenant_id,account_code,name,account_type,normal_balance,level,is_header,is_active) VALUES($1,'1-10000','Aset Lancar','ASSET','DEBIT',1,true,true)", T)
     bca = await coa("1-10201", "BCA", "ASSET", "DEBIT")
     giro = await c.fetchval("SELECT pastikan_akun_giro($1,'CHEQUE_RECEIVABLE')", T)
-    ba = await c.fetchval("""INSERT INTO bank_accounts(tenant_id,account_name,coa_id,is_active) VALUES($1,'BCA',$2,true) RETURNING id""", T, bca)
+    ba = await c.fetchval("""INSERT INTO bank_accounts(tenant_id,account_name,coa_id,is_active,created_by) VALUES($1,'BCA',$2,true,$3) RETURNING id""", T, bca, UID)
     rp = uuid.uuid4(); jr = uuid.uuid4()
-    await c.execute("""INSERT INTO receive_payments(id,tenant_id,payment_number,customer_name,payment_date,payment_method,bank_account_id,total_amount,status,journal_id)
-                       VALUES($1,$2,'RCV-U1','Toko',$3,'giro',$4,20000,'posted',$5)""", rp, T, date(2026,12,3), giro, jr)
+    await c.execute("""INSERT INTO receive_payments(id,tenant_id,payment_number,customer_name,payment_date,payment_method,bank_account_id,total_amount,status,journal_id,bank_account_name)
+                       VALUES($1,$2,'RCV-U1','Toko',$3,'giro',$4,20000,'posted',$5,'Giro Diterima')""", rp, T, date(2026,12,3), giro, jr)
     ch = await c.fetchval("""INSERT INTO cheques(tenant_id,cheque_number,cheque_date,cheque_type,amount,party_name,status,received_date,reference_type,reference_id,reference_number)
                              VALUES($1,'UJI-GR-001',$2,'received',20000,'Toko','pending',$3,'payment_receipt',$4,'RCV-U1') RETURNING id""",
                           T, date(2026,12,20), date(2026,12,3), rp)
-    ctx = {"tenant_id": T, "user_id": str(uuid.uuid4())}
+    ctx = {"tenant_id": T, "user_id": str(UID)}
     async with c.transaction():
         r = await GA.rencana_cair(c, ctx, ch, ba, date(2026,12,3), kunci=True)
         assert not r["blocks"], r["blocks"]
