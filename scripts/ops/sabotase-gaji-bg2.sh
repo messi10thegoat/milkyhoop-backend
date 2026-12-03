@@ -31,7 +31,7 @@ sab s7-nomor-naif $RN 'payroll_number = await BG2.nomor_run(conn, ctx["tenant_id
 sab s8-periode-bayar-hilang $PM 'await BG2.periode_terbuka(conn, ctx["tenant_id"], payment["payment_date"])' 'pass'
 sab s9-locked-lolos $S 'if p and p["status"] in ("CLOSED", "LOCKED"):' 'if p and p["status"] in ("CLOSED",):'
 sab s10-tumpang-run-draft-ikut $S "r.status = 'posted'" "r.status <> 'voided'"
-sab s11-irisan-terbalik $S 'r.period_start <= $5 AND r.period_end >= $4' 'r.period_start <= $4 AND r.period_end >= $5'
+sab s11-irisan-terbalik $S 'r.period_start <= $4 AND r.period_end >= $3' 'r.period_start <= $3 AND r.period_end >= $4'
 sab s12-karyawan-beda-ikut $S ' AND y.tenant_id = r.tenant_id' ''
 sab s13-negatif-lolos $S '    if negatif:' '    if False:'
 sab s14-flag-selalu-nyala $S 'return (await conn.fetchval(SQL_FLAG, tid, FLAG)) is True' 'return True'

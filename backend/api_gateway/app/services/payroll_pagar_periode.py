@@ -17,9 +17,9 @@ ORDER BY start_date DESC LIMIT 1"""
 SQL_TUMPANG = """SELECT r.payroll_number, r.period_start, r.period_end, e.name
 FROM payroll_runs r
 JOIN payroll_run_employees x ON x.payroll_id = r.id AND x.tenant_id = r.tenant_id
-JOIN payroll_run_employees y ON y.employee_id = x.employee_id AND y.payroll_id = $3 AND y.tenant_id = r.tenant_id
+JOIN payroll_run_employees y ON y.employee_id = x.employee_id AND y.payroll_id = $2 AND y.tenant_id = r.tenant_id
 JOIN employees e ON e.id = x.employee_id
-WHERE r.tenant_id = $1 AND r.status = 'posted' AND r.id <> $3 AND r.period_start <= $5 AND r.period_end >= $4
+WHERE r.tenant_id = $1 AND r.status = 'posted' AND r.id <> $2 AND r.period_start <= $4 AND r.period_end >= $3
 ORDER BY r.period_start, r.payroll_number LIMIT 1"""
 SQL_NOMOR_ADA = "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND payroll_number = $2)"
 
@@ -36,7 +36,7 @@ async def periode_terbuka(conn, tid: str, tanggal) -> None:
 
 
 async def tolak_bila_tumpang_tindih(conn, tid: str, run) -> None:
-    r = await conn.fetchrow(SQL_TUMPANG, tid, None, run["id"], run["period_start"], run["period_end"])
+    r = await conn.fetchrow(SQL_TUMPANG, tid, run["id"], run["period_start"], run["period_end"])
     if r:
         raise GalatBerkode(409, "RUN_GAJI_TUMPANG_TINDIH", (
             f"Karyawan {r['name']} sudah digaji di payroll {r['payroll_number']} ({r['period_start']} - {r['period_end']}) yang periodenya beririsan. "

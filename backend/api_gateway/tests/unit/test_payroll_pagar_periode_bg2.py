@@ -67,14 +67,14 @@ def test_tumpang_tindih_ditolak_menyebut_nomor_dan_karyawan():
     with pytest.raises(GalatBerkode) as e:
         run(BG.tolak_bila_tumpang_tindih(c, T, run_))
     assert (e.value.status_code, e.value.code) == (409, "RUN_GAJI_TUMPANG_TINDIH") and "Budi" in e.value.detail and "PAY-2026-09-012" in e.value.detail
-    assert c.args[-1] == (T, None, run_["id"], run_["period_start"], run_["period_end"])      # irisan dihitung dari periode run INI
+    assert c.args[-1] == (T, run_["id"], run_["period_start"], run_["period_end"])      # irisan dihitung dari periode run INI
     run(BG.tolak_bila_tumpang_tindih(_C(tumpang=None), T, run_))
 
 
 def test_sql_tumpang_hanya_run_terbit_lain_beririsan_dan_sekaryawan_dengan_tenant():
     s = BG.SQL_TUMPANG
-    assert "r.status = 'posted'" in s and "r.id <> $3" in s and "r.period_start <= $5 AND r.period_end >= $4" in s
-    assert "y.payroll_id = $3" in s and "x.employee_id" in s and "r.tenant_id = $1" in s and "y.tenant_id = r.tenant_id" in s
+    assert "r.status = 'posted'" in s and "r.id <> $2" in s and "r.period_start <= $4 AND r.period_end >= $3" in s
+    assert "y.payroll_id = $2" in s and "x.employee_id" in s and "r.tenant_id = $1" in s and "y.tenant_id = r.tenant_id" in s
 
 
 def test_bersih_negatif_menyebut_karyawan_dan_nol_lolos():

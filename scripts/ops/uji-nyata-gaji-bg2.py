@@ -76,6 +76,10 @@ async def main():
 
     tx = c.transaction(); await tx.start()
     try:
+        if not bersama:      # data uji: karyawan run terbit dimasukkan ke roster draf (di dalam transaksi, ikut ROLLBACK)
+            e_post = await c.fetchval("SELECT employee_id FROM payroll_run_employees WHERE payroll_id = $1", posted["id"])
+            await c.execute("INSERT INTO payroll_run_employees (tenant_id, payroll_id, employee_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", T, draf["id"], e_post)
+        bersama = await c.fetchval("SELECT count(*) FROM payroll_run_employees a JOIN payroll_run_employees b ON a.employee_id = b.employee_id WHERE a.payroll_id = $1 AND b.payroll_id = $2", posted["id"], draf["id"])
         cek(bersama >= 1, "prasyarat: run draf dan run terbit berbagi karyawan", f"bersama={bersama}")
         await c.execute("UPDATE payroll_runs SET status = 'approved' WHERE id = $1", draf["id"])
         await flag(True)
@@ -120,12 +124,14 @@ async def main():
         PR.calculate_employee_slip = negatif
         try:
             await flag(True)
-            r, e = await coba(PR.calculate_payroll(req(adm), draf["id"]) if False else PR.calculate_payroll(req(adm), uuid.UUID(str(rid3))))
-            ada = await c.fetchval("SELECT status FROM payroll_runs WHERE id = $1", rid3)
+            await c.execute("UPDATE payroll_runs SET status = 'draft' WHERE id = $1", draf["id"])
+            n_sl0 = await c.fetchval("SELECT count(*) FROM payroll_slip_lines WHERE payroll_id = $1", draf["id"])
+            r, e = await coba(PR.calculate_payroll(req(adm), draf["id"]))
+            n_sl1 = await c.fetchval("SELECT count(*) FROM payroll_slip_lines WHERE payroll_id = $1", draf["id"])
         finally:
             PR.calculate_employee_slip = asli
         print("INFO hitung-negatif:", r, str(getattr(e, "detail", ""))[:140])
-        cek(r.startswith("422:GAJI_BERSIH_NEGATIF") or r.startswith("400:"), "4: Hitung gaji bersih negatif (flag nyala) ditolak", r)
+        cek(r.startswith("422:GAJI_BERSIH_NEGATIF") and n_sl1 == n_sl0, "4: Hitung gaji bersih negatif (flag nyala) ditolak dan seluruh Hitung batal (slip tak berubah)", f"{r} slip {n_sl0}->{n_sl1}")
     finally:
         await tx.rollback()
     akhir = {t: await c.fetchval(q, T) for t, q in {"runs": "SELECT count(*) FROM payroll_runs WHERE tenant_id = $1", "tf": "SELECT count(*) FROM tenant_features WHERE tenant_id = $1",
