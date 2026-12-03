@@ -1675,7 +1675,7 @@ async def rencana_penerimaan_ro(conn, ctx: dict, body: CreateReceivePaymentReque
         cek = await _periksa_penerimaan(conn, ctx, body, kunci=False)
     except HTTPException as e:
         d = e.detail
-        hasil["blocks"].append({"code": (d.get("code") if isinstance(d, dict) and d.get("code") else "RP_REJECTED"),
+        hasil["blocks"].append({"code": (getattr(e, "code", None) or (d.get("code") if isinstance(d, dict) and d.get("code") else "RP_REJECTED")),
                                 "message": d if isinstance(d, str) else (d.get("message") if isinstance(d, dict) else str(d))})
         return hasil
     hasil["cek"], hasil["payment_method"] = cek, cek["metode"]

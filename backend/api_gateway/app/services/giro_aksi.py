@@ -121,3 +121,26 @@ async def batalkan_lembar_bila_void(conn, tid: str, payment_id) -> None:
     await conn.execute(
         """UPDATE cheques SET status = 'cancelled', updated_at = NOW() WHERE tenant_id = $1 AND reference_type = 'payment_receipt'
            AND reference_id = $2 AND cheque_type = 'received' AND status = 'pending'""", tid, payment_id)
+
+
+def aksi_tersedia(c, metode_penerimaan, flag_nyala: bool) -> list:
+    """MURNI: aksi giro yang boleh ditampilkan FE (pola aksi_tersedia FPB). Hanya lembar B1a, pending, flag nyala."""
+    if (not flag_nyala or c["cheque_type"] != "received" or c["reference_type"] != "payment_receipt"
+            or metode_penerimaan != "giro" or c["status"] != "pending"):
+        return []
+    return ["cairkan", "tolak"]
+
+
+async def info_penerimaan(conn, tid: str, c) -> dict | None:
+    """Penerimaan asal lembar B1a + nomor faktur teralokasi (baca saja)."""
+    if c["reference_type"] != "payment_receipt" or not c["reference_id"]:
+        return None
+    rp = await conn.fetchrow("SELECT id, payment_number, status, payment_method FROM receive_payments WHERE id = $1 AND tenant_id = $2",
+                             c["reference_id"], tid)
+    if not rp:
+        return None
+    fk = await conn.fetch("""SELECT invoice_id, invoice_number FROM receive_payment_allocations
+                             WHERE payment_id = $1 AND tenant_id = $2 ORDER BY created_at""", rp["id"], tid)
+    return {"id": str(rp["id"]), "payment_number": rp["payment_number"], "status": rp["status"],
+            "payment_method": rp["payment_method"],
+            "invoices": [{"invoice_id": str(f["invoice_id"]), "invoice_number": f["invoice_number"]} for f in fk]}

@@ -19,11 +19,12 @@ ATURAN yang diikuti (bukan dibuat di sini):
 """
 from datetime import date
 from decimal import Decimal
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from ..schemas.receive_payments import GiroPenerimaanInput
 from . import alokasi_tertua as AT
 from . import teks_galat as tg
 
@@ -207,7 +208,7 @@ async def _jalankan_inti(conn, ctx: dict, r: dict):
         rr = await rencana_penerimaan_ro(conn, ctx, CreateReceivePaymentRequest(**r["payload"]))
         if rr["blocks"]:
             b = rr["blocks"][0]
-            r["blocks"].append({"code": "RP_REJECTED", "message": b["message"]})
+            r["blocks"].append({"code": b.get("code") or "RP_REJECTED", "message": b["message"]})  # kode GIRO_* diteruskan
             r["payload"] = None
             return None
         sesudah = {x["invoice_id"]: Decimal(str(x["remaining_after"])) for x in rr["invoices"]}
@@ -273,6 +274,15 @@ class SIReceivePaymentPreviewRequest(BaseModel):
     invoice_ids: Optional[List[str]] = None
     reference_number: Optional[str] = Field(None, max_length=100)
     notes: Optional[str] = None
+    # B1a pratinjau (BE-BUTUH MILKYBOOK 3 Des): giro -> akun Giro Diterima diselesaikan SERVER, rekening tak dipakai
+    payment_method: Optional[Literal["giro"]] = None
+    giro: Optional[GiroPenerimaanInput] = None
+
+    @model_validator(mode="after")
+    def _giro_berpasangan(self):
+        if (self.payment_method == "giro") != (self.giro is not None):
+            raise ValueError("payment_method 'giro' dan data giro wajib berpasangan.")
+        return self
 
 
 async def _kolam_pelanggan(conn, tid: str, inv: dict, ids: list, blocks: list, notes: list) -> list:
@@ -358,7 +368,8 @@ async def rencana_pelunasan_faktur(conn, ctx: dict, invoice_id: UUID, body: SIRe
     if not inv["customer_id"]:
         blocks.append({"code": "RP_CUSTOMER_MISSING", "message": "Faktur tidak tertaut ke pelanggan."})
 
-    rekening, sumber_rek, blok_rek = await _rekening(conn, tid, body.bank_account_id, inv)
+    giro = body.payment_method == "giro"
+    rekening, sumber_rek, blok_rek = (None, None, None) if giro else await _rekening(conn, tid, body.bank_account_id, inv)
     if blok_rek:
         blocks.append(blok_rek)
 
@@ -390,13 +401,16 @@ async def rencana_pelunasan_faktur(conn, ctx: dict, invoice_id: UUID, body: SIRe
         payload = {
             "customer_id": str(inv["customer_id"]),
             "payment_date": tgl.isoformat(),
-            "bank_account_id": rekening["id"],
+            "bank_account_id": "" if giro else rekening["id"],
             "total_amount": str(jumlah),
             "allocations": [{"invoice_id": str(f["invoice_id"]), "amount_applied": str(f["applied"])} for f in faktur if f["applied"] > 0],
             "reference_number": body.reference_number,
             "notes": body.notes,
             "save_as_draft": False,
         }
+        if giro:  # gema persis untuk POST /api/receive-payments (giro diperiksa inti: periksa_giro tulis=False)
+            payload["payment_method"] = "giro"
+            payload["giro"] = body.giro.model_dump(mode="json")
     return {"doc": inv, "blocks": blocks, "notes": notes, "invoices": faktur, "total_remaining": total_sisa,
             "total_applied": a, "amount": jumlah, "overpayment": kelebihan, "bank_account": rekening,
             "bank_account_source": sumber_rek, "payment_date": tgl, "deposits_unapplied": dp, "payload": payload}
