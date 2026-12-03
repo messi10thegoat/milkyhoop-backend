@@ -693,9 +693,21 @@ async def get_cheque(request: Request, cheque_id: UUID):
                 cheque_id,
             )
 
+            # B1b: penerimaan asal + aksi dihitung server (lembar lama / flag mati -> [])
+            from ..services import giro_aksi as _GA
+            from ..services.giro_penerimaan import FLAG as _FLAG_GIRO
+            from ..services.tenant_features import fitur_aktif as _fitur
+            _pen = await _GA.info_penerimaan(conn, ctx["tenant_id"], row)
+            _aksi = _GA.aksi_tersedia(row, _pen["payment_method"] if _pen else None,
+                                      _FLAG_GIRO in await _fitur(conn, ctx["tenant_id"])) if _pen else []
+
             return {
                 "success": True,
                 "data": {
+                    "amount_text": uang_text(row["amount"]),
+                    "bounce_charges_text": uang_text(row["bounce_charges"]) if row["bounce_charges"] else None,
+                    "aksi_tersedia": _aksi,
+                    "penerimaan": _pen,
                     "id": str(row["id"]),
                     "cheque_number": row["cheque_number"],
                     "cheque_date": row["cheque_date"],

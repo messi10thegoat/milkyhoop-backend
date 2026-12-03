@@ -190,6 +190,12 @@ class ChequeDetail(BaseModel):
     # Status history
     history: Optional[List[Dict[str, Any]]] = None
 
+    # B1b (BE-BUTUH MILKYBOOK #2, aditif): teks uang server + aksi dihitung server + penerimaan asal
+    amount_text: Optional[str] = None
+    bounce_charges_text: Optional[str] = None
+    aksi_tersedia: List[str] = []
+    penerimaan: Optional[Dict[str, Any]] = None
+
 
 class ChequeStatusHistoryItem(BaseModel):
     """Cheque status change history."""
