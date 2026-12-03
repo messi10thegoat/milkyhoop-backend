@@ -1711,7 +1711,8 @@ async def _rencana_tolak_lengkap(conn, ctx, cheque_id, alasan, kunci: bool):
     r = await GA.rencana_tolak(conn, ctx, cheque_id, alasan, kunci=kunci)
     rv = None
     if not r["blocks"]:
-        rv = await RP._rencana_void_pembayaran(conn, ctx, r["penerimaan"]["id"], r["alasan"], wajib_alasan=True, kunci=kunci)
+        rv = await RP._rencana_void_pembayaran(conn, ctx, r["penerimaan"]["id"], r["alasan"], wajib_alasan=True, kunci=kunci,
+                                               giro_cair_dibalik=r["balik_cair"] is not None)
         r["blocks"] = [{"code": b["code"], "status": b["status"], "detail": b["message"]} for b in rv["blocks"]]
     return r, rv
 
@@ -1737,9 +1738,17 @@ async def preview_tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroR
                                       "debit": _f(b["debit"]), "credit": _f(b["credit"])} for b in balik]}]
                 faktur = [{"invoice_number": a["invoice_number"], "amount_reopened": _f(a["amount_applied"])}
                           for a in rv["alokasi"] if a["status"] != "reversed"]
+            bank_tx = []
+            bc = r.get("balik_cair")
+            if ok and bc:  # B1d-a: pengembalian bank tampil LEBIH DULU (urutan tulis sama)
+                akun = await _nama_akun(conn, ctx["tenant_id"], [b["account_id"] for b in bc["baris"]])
+                jurnal.insert(0, {"source_type": "CHEQUE_BOUNCE_REVERSAL", "journal_date": rv["hari_ini"].isoformat(),
+                                  "lines": [{"account_code": akun[b["account_id"]]["account_code"], "account_name": akun[b["account_id"]]["name"],
+                                             "debit": _f(b["debit"]), "credit": _f(b["credit"])} for b in bc["baris"]]})
+                bank_tx = [{"bank_account": bc["bank"]["account_name"], "amount": _f(-bc["nominal"]), "transaction_type": "payment_made"}]
             return {"action": "tolak", "can_proceed": ok, "blocks": r["blocks"],
                     "before": {"status": c["status"]}, "after": {"status": "bounced" if ok else c["status"]},
-                    "journals": jurnal, "bank_transactions": [], "invoices_reopened": faktur,
+                    "journals": jurnal, "bank_transactions": bank_tx, "invoices_reopened": faktur,
                     "payload": {"alasan": (body.alasan or "").strip()}}
 
 
@@ -1756,9 +1765,17 @@ async def tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroRequest):
             if ref:  # kunci SAMA dengan /receive-payments/{id}/void, diambil sebelum baca terkunci
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"RECEIVE_PAYMENT_VOID:{ref}")
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"CHEQUE_TOLAK:{cheque_id}")
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"CHEQUE_CAIR:{cheque_id}")  # B1d-a: tak berpacu dgn cairkan
             r, rv = await _rencana_tolak_lengkap(conn, ctx, cheque_id, body.alasan, kunci=True)
             _naikkan_blok(r["blocks"])
+            jbc = None
+            if r["balik_cair"]:  # B1d-a: pengembalian bank DULU (Giro Diterima kembali), baru void penerimaan
+                from ..services.bank_sync import create_bank_transaction_for_journal
+                jbc = await GA.tulis_balik_cair(conn, ctx, r["cheque"], r["balik_cair"], rv["hari_ini"], create_journal_entry,
+                                                create_bank_transaction_for_journal)
             hasil = await RP._tulis_void_pembayaran(conn, ctx, r["penerimaan"]["id"], r["alasan"], rv, lewati_lembar_giro=True)
-            await GA.tandai_tolak(conn, r["cheque"], r["alasan"], rv["hari_ini"], UUID(hasil["data"]["void_journal_id"]))
+            await GA.tandai_tolak(conn, r["cheque"], r["alasan"], rv["hari_ini"], UUID(hasil["data"]["void_journal_id"]),
+                                  jurnal_balik_cair=jbc, user_id=ctx.get("user_id"))
             return {"success": True, "message": "Giro ditolak; penerimaan dibatalkan",
-                    "data": {"id": str(cheque_id), "status": "bounced", "payment_void": hasil["data"]}}
+                    "data": {"id": str(cheque_id), "status": "bounced", "payment_void": hasil["data"],
+                             "bank_return_journal_id": str(jbc) if jbc else None}}

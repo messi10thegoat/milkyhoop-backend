@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B1b CAIRKAN + TOLAK + B1c GIRO KELUAR end-to-end di Postgres SEKALI-PAKAI (skema prod pg_dump -s, NOL data prod) lewat kode gateway asli.
+# B1b CAIRKAN + TOLAK + B1c GIRO KELUAR + B1d-a TOLAK SESUDAH CAIR end-to-end di Postgres SEKALI-PAKAI (skema prod pg_dump -s, NOL data prod) lewat kode gateway asli.
 # Pemakaian di server: bash scripts/uji-giro-cair-pg.sh [pohon]. Lulus = "GIRO CAIR UJI: LULUS", rc 0.
 set -e
 W=${1:-$(cd "$(dirname "$0")/.." && pwd)}; SRC=milkyhoop-dev-postgres-1; IMG=$(docker inspect -f '{{.Config.Image}}' $SRC)
@@ -119,6 +119,54 @@ async def main():
         r3 = await GA.rencana_cair(c, ctx, uuid.UUID(gid2), kas, date(2026,12,5), kunci=True)
     assert [b["code"] for b in r3["blocks"]] == ["KAS_MINUS"], r3["blocks"]
     print("giro keluar:", [b["code"] for b in r3["blocks"]])
+    # B1d-a TOLAK SESUDAH CAIR (giro masuk): pengembalian bank Dr Giro / Cr Bank (−) lalu void penerimaan -> piutang kembali
+    from app.routers import cheques as CH
+    from app.routers import receive_payments as RP
+    piu = await coa("1-10300", "Piutang Usaha", "RECEIVABLE", "DEBIT")
+    def saldo(akun):
+        return c.fetchval("SELECT COALESCE(SUM(jl.debit-jl.credit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_id WHERE jl.account_id=$1 AND is_effective_journal(je.id)", akun)
+    rp2 = uuid.uuid4()
+    b0, g0, p0 = await saldo(bca), await saldo(giro), await saldo(piu)  # SEBELUM penerimaan: tolak = seolah tak pernah dibayar
+    async with c.transaction():
+        await c.execute("""INSERT INTO receive_payments(id,tenant_id,payment_number,customer_name,payment_date,payment_method,bank_account_id,total_amount,status,bank_account_name,source_type)
+                           VALUES($1,$2,'RCV-U2','Toko',$3,'giro',$4,8000,'posted','Giro Diterima','cash')""", rp2, T, date(2026,12,3), giro)
+        jr2 = await create_journal_entry(c, T, date(2026,12,3), "Terima giro RCV-U2", "RECEIVE_PAYMENT", rp2,
+                                         [{"account_id": giro, "debit": Decimal("8000"), "credit": 0, "memo": "giro"},
+                                          {"account_id": piu, "debit": 0, "credit": Decimal("8000"), "memo": "piutang"}], str(UID))
+        await c.execute("UPDATE receive_payments SET journal_id=$1 WHERE id=$2", jr2, rp2)
+        ch2 = await c.fetchval("""INSERT INTO cheques(tenant_id,cheque_number,cheque_date,cheque_type,amount,party_name,status,received_date,reference_type,reference_id,reference_number)
+                                  VALUES($1,'UJI-GR-004',$2,'received',8000,'Toko','pending',$3,'payment_receipt',$4,'RCV-U2') RETURNING id""",
+                               T, date(2026,12,3), date(2026,12,3), rp2)
+    async with c.transaction():
+        rc = await GA.rencana_cair(c, ctx, ch2, ba, date(2026,12,3), kunci=True)
+        assert not rc["blocks"], rc["blocks"]
+        await GA.tulis_cair(c, ctx, rc, create_journal_entry, create_bank_transaction_for_journal)
+    assert await saldo(bca) - b0 == Decimal("8000")
+    # void penerimaan LANGSUNG tetap diblok selama giro cair
+    async with c.transaction():
+        rvl = await RP._rencana_void_pembayaran(c, ctx, rp2, "x", wajib_alasan=True, kunci=False)
+    assert "GIRO_SUDAH_CAIR" in [b["code"] for b in rvl["blocks"]], rvl["blocks"]
+    async with c.transaction():
+        r4, rv4 = await CH._rencana_tolak_lengkap(c, ctx, ch2, "Dana tidak cukup", kunci=True)
+        assert not r4["blocks"] and r4["balik_cair"], r4["blocks"]
+        jbc = await GA.tulis_balik_cair(c, ctx, r4["cheque"], r4["balik_cair"], rv4["hari_ini"], create_journal_entry,
+                                        create_bank_transaction_for_journal)
+        h4 = await RP._tulis_void_pembayaran(c, ctx, rp2, "Dana tidak cukup", rv4, lewati_lembar_giro=True)
+        await GA.tandai_tolak(c, r4["cheque"], "Dana tidak cukup", rv4["hari_ini"], uuid.UUID(h4["data"]["void_journal_id"]),
+                              jurnal_balik_cair=jbc, user_id=str(UID))
+    ln4 = await c.fetch("SELECT account_id, debit, credit FROM journal_lines WHERE journal_id=$1 ORDER BY line_number", jbc)
+    assert [(l["account_id"], l["debit"], l["credit"]) for l in ln4] == [(giro, Decimal("8000"), 0), (bca, 0, Decimal("8000"))], ln4
+    je4 = await c.fetchrow("SELECT status, source_type FROM journal_entries WHERE id=$1", jbc)
+    assert je4["status"] == "POSTED" and je4["source_type"] == "CHEQUE_BOUNCE_REVERSAL", je4
+    bt4 = await c.fetchrow("SELECT amount, transaction_type, bank_account_id FROM bank_transactions WHERE journal_id=$1", jbc)
+    assert bt4["amount"] == Decimal("-8000") and bt4["transaction_type"] == "payment_made" and bt4["bank_account_id"] == ba, bt4
+    assert (await saldo(bca), await saldo(giro), await saldo(piu)) == (b0, g0, p0), (await saldo(bca), await saldo(giro), await saldo(piu), b0, g0, p0)
+    assert await c.fetchval("SELECT status FROM receive_payments WHERE id=$1", rp2) == "voided"
+    st4 = await c.fetchrow("SELECT status, bounce_journal_id FROM cheques WHERE id=$1", ch2)
+    assert st4["status"] == "bounced" and str(st4["bounce_journal_id"]) == h4["data"]["void_journal_id"], st4
+    hh = [(x["old_status"], x["new_status"], x["journal_id"]) for x in await c.fetch("SELECT old_status,new_status,journal_id FROM cheque_status_history WHERE cheque_id=$1 AND new_status='bounced'", ch2)]
+    assert ("cleared", "bounced", jbc) in hh, hh
+    print("tolak sesudah cair:", {"bank_kembali": str(await saldo(bca)), "giro": str(await saldo(giro)), "piutang": str(await saldo(piu))})
     print("GIRO CAIR UJI: LULUS")
 asyncio.run(main())
 PY

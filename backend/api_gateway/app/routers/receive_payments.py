@@ -2973,7 +2973,8 @@ def _baris_balik(baris) -> list:
              "memo": f"Reversal - {ln['memo'] or ''}"} for ln in baris]
 
 
-async def _rencana_void_pembayaran(conn, ctx, payment_id, reason, wajib_alasan: bool = False, kunci: bool = True) -> dict:
+async def _rencana_void_pembayaran(conn, ctx, payment_id, reason, wajib_alasan: bool = False, kunci: bool = True,
+                                   giro_cair_dibalik: bool = False) -> dict:
     """SEMUA penghalang void (urutan = galat rute lama). 404 dinaikkan langsung. Nol tulisan.
     kunci=True (penulis /void): pemanggil WAJIB sudah memegang RECEIVE_PAYMENT_VOID:{id}; baris dikunci FOR UPDATE + DEPOSIT:{id}.
     kunci=False (pratinjau, U-P4a): baca saja tanpa kunci apa pun (transaksi READ ONLY)."""
@@ -3002,7 +3003,9 @@ async def _rencana_void_pembayaran(conn, ctx, payment_id, reason, wajib_alasan: 
     elif payment["status"] == "draft":
         blocks.append(_blok_void("RP_IS_DRAFT", 400, "Penerimaan berstatus Draf tidak dibatalkan — hapus saja."))
     else:
-        if payment.get("payment_method") == "giro":  # B1b: giro yang sudah cair tak boleh dibatalkan lewat penerimaan
+        # B1b: giro yang sudah cair tak boleh dibatalkan lewat penerimaan. B1d-a: jalur TOLAK menulis pembalik cair lebih dulu
+        # (giro_cair_dibalik=True HANYA dari routers/cheques tolak) sehingga Giro Diterima kembali sebelum void.
+        if payment.get("payment_method") == "giro" and not giro_cair_dibalik:
             from ..services.giro_aksi import blok_void_penerimaan_giro
             _bg = await blok_void_penerimaan_giro(conn, tid, payment_id)
             if _bg:
