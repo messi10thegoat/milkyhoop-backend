@@ -305,6 +305,10 @@ async def get_bank_accounts_dropdown(request: Request):
 
 
 # Kas & Bank ringkas (ui-pusat U6 fase 1, BACA saja). WAJIB di atas /{bank_account_id}: rute terdaftar duluan menang.
+SQL_BUKAN_SALDO_AWAL = ("(transaction_type IS DISTINCT FROM 'opening' AND COALESCE(origin_type, '') "
+                        "NOT IN ('OPENING', 'OPENING_BALANCE'))")
+
+
 @router.get("/summary")
 async def ringkasan_kas_bank(request: Request):
     """B1: saldo per akun dari jurnal (Law 1/16) + total; services/kasbank_ringkas. + {k}_count standar SO = predikat SAMA dgn ?aksi=
@@ -1132,6 +1136,9 @@ async def get_bank_transactions(
                 )"""
             _w_arah = (" WHERE " + KMR.sql_arah(arah)) if arah else ""
             total = await conn.fetchval(cte_sql + " SELECT COUNT(*) FROM txn_data" + _w_arah, *params)
+            # tiket MASTER 3 Des: hitungan mutasi TANPA baris saldo awal (ala Accurate "59 mutasi"); total tetap = jumlah baris
+            transaction_count = await conn.fetchval(cte_sql + " SELECT COUNT(*) FROM txn_data WHERE " + SQL_BUKAN_SALDO_AWAL
+                                                    + ((" AND " + KMR.sql_arah(arah)) if arah else ""), *params)
             # A2: ringkasan periode atas SELURUH baris periode (tanpa saringan arah supaya kartu atas stabil; ikut saringan lain)
             _rk = await conn.fetchrow(cte_sql + " SELECT COALESCE(SUM(amount) FILTER (WHERE amount > 0), 0) AS masuk, COALESCE(SUM(amount) FILTER (WHERE amount < 0), 0) AS keluar FROM txn_data", *params)
             ringkas = KMR.ringkasan(saldo_awal, _rk.get("masuk"), _rk.get("keluar"))
@@ -1184,7 +1191,8 @@ async def get_bank_transactions(
                 for row in rows
             ]
 
-            return {"items": items, "total": total, "has_more": (skip + limit) < total, "summary": ringkas}
+            return {"items": items, "total": total, "has_more": (skip + limit) < total, "summary": ringkas,
+                    "transaction_count": transaction_count}
 
     except HTTPException:
         raise

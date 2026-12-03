@@ -55,7 +55,7 @@ def _panggil(monkeypatch, **kw):
 
 def test_tanpa_batal_saring_count_dan_daftar_dengan_tenant(monkeypatch):
     hasil, q = _panggil(monkeypatch, tanpa_batal=True)
-    assert {k: v for k, v in hasil.items() if k != "summary"} == {"items": [], "total": 0, "has_more": False}   # A2: summary ADITIF
+    assert {k: v for k, v in hasil.items() if k not in ("summary", "transaction_count")} == {"items": [], "total": 0, "has_more": False}   # A2: summary + hitungan ADITIF
     for j in ("count", "daftar"):
         sql, a = q[j]
         assert KR.sql_bt_tanpa_batal("bt", "$2") in sql, j

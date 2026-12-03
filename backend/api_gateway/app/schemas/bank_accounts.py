@@ -338,6 +338,7 @@ class BankTransactionListResponse(BaseModel):
     total: int
     has_more: bool = False
     summary: Optional[RingkasanMutasi] = None
+    transaction_count: Optional[int] = None  # mutasi TANPA baris saldo awal (ala Accurate); total = semua baris
 
 
 class BankAccountBalanceResponse(BaseModel):
