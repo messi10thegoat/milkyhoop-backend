@@ -1248,91 +1248,98 @@ async def import_statement(
                         skipped_error += 1
 
             elif file_format == "ofx":
-                try:
-                    from ofxparse import OfxParser
-                except ImportError:
-                    raise HTTPException(
-                        status_code=500, detail="OFX parsing not available"
-                    )
+                # Pembaca stdlib (SGML 1.x + XML 2.x) = bankfeed_parser.ofx_baris_sesi: SATU pembaca OFX dengan Bank Feed.
+                # TANPA ofxparse: pustaka itu TIDAK ada di image prod (diukur 3 Des 2026: ModuleNotFoundError), jadi jalur lama
+                # SELALU 500 "OFX parsing not available" untuk setiap unggahan .ofx.
+                from ..services.bankfeed_parser import ofx_baris_sesi
 
                 try:
-                    ofx = OfxParser.parse(io.BytesIO(content))
-                except Exception as e:
+                    ofx_rows = ofx_baris_sesi(content)
+                except ValueError as e:
                     raise HTTPException(
                         status_code=400, detail=f"Failed to parse OFX: {str(e)}"
                     )
 
                 line_number = 0
-                for account in ofx.accounts:
-                    for tx in account.statement.transactions:
-                        line_number += 1
-                        rows_seen += 1
-                        try:
-                            tx_date = (
-                                tx.date.date() if hasattr(tx.date, "date") else tx.date
+                for tx in ofx_rows:
+                    line_number += 1
+                    rows_seen += 1
+                    if tx["jenis"] == "galat":
+                        # kelas PARSE (tanggal/nominal tak terbaca), sama dengan cabang CSV: semua baris rusak -> 400 (bukan 500)
+                        errors.append(
+                            ImportErrorSchema(
+                                row_number=line_number,
+                                error=tx["pesan"],
+                                reason=tx["alasan"],
                             )
-                            dates.append(tx_date)
+                        )
+                        skipped_error += 1
+                        continue
 
-                            description = tx.memo or tx.payee or "No description"
-                            amount = int(abs(Decimal(str(tx.amount))))
-                            is_credit = Decimal(str(tx.amount)) > 0
-                            reference = tx.id if hasattr(tx, "id") else None
+                    try:
+                        tx_date = tx["tanggal"]
+                        dates.append(tx_date)
 
-                            # SITUS 1209 — SENGAJA TIDAK disamakan dengan situs 999/1134.
-                            # OFX membawa saldo di elemen <LEDGERBAL> TERPISAH, bukan di
-                            # daftar transaksi; STMTTRN bernominal 0 karena itu BUKAN
-                            # penanda saldo (perhatikan running_balance yang di-hardcode
-                            # None — tak ada saldo yang dipanen dari sini). Ia juga bukan
-                            # data hilang: nol rupiah tak mengubah rekonsiliasi apa pun.
-                            # Jadi: tetap BENIGN, tapi dengan nama alasan yang JUJUR.
-                            if amount == 0:
-                                balance_markers.append(
-                                    {
-                                        "description": description,
-                                        "date": tx_date,
-                                        "running_balance": None,
-                                    }
-                                )
-                                skipped_benign += 1
-                                benign_reasons["zero_amount_transaction"] = (
-                                    benign_reasons.get("zero_amount_transaction", 0) + 1
-                                )
-                                continue
+                        description = tx["deskripsi"]
+                        amount = tx["jumlah"]
+                        is_credit = tx["kredit"]
+                        reference = tx["referensi"]
 
-                            line_id = uuid.uuid4()
-                            await conn.execute(
-                                """
-                                INSERT INTO bank_statement_lines_v2 (
-                                    id, tenant_id, session_id, date,
-                                    description, reference, amount, type, running_balance,
-                                    match_status, created_at
-                                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, 'unmatched', NOW())
-                                """,
-                                line_id,
-                                ctx["tenant_id"],
-                                session_id,
-                                tx_date,
-                                description,
-                                reference,
-                                amount,
-                                "credit" if is_credit else "debit",
+                        # SITUS 1209 — SENGAJA TIDAK disamakan dengan situs 999/1134.
+                        # OFX membawa saldo di elemen <LEDGERBAL> TERPISAH, bukan di
+                        # daftar transaksi; STMTTRN bernominal 0 karena itu BUKAN
+                        # penanda saldo (perhatikan running_balance yang di-hardcode
+                        # None — tak ada saldo yang dipanen dari sini). Ia juga bukan
+                        # data hilang: nol rupiah tak mengubah rekonsiliasi apa pun.
+                        # Jadi: tetap BENIGN, tapi dengan nama alasan yang JUJUR.
+                        if tx["jenis"] == "nol":
+                            balance_markers.append(
+                                {
+                                    "description": description,
+                                    "date": tx_date,
+                                    "running_balance": None,
+                                }
                             )
-
-                            lines_imported += 1
-                            if is_credit:
-                                total_credits += amount
-                            else:
-                                total_debits += amount
-
-                        except Exception as e:
-                            errors.append(
-                                ImportErrorSchema(
-                                    row_number=line_number,
-                                    error=str(e),
-                                    reason="row_exception",
-                                )
+                            skipped_benign += 1
+                            benign_reasons["zero_amount_transaction"] = (
+                                benign_reasons.get("zero_amount_transaction", 0) + 1
                             )
-                            skipped_error += 1
+                            continue
+
+                        line_id = uuid.uuid4()
+                        await conn.execute(
+                            """
+                            INSERT INTO bank_statement_lines_v2 (
+                                id, tenant_id, session_id, date,
+                                description, reference, amount, type, running_balance,
+                                match_status, created_at
+                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, 'unmatched', NOW())
+                            """,
+                            line_id,
+                            ctx["tenant_id"],
+                            session_id,
+                            tx_date,
+                            description,
+                            reference,
+                            amount,
+                            "credit" if is_credit else "debit",
+                        )
+
+                        lines_imported += 1
+                        if is_credit:
+                            total_credits += amount
+                        else:
+                            total_debits += amount
+
+                    except Exception as e:
+                        errors.append(
+                            ImportErrorSchema(
+                                row_number=line_number,
+                                error=str(e),
+                                reason="row_exception",
+                            )
+                        )
+                        skipped_error += 1
 
             else:
                 raise HTTPException(

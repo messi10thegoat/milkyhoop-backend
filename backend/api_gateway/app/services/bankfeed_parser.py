@@ -355,6 +355,41 @@ def _ofx_tanggal(teks: str) -> date:
     return date(int(d.group(1)), int(d.group(2)), int(d.group(3)))
 
 
+@dataclass
+class TrxOfx:
+    """Satu <STMTTRN> apa adanya. galat != None = transaksi tak terbaca (tanggal/jumlah). jumlah bertanda (negatif = keluar)."""
+    n: int
+    tanggal: Optional[date]
+    jumlah: Optional[Decimal]
+    nama: str
+    memo: str
+    tipe: str
+    fitid: Optional[str]
+    mentah: str
+    galat: Optional[str] = None
+    galat_jenis: Optional[str] = None      # 'tanggal' | 'jumlah' (kelas PARSE; dipakai impor sesi utk alasan unparseable_*)
+
+
+def ofx_transaksi(teks: str) -> list:
+    """SATU pembaca OFX/QFX (SGML 1.x tanpa penutup atau XML 2.x; stdlib, TANPA ofxparse). Per transaksi, galat dicatat di baris (tak melempar):
+    pemanggil menentukan kebijakan (Bank Feed: blok semua; impor sesi rekonsiliasi: lewati baris, nol = benign)."""
+    out = []
+    for n, b in enumerate(_OFX_BLOK.findall(teks), 1):
+        t = TrxOfx(n=n, tanggal=None, jumlah=None, nama=_ofx_medan(b, "NAME"), memo=_ofx_medan(b, "MEMO"), tipe=_ofx_medan(b, "TRNTYPE"),
+                   fitid=_ofx_medan(b, "FITID") or None, mentah=re.sub(r"\s+", " ", b).strip())
+        try:
+            t.tanggal = _ofx_tanggal(_ofx_medan(b, "DTPOSTED"))
+        except (ValueError, IndexError) as e:
+            t.galat, t.galat_jenis = str(e), "tanggal"
+        else:
+            try:
+                t.jumlah = parse_uang(_ofx_medan(b, "TRNAMT").lstrip("+"), "us")
+            except (ValueError, IndexError) as e:
+                t.galat, t.galat_jenis = str(e), "jumlah"
+        out.append(t)
+    return out
+
+
 def _ofx(teks: str) -> HasilBaca:
     """OFX/QFX (bank mana pun yang mengekspor OFX): STMTTRN -> baris. TRNAMT bertanda (negatif = keluar); keterangan = NAME + MEMO; FITID tak dipakai (sidik
     baku tetap dari isi baris). LEDGERBAL/BALAMT -> saldo_akhir; ACCTID -> rekening_berkas. Tanpa saldo per baris (OFX tak membawanya) -> sidik pakai kemunculan ke-n."""
@@ -366,28 +401,48 @@ def _ofx(teks: str) -> HasilBaca:
             h.saldo_akhir = parse_uang(bal.group(1).lstrip("+"), "us")
         except ValueError:
             pass
-    blok = _OFX_BLOK.findall(teks)
-    if not blok:
+    trx = ofx_transaksi(teks)
+    if not trx:
         _blok(h, "BERKAS_KOSONG", "Berkas OFX tidak memuat transaksi.")
         return h
     rusak = []
-    for n, b in enumerate(blok, 1):
-        try:
-            tanggal = _ofx_tanggal(_ofx_medan(b, "DTPOSTED"))
-            jumlah = parse_uang(_ofx_medan(b, "TRNAMT").lstrip("+"), "us")
-            if jumlah == 0:
-                raise ValueError("jumlah harus lebih dari nol")
-            ket = " ".join(x for x in (_ofx_medan(b, "NAME"), _ofx_medan(b, "MEMO")) if x) or _ofx_medan(b, "TRNTYPE")
-        except (ValueError, IndexError) as e:
-            rusak.append((n, str(e)))
+    for t in trx:
+        galat = t.galat or ("jumlah harus lebih dari nol" if t.jumlah == 0 else None)
+        if galat:
+            rusak.append((t.n, galat))
             continue
-        h.baris.append(BarisBank(baris_ke=n, tanggal=tanggal, keterangan=ket, nominal=abs(jumlah), arah="keluar" if jumlah < 0 else "masuk", saldo=None,
-                                 mentah=re.sub(r"\s+", " ", b).strip()))
+        ket = " ".join(x for x in (t.nama, t.memo) if x) or t.tipe
+        h.baris.append(BarisBank(baris_ke=t.n, tanggal=t.tanggal, keterangan=ket, nominal=abs(t.jumlah), arah="keluar" if t.jumlah < 0 else "masuk", saldo=None,
+                                 mentah=t.mentah))
     if rusak:
         _blok(h, "BARIS_TAK_TERBACA", f"{len(rusak)} transaksi OFX tak bisa dibaca ({'; '.join(f'ke-{n}: {a}' for n, a in rusak[:3])}).")
     elif len(h.baris) > MAKS_BARIS:
         _blok(h, "BERKAS_TERLALU_BESAR", f"Berkas memuat {len(h.baris)} baris; paling banyak {MAKS_BARIS} baris per impor.")
     return h
+
+
+def ofx_baris_sesi(isi: bytes) -> list:
+    """Aturan IMPOR SESI REKONSILIASI (dipertahankan dari jalur ofxparse lama): per transaksi, urut berkas ->
+    {n, jenis: 'baris'|'nol'|'galat', tanggal, deskripsi, jumlah:int, kredit:bool, referensi, pesan, alasan}.
+      baris: deskripsi = MEMO atau NAME atau 'No description'; jumlah = int(abs(TRNAMT)); kredit = TRNAMT > 0; referensi = FITID
+      nol  : TRNAMT == 0 = BENIGN (bukan penanda saldo; SITUS 1209 di bank_reconciliation)
+      galat: tanggal/jumlah tak terbaca -> baris dilewati, berkas lanjut (BEDA dgn Bank Feed yang memblok semua); alasan = unparseable_date|unparseable_amount
+             (kelas PARSE -> semua baris rusak = 400, bukan 500: kontrak status di router)
+    Tak ada <STMTTRN> sama sekali -> ValueError (router: 400 'Failed to parse OFX'). Stdlib saja; TANPA ofxparse (tak ada di image prod)."""
+    trx = ofx_transaksi(_teks(isi))
+    if not trx:
+        raise ValueError("Berkas OFX tidak memuat transaksi.")
+    out = []
+    for t in trx:
+        r = {"n": t.n, "tanggal": t.tanggal, "deskripsi": t.memo or t.nama or "No description", "referensi": t.fitid, "jumlah": 0, "kredit": False, "pesan": None, "alasan": None}
+        if t.galat:
+            r.update(jenis="galat", pesan=t.galat, alasan="unparseable_date" if t.galat_jenis == "tanggal" else "unparseable_amount")
+        elif t.jumlah == 0:
+            r["jenis"] = "nol"
+        else:
+            r.update(jenis="baris", jumlah=int(abs(t.jumlah)), kredit=t.jumlah > 0)
+        out.append(r)
+    return out
 
 
 # ---------------------------------------------------------------- pintu masuk
