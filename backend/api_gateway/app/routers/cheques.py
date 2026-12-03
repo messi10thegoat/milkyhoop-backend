@@ -699,8 +699,10 @@ async def get_cheque(request: Request, cheque_id: UUID):
             from ..services.giro_penerimaan import FLAG as _FLAG_GIRO
             from ..services.tenant_features import fitur_aktif as _fitur
             _pen = await _GA.info_penerimaan(conn, ctx["tenant_id"], row)
-            _aksi = _GA.aksi_tersedia(row, _pen["payment_method"] if _pen else None,
-                                      _FLAG_GIRO in await _fitur(conn, ctx["tenant_id"])) if _pen else {}
+            _bk = await _GA.info_pembayaran_keluar(conn, ctx["tenant_id"], row)  # B1c giro keluar
+            _asal = _pen or _bk
+            _aksi = _GA.aksi_tersedia(row, _asal["payment_method"],
+                                      _FLAG_GIRO in await _fitur(conn, ctx["tenant_id"])) if _asal else {}
 
             return {
                 "success": True,
@@ -709,6 +711,7 @@ async def get_cheque(request: Request, cheque_id: UUID):
                     "bounce_charges_text": uang_text(row["bounce_charges"]) if row["bounce_charges"] else None,
                     "aksi_tersedia": _aksi,
                     "penerimaan": _pen,
+                    "pembayaran_keluar": _bk,
                     "id": str(row["id"]),
                     "cheque_number": row["cheque_number"],
                     "cheque_date": row["cheque_date"],
@@ -1666,13 +1669,14 @@ async def _pratinjau_cair(conn, ctx, cheque_id, body):
     ok = not r["blocks"]
     akun = await _nama_akun(conn, ctx["tenant_id"], [b["account_id"] for b in r["baris"]]) if ok else {}
     c = r["cheque"]
+    _j = GA.jenis_cair(r.get("keluar", False))  # B1c: giro keluar -> CHEQUE_ISSUED + mutasi keluar
     return {"action": "cairkan", "can_proceed": ok, "blocks": r["blocks"], "peringatan": GA.peringatan_cair(c, body.tanggal),
             "before": {"status": c["status"]}, "after": {"status": "cleared" if ok else c["status"]},
-            "journals": [{"source_type": "CHEQUE_DEPOSIT", "journal_date": body.tanggal.isoformat(),
+            "journals": [{"source_type": _j["source"], "journal_date": body.tanggal.isoformat(),
                           "lines": [{"account_code": akun[b["account_id"]]["account_code"], "account_name": akun[b["account_id"]]["name"],
                                      "debit": _f(b["debit"]), "credit": _f(b["credit"])} for b in r["baris"]]}] if ok else [],
-            "bank_transactions": [{"bank_account": r["bank"]["account_name"], "amount": _f(c["amount"]),
-                                   "transaction_type": "deposit"}] if ok else [],
+            "bank_transactions": [{"bank_account": r["bank"]["account_name"], "amount": _f(_j["tanda"] * c["amount"]),
+                                   "transaction_type": _j["bt_type"]}] if ok else [],
             "payload": {"bank_account_id": str(body.bank_account_id), "tanggal": body.tanggal.isoformat()}}
 
 

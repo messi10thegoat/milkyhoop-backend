@@ -16,6 +16,7 @@ from ..services.pihak_helpers import segarkan_cache_hutang_tagihan
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services.pihak_helpers import normalisasi_pihak, pastikan_pihak_sama  # noqa: F401
 from ..services import bayar_keluar_rencana as BKR
+from ..services import giro_keluar as GK  # B1c giro keluar
 from ..services.rekening_bawaan import SQL_TERAKHIR_BAYAR, paid_through_bawaan  # BUG-165
 from ..services.nomor_bayar_keluar import nomor_pk, perkiraan_nomor_pk
 from ..services import nomor_jurnal as NJ  # ND-JURNAL-NOMOR (1 Nov 2026): jurnal pembayaran = nomor PK
@@ -179,6 +180,7 @@ async def create_bill_payment_journal(
     unapplied_amount: int = 0,
     pph_tax_code_id=None,
     pph_amount: Decimal = Decimal("0"),
+    kredit_giro_id=None,
 ) -> tuple:
     """
     Create journal entry for bill payment.
@@ -198,7 +200,7 @@ async def create_bill_payment_journal(
         total_amount=total_amount, allocated_amount=allocated_amount, discount_amount=discount_amount,
         discount_account_id=discount_account_id, bank_fee_amount=bank_fee_amount, bank_fee_account_id=bank_fee_account_id,
         source_type=source_type, source_deposit_id=source_deposit_id, unapplied_amount=unapplied_amount,
-        pph_tax_code_id=pph_tax_code_id, pph_amount=pph_amount,
+        pph_tax_code_id=pph_tax_code_id, pph_amount=pph_amount, kredit_giro_id=kredit_giro_id,
     )
 
     # K1 kas-negatif: kas keluar dari baris yang SAMA (kunci per CoA kas lalu saldo; KAS_MINUS dilempar) -- buat-posted DAN posting draf
@@ -1128,6 +1130,7 @@ async def create_bill_payment(request: Request, payload: CreateBillPaymentReques
                     _r = await BKR.rencana_bayar(conn, ctx, payload)
                     vendor_name, bank_account_name = _r["vendor_name"], _r["bank_account_name"]
                     allocated_amount, unapplied_amount = _r["allocated_amount"], _r["unapplied_amount"]
+                    _giro = _r.get("giro")  # B1c: {"akun_id": Giro Diberikan} bila membayar dengan giro
                     payment_number = await nomor_pk(conn, ctx["tenant_id"])  # SATU seri BP- dengan /bills/{id}/payments
 
                     status = "draft" if payload.save_as_draft else "posted"
@@ -1159,7 +1162,7 @@ async def create_bill_payment(request: Request, payload: CreateBillPaymentReques
                         vendor_name,
                         payload.payment_date,
                         payload.payment_method,
-                        payload.bank_account_id,
+                        payload.bank_account_id or None,  # B1c giro: tanpa rekening sampai cair
                         bank_account_name,
                         payload.total_amount,
                         allocated_amount,
@@ -1212,7 +1215,7 @@ async def create_bill_payment(request: Request, payload: CreateBillPaymentReques
                             payment_number=payment_number,
                             payment_date=payload.payment_date,
                             vendor_name=vendor_name,
-                            bank_account_id=payload.bank_account_id,
+                            bank_account_id=None if _giro else payload.bank_account_id,
                             total_amount=payload.total_amount,
                             allocated_amount=allocated_amount,
                             discount_amount=payload.discount_amount,
@@ -1224,6 +1227,7 @@ async def create_bill_payment(request: Request, payload: CreateBillPaymentReques
                             unapplied_amount=unapplied_amount,
                             pph_tax_code_id=_r["pph"]["tax_code_id"],
                             pph_amount=_r["pph"]["amount"],
+                            kredit_giro_id=_giro["akun_id"] if _giro else None,
                         )
 
                         # Update payment with journal info
@@ -1243,10 +1247,14 @@ async def create_bill_payment(request: Request, payload: CreateBillPaymentReques
                         # Rekaman PPh + cermin bank = efek_posting_bayar (SATU penulis untuk buat-posted DAN posting draf, U2a 23 Okt 2026)
                         await efek_posting_bayar(
                             conn, ctx, payment_id=payment_id, payment_number=payment_number, payment_date=payload.payment_date,
-                            vendor_id=payload.vendor_id, vendor_name=vendor_name, bank_account_id=payload.bank_account_id,
+                            vendor_id=payload.vendor_id, vendor_name=vendor_name,
+                            bank_account_id=None if _giro else payload.bank_account_id,  # B1c: bank baru bergerak saat CAIR
                             total_amount=payload.total_amount, pph_tax_code_id=_r["pph"]["tax_code_id"],
                             pph_amount=_r["pph"]["amount"], journal_id=journal_id, pph_base=_r["pph"]["base"],
                         )
+                        if _giro:  # B1c: lembar giro issued pending tertaut pembayaran + jurnalnya, transaksi SAMA
+                            await GK.catat_lembar_giro_keluar(conn, ctx, payload, vendor_name, payment_id, payment_number,
+                                                              journal_id)
 
                     # dict, BUKAN BillPaymentResponse: execute_idempotent
                     # menyimpan hasil sebagai JSON untuk di-replay.
@@ -1626,6 +1634,7 @@ async def void_bill_payment(
                 )
                 await _ad.catat_dokumen(conn, ctx["tenant_id"], "payment_out", "voided", payment_id, payment["payment_number"],
                                         ctx["user_id"])  # AUDIT-DOKUMEN (Law 12)
+                await GK.batalkan_lembar_bila_void(conn, ctx["tenant_id"], payment_id)  # B1c: giro keluar pending ikut batal
 
                 logger.info(
                     f"Bill payment voided: {payment_id}, void_journal_id: {void_journal_id}"

@@ -61,6 +61,15 @@ class BillAllocationInput(BaseModel):
 # =============================================================================
 
 
+class GiroKeluarInput(BaseModel):
+    """B1c (flag aksipage_giro_v1, GO B1 pemilik 2 Des): lembar giro mundur yang DIBERIKAN ke pemasok."""
+
+    model_config = {"extra": "forbid"}
+    nomor: str = Field(..., min_length=1, max_length=50)
+    tanggal_jatuh_tempo: date
+    bank: Optional[str] = Field(None, max_length=100)
+
+
 class CreateBillPaymentRequest(BaseModel):
     """Request body for creating a bill payment."""
 
@@ -72,7 +81,9 @@ class CreateBillPaymentRequest(BaseModel):
     )
     payment_date: date
     payment_method: PaymentMethod = "bank_transfer"
-    bank_account_id: str = Field(..., description="Kas/Bank account UUID")
+    bank_account_id: str = Field("", description="Kas/Bank account UUID; kosong bila membayar dengan giro (B1c)")
+    # B1c: data giro -> Cr Giro Diberikan (peran CHEQUE_PAYABLE, diselesaikan SERVER), bank baru berkurang saat CAIR
+    giro: Optional[GiroKeluarInput] = None
     bank_account_name: Optional[str] = Field(
         None,
         max_length=255,
@@ -127,6 +138,18 @@ class CreateBillPaymentRequest(BaseModel):
         if source_type == "cash" and v:
             raise ValueError("source_deposit_id must be null when source_type is cash")
         return v
+
+
+    @model_validator(mode="after")
+    def _rekening_atau_giro(self):
+        # B1c: data giro hanya dengan metode giro; tanpa data giro rekening Kas/Bank tetap wajib (perilaku lama, termasuk
+        # metode 'giro' lama tanpa data = langsung kredit bank)
+        if self.giro is not None:
+            if self.payment_method != "giro":
+                raise ValueError("Data giro hanya untuk metode giro.")
+        elif not (self.bank_account_id or "").strip():
+            raise ValueError("bank_account_id wajib diisi.")
+        return self
 
 
 class BillPaymentPreviewRequest(CreateBillPaymentRequest):

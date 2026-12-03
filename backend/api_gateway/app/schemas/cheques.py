@@ -198,6 +198,7 @@ class ChequeDetail(BaseModel):
     bounce_charges_text: Optional[str] = None
     aksi_tersedia: AksiTersediaPeta = {}
     penerimaan: Optional[Dict[str, Any]] = None
+    pembayaran_keluar: Optional[Dict[str, Any]] = None  # B1c: pembayaran pemasok asal giro keluar
 
 
 class ChequeStatusHistoryItem(BaseModel):

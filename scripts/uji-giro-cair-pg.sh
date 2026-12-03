@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B1b CAIRKAN + TOLAK end-to-end di Postgres SEKALI-PAKAI (skema prod pg_dump -s, NOL data prod) lewat kode gateway asli.
+# B1b CAIRKAN + TOLAK + B1c GIRO KELUAR end-to-end di Postgres SEKALI-PAKAI (skema prod pg_dump -s, NOL data prod) lewat kode gateway asli.
 # Pemakaian di server: bash scripts/uji-giro-cair-pg.sh [pohon]. Lulus = "GIRO CAIR UJI: LULUS", rc 0.
 set -e
 W=${1:-$(cd "$(dirname "$0")/.." && pwd)}; SRC=milkyhoop-dev-postgres-1; IMG=$(docker inspect -f '{{.Config.Image}}' $SRC)
@@ -69,6 +69,54 @@ async def main():
     h = [(x["old_status"], x["new_status"]) for x in await c.fetch("SELECT old_status,new_status FROM cheque_status_history WHERE cheque_id=$1 ORDER BY changed_at, (old_status IS NOT NULL)", uuid.UUID(cid))]
     assert h == [(None, "pending"), ("pending", "bounced")], h
     print("riwayat:", h)
+    # B1c GIRO KELUAR: Dr Hutang / Cr Giro Diberikan saat diberikan (tanpa mutasi bank) -> cair Dr Giro Diberikan / Cr Bank (−)
+    from types import SimpleNamespace as NS2
+    from app.routers.bill_payments import create_bill_payment_journal
+    from app.services import giro_keluar as GK
+    from app.schemas.bill_payments import GiroKeluarInput
+    hut = await coa("2-10100", "Hutang Usaha", "PAYABLE", "CREDIT")
+    await c.execute("INSERT INTO chart_of_accounts(tenant_id,account_code,name,account_type,normal_balance,level,is_header,is_active) VALUES($1,'2-10000','Liabilitas Jangka Pendek','LIABILITY','CREDIT',1,true,true)", T)
+    await c.execute("INSERT INTO account_roles(tenant_id,role_key,account_id) VALUES($1,'AP_TRADE',$2)", T, hut)
+    await c.execute("INSERT INTO tenant_features(tenant_id,feature) VALUES($1,$2)", T, GK.FLAG)
+    pk = NS2(source_type="cash", save_as_draft=False, discount_amount=0, bank_fee_amount=0, pph_amount=0, pph_tax_code_id=None,
+             giro=GiroKeluarInput(nomor="UJI-GK-001", tanggal_jatuh_tempo=date(2026,12,20), bank="BCA"), total_amount=Decimal("5000"),
+             vendor_id=None, payment_date=date(2026,12,3), notes=None)
+    bp = uuid.uuid4()
+    async with c.transaction():
+        g = await GK.periksa_giro_keluar(c, T, pk, tulis=True)
+        await c.execute("""INSERT INTO bill_payments_v2(id,tenant_id,payment_number,vendor_name,payment_date,payment_method,total_amount,allocated_amount,status)
+                           VALUES($1,$2,'BP-U1','Pemasok',$3,'giro',5000,5000,'posted')""", bp, T, date(2026,12,3))
+        jid, _ = await create_bill_payment_journal(c, ctx, bp, "BP-U1", date(2026,12,3), "Pemasok", None, Decimal("5000"), Decimal("5000"),
+                                                   kredit_giro_id=g["akun_id"])
+        await c.execute("UPDATE bill_payments_v2 SET journal_id=$1 WHERE id=$2", jid, bp)
+        gid = await GK.catat_lembar_giro_keluar(c, ctx, pk, "Pemasok", bp, "BP-U1", jid)
+    gdb = await c.fetchval("SELECT account_id FROM account_roles WHERE tenant_id=$1 AND role_key='CHEQUE_PAYABLE'", T)
+    assert str(gdb) == g["akun_id"] and await c.fetchval("SELECT account_type FROM chart_of_accounts WHERE id=$1", gdb) == "LIABILITY"
+    ln = await c.fetch("SELECT account_id, debit, credit FROM journal_lines WHERE journal_id=$1 ORDER BY line_number", jid)
+    assert [(l["account_id"], l["debit"], l["credit"]) for l in ln] == [(hut, Decimal("5000"), 0), (gdb, 0, Decimal("5000"))], ln
+    assert await c.fetchval("SELECT status FROM journal_entries WHERE id=$1", jid) == "POSTED"
+    assert await c.fetchval("SELECT count(*) FROM bank_transactions WHERE journal_id=$1", jid) == 0
+    saldo0 = await c.fetchval("SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_id WHERE jl.account_id=$1 AND je.status='POSTED'", bca)
+    async with c.transaction():
+        r2 = await GA.rencana_cair(c, ctx, uuid.UUID(gid), ba, date(2026,12,5), kunci=True)
+        assert not r2["blocks"] and r2["keluar"], r2["blocks"]
+        await GA.tulis_cair(c, ctx, r2, create_journal_entry, create_bank_transaction_for_journal)
+    s2 = await c.fetchrow("SELECT status, clear_journal_id FROM cheques WHERE id=$1", uuid.UUID(gid))
+    ln2 = await c.fetch("SELECT account_id, debit, credit FROM journal_lines WHERE journal_id=$1 ORDER BY line_number", s2["clear_journal_id"])
+    bt2 = await c.fetchrow("SELECT amount, transaction_type FROM bank_transactions WHERE journal_id=$1", s2["clear_journal_id"])
+    assert s2["status"] == "cleared" and [(l["account_id"], l["debit"], l["credit"]) for l in ln2] == [(gdb, Decimal("5000"), 0), (bca, 0, Decimal("5000"))], ln2
+    assert await c.fetchval("SELECT source_type FROM journal_entries WHERE id=$1", s2["clear_journal_id"]) == "CHEQUE_ISSUED"
+    assert bt2["amount"] == Decimal("-5000") and bt2["transaction_type"] == "payment_made", bt2
+    saldo1 = await c.fetchval("SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_id WHERE jl.account_id=$1 AND je.status='POSTED'", bca)
+    nol = await c.fetchval("SELECT COALESCE(SUM(credit-debit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_id WHERE jl.account_id=$1 AND je.status='POSTED'", gdb)
+    assert saldo0 - saldo1 == Decimal("5000") and nol == 0, (saldo0, saldo1, nol)
+    # kas-negatif: cair melebihi saldo bank ditolak
+    pk.giro = GiroKeluarInput(nomor="UJI-GK-002", tanggal_jatuh_tempo=date(2026,12,20)); pk.total_amount = Decimal("99999999")
+    async with c.transaction():
+        gid2 = await GK.catat_lembar_giro_keluar(c, ctx, pk, "Pemasok", bp, "BP-U1", jid)
+        r3 = await GA.rencana_cair(c, ctx, uuid.UUID(gid2), ba, date(2026,12,5), kunci=True)
+    assert r3["blocks"], "kas minus tidak diblok"
+    print("giro keluar:", [b["code"] for b in r3["blocks"]])
     print("GIRO CAIR UJI: LULUS")
 asyncio.run(main())
 PY

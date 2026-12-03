@@ -39,28 +39,56 @@ async def _penerimaan_asal(conn, tid: str, c) -> dict | None:
            FROM receive_payments WHERE id = $1 AND tenant_id = $2""", c["reference_id"], tid)
 
 
+async def _pembayaran_keluar_asal(conn, tid: str, c) -> dict | None:
+    """B1c: giro KELUAR -> pembayaran pemasok asal (bill_payments_v2) dengan bentuk sama seperti penerimaan asal."""
+    if c["cheque_type"] != "issued" or c["reference_type"] != "bill_payment" or not c["reference_id"]:
+        return None
+    return await conn.fetchrow(
+        """SELECT id, payment_number, status, payment_method, journal_id, vendor_name FROM bill_payments_v2
+           WHERE id = $1 AND tenant_id = $2""", c["reference_id"], tid)
+
+
 async def rencana_cair(conn, ctx: dict, cheque_id, bank_account_id, tanggal, kunci: bool = True) -> dict:
     tid = ctx["tenant_id"]
     c = await _lembar(conn, tid, cheque_id, kunci)
-    rp = await _penerimaan_asal(conn, tid, c)
+    keluar = c["cheque_type"] == "issued"
+    if keluar:  # B1c: Dr Giro Diberikan (akun peran yang SAMA dengan saat diberikan) / Cr Bank
+        from .giro_akun import akun_giro_ada
+        rp = await _pembayaran_keluar_asal(conn, tid, c)
+        akun_giro = await akun_giro_ada(conn, tid, "CHEQUE_PAYABLE") if rp else None
+    else:
+        rp = await _penerimaan_asal(conn, tid, c)
+        akun_giro = rp["bank_account_id"] if rp else None
     blocks = []
     if rp is None or rp["payment_method"] != "giro":
         blocks.append(_blok("GIRO_JALUR_LAMA", 409, "Giro ini tercatat lewat jalur lama dan belum bisa dicairkan di sini."))
     elif c["status"] != "pending":
         blocks.append(_blok("GIRO_STATUS_TIDAK_SAH", 409, f"Giro berstatus {c['status']}; hanya giro belum cair yang bisa dicairkan."))
     elif rp["status"] != "posted" or not rp["journal_id"]:
-        blocks.append(_blok("GIRO_PENERIMAAN_TIDAK_AKTIF", 409, f"Penerimaan {rp['payment_number']} sudah tidak aktif."))
-    if c["received_date"] and tanggal < c["received_date"]:
-        blocks.append(_blok("GIRO_TANGGAL_SEBELUM_TERIMA", 422, "Tanggal cair tidak boleh sebelum tanggal giro diterima."))
+        blocks.append(_blok("GIRO_PENERIMAAN_TIDAK_AKTIF", 409,
+                            f"{'Pembayaran' if keluar else 'Penerimaan'} {rp['payment_number']} sudah tidak aktif."))
+    elif keluar and not akun_giro:
+        blocks.append(_blok("GIRO_AKUN_BELUM_DIATUR", 409, "Akun Giro Diberikan belum diatur di Daftar Akun."))
+    awal = c["issued_date"] if keluar else c["received_date"]
+    if awal and tanggal < awal:
+        blocks.append(_blok("GIRO_TANGGAL_SEBELUM_TERIMA", 422,
+                            f"Tanggal cair tidak boleh sebelum tanggal giro {'diberikan' if keluar else 'diterima'}."))
     bank = await conn.fetchrow(
         """SELECT ba.id, ba.account_name, ba.coa_id, ca.account_type FROM bank_accounts ba
            JOIN chart_of_accounts ca ON ca.id = ba.coa_id AND ca.tenant_id = ba.tenant_id
            WHERE ba.id = $1 AND ba.tenant_id = $2 AND ba.is_active""", bank_account_id, tid)
     if not bank or str(bank["account_type"] or "").upper() != "ASSET":
         blocks.append(_blok("GIRO_REKENING_TIDAK_SAH", 422, "Rekening tujuan pencairan tidak ditemukan atau tidak aktif."))
-    return {"cheque": c, "penerimaan": rp, "bank": bank, "tanggal": tanggal, "blocks": blocks,
-            "baris": baris_cair(Decimal(str(c["amount"])), bank["coa_id"] if bank else None,
-                                rp["bank_account_id"] if rp else None, c["cheque_number"])}
+    nominal, akun_bank = Decimal(str(c["amount"])), bank["coa_id"] if bank else None
+    if keluar and akun_bank and akun_giro and not blocks:  # K1 kas-negatif: penentu SAMA dengan jalur kas keluar lain
+        from .bayar_keluar_rencana import Blok
+        from .kasbank_tulis import tolak_kas_minus_baris
+        bl = Blok(True)
+        await tolak_kas_minus_baris(conn, tid, [(akun_bank, 0, nominal)], bl, kunci=kunci)
+        blocks += [_blok(b["code"], b["status"], b["message"]) for b in bl.daftar]
+    return {"cheque": c, "penerimaan": rp, "bank": bank, "tanggal": tanggal, "blocks": blocks, "keluar": keluar,
+            "baris": (baris_cair_keluar(nominal, akun_bank, akun_giro, c["cheque_number"]) if keluar
+                      else baris_cair(nominal, akun_bank, akun_giro, c["cheque_number"]))}
 
 
 def peringatan_cair(c, tanggal) -> list:
@@ -78,13 +106,26 @@ def baris_cair(nominal: Decimal, akun_bank, akun_giro, nomor: str) -> list:
             {"account_id": akun_giro, "debit": 0, "credit": nominal, "memo": f"Pencairan giro {nomor}"}]
 
 
+def baris_cair_keluar(nominal: Decimal, akun_bank, akun_giro, nomor: str) -> list:
+    """MURNI (B1c): Dr Giro Diberikan / Cr Bank sebesar nominal giro keluar."""
+    return [{"account_id": akun_giro, "debit": nominal, "credit": 0, "memo": f"Pencairan giro keluar {nomor}"},
+            {"account_id": akun_bank, "debit": 0, "credit": nominal, "memo": f"Pencairan giro keluar {nomor}"}]
+
+
+def jenis_cair(keluar: bool) -> dict:
+    """MURNI: source jurnal + arah mutasi bank. Masuk = setoran (+); keluar = payment_made (−), BankSync Rule 1."""
+    return ({"source": "CHEQUE_ISSUED", "bt_type": "payment_made", "tanda": -1} if keluar
+            else {"source": "CHEQUE_DEPOSIT", "bt_type": "deposit", "tanda": 1})
+
+
 async def tulis_cair(conn, ctx: dict, r: dict, buat_jurnal, buat_mutasi_bank) -> dict:
     c, bank = r["cheque"], r["bank"]
+    j = jenis_cair(r.get("keluar", False))
     jid = await buat_jurnal(conn, ctx["tenant_id"], r["tanggal"], f"Pencairan giro {c['cheque_number']} - {c['party_name'] or ''}",
-                            "CHEQUE_DEPOSIT", c["id"], r["baris"], ctx["user_id"])
+                            j["source"], c["id"], r["baris"], ctx["user_id"])
     await buat_mutasi_bank(conn, tenant_id=ctx["tenant_id"], bank_account_id=bank["id"], journal_id=jid,
-                           transaction_date=r["tanggal"], transaction_type="deposit", amount=c["amount"],
-                           reference_type="CHEQUE_DEPOSIT", reference_id=c["id"], reference_number=c["cheque_number"],
+                           transaction_date=r["tanggal"], transaction_type=j["bt_type"], amount=j["tanda"] * c["amount"],
+                           reference_type=j["source"], reference_id=c["id"], reference_number=c["cheque_number"],
                            description=f"Pencairan giro {c['cheque_number']}", payee_payer=c["party_name"],
                            created_by=ctx["user_id"])
     await conn.execute(
@@ -137,13 +178,19 @@ def aksi_tersedia(c, metode_penerimaan, flag_nyala: bool) -> dict:
     """MURNI, bentuk baku AksiTersediaPeta (schemas/aksi_tersedia): {} untuk lembar lama / flag mati / bukan giro penerimaan;
     lembar B1a -> {"cairkan": .., "tolak": ..} dengan alasan server bila tak tersedia."""
     from ..schemas.aksi_tersedia import aksi
-    if (not flag_nyala or c["cheque_type"] != "received" or c["reference_type"] != "payment_receipt"
-            or metode_penerimaan != "giro"):
+    keluar = c["cheque_type"] == "issued" and c["reference_type"] == "bill_payment"
+    masuk = c["cheque_type"] == "received" and c["reference_type"] == "payment_receipt"
+    if not flag_nyala or not (keluar or masuk) or metode_penerimaan != "giro":
         return {}
     st = c["status"]
+    if keluar:  # B1c: tolak giro keluar = batalkan pembayaran asal (void membatalkan lembar); tolak sesudah cair = B1d
+        tolak = aksi(False, "Untuk menolak giro keluar, batalkan pembayaran asalnya." if st == "pending" else None)
+        if st == "pending":
+            return {"cairkan": aksi(True, None), "tolak": tolak}
     if st == "pending":
         return {"cairkan": aksi(True, None), "tolak": aksi(True, None)}
-    sudah = {"cleared": "Giro sudah dicairkan.", "bounced": "Giro sudah ditolak.", "cancelled": "Penerimaan giro sudah dibatalkan."}
+    sudah = {"cleared": "Giro sudah dicairkan.", "bounced": "Giro sudah ditolak.",
+             "cancelled": ("Pembayaran" if keluar else "Penerimaan") + " giro sudah dibatalkan."}
     alasan = sudah.get(st, f"Giro berstatus {st}.")
     return {"cairkan": aksi(False, alasan), "tolak": aksi(False, alasan)}
 
@@ -161,3 +208,16 @@ async def info_penerimaan(conn, tid: str, c) -> dict | None:
     return {"id": str(rp["id"]), "payment_number": rp["payment_number"], "status": rp["status"],
             "payment_method": rp["payment_method"],
             "invoices": [{"invoice_id": str(f["invoice_id"]), "invoice_number": f["invoice_number"]} for f in fk]}
+
+
+async def info_pembayaran_keluar(conn, tid: str, c) -> dict | None:
+    """B1c: pembayaran pemasok asal lembar giro keluar + nomor faktur pembelian teralokasi (baca saja)."""
+    rp = await _pembayaran_keluar_asal(conn, tid, c)
+    if not rp:
+        return None
+    fk = await conn.fetch("""SELECT a.bill_id, b.invoice_number FROM bill_payment_allocations a
+                             JOIN bills b ON b.id = a.bill_id AND b.tenant_id = $2
+                             WHERE a.payment_id = $1 ORDER BY a.created_at""", rp["id"], tid)
+    return {"id": str(rp["id"]), "payment_number": rp["payment_number"], "status": rp["status"],
+            "payment_method": rp["payment_method"],
+            "bills": [{"bill_id": str(f["bill_id"]), "bill_number": f["invoice_number"]} for f in fk]}

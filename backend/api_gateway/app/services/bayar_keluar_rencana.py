@@ -172,13 +172,15 @@ def pph_respons(p: dict) -> Optional[dict]:
 async def baris_jurnal_bayar(conn, tid: str, *, payment_number: str, vendor_name: str, bank_account_id, total_amount,
                              allocated_amount, discount_amount=0, discount_account_id=None, bank_fee_amount=0,
                              bank_fee_account_id=None, source_type: str = "cash", source_deposit_id=None, unapplied_amount=0,
-                             pph_tax_code_id=None, pph_amount=Decimal("0")) -> tuple:
+                             pph_tax_code_id=None, pph_amount=Decimal("0"), kredit_giro_id=None) -> tuple:
     """-> ([(account_id, debit, credit, memo)], total_debit). Urutan, akun, nominal dan memo == create_bill_payment_journal lama:
     Dr Hutang (dialokasikan) · Dr Biaya bank · Dr Uang muka vendor (lebih bayar) · Cr Kas/Bank (total + biaya − PPh) atau Cr Uang muka
     (sumber deposit) · Cr Potongan pembelian · Cr Utang PPh. Biaya bank tanpa akun -> 400 (pesan lama). Baris dengan akun kosong DIBUANG
     seperti dulu -- penjaga Law 4 (baris == header) di penulis / blok JURNAL_TIDAK_SEIMBANG di pratinjau yang menangkapnya."""
     bank_coa_id = None
-    if bank_account_id:
+    if kredit_giro_id:  # B1c: Cr Giro Diberikan (akun peran CHEQUE_PAYABLE, diselesaikan server) menggantikan Cr Kas/Bank
+        bank_coa_id = _uuid(kredit_giro_id)
+    elif bank_account_id:
         bank = await conn.fetchrow("SELECT coa_id, account_name FROM bank_accounts WHERE id = $1 AND tenant_id = $2",
                                    _uuid(bank_account_id), tid)
         if bank:
@@ -217,7 +219,8 @@ async def baris_jurnal_bayar(conn, tid: str, *, payment_number: str, vendor_name
         baris.append((vendor_deposit_account_id, unapplied_amount, 0, f"Uang muka vendor - {vendor_name}"))
     cash_out = total_amount + bank_fee_amount - pph_amount
     if cash_out > 0 and bank_coa_id:
-        baris.append((bank_coa_id, 0, cash_out, f"Pembayaran dari bank - {payment_number}"))
+        baris.append((bank_coa_id, 0, cash_out, f"Giro diberikan - {payment_number}" if kredit_giro_id
+                      else f"Pembayaran dari bank - {payment_number}"))
     elif cash_out > 0 and source_type == "deposit" and source_deposit_id:
         deposit_coa = await resolve_account_id_by_role(conn, tid, AccountRole.AP_PREPAID)
         if deposit_coa:
@@ -323,6 +326,14 @@ async def rencana_bayar(conn, ctx, payload, pratinjau: bool = False) -> dict:
         if nilai:
             await _uuid_sah(bl, nilai, nama)
 
+    giro = None
+    if getattr(payload, "giro", None) is not None:  # B1c: penentu SAMA untuk penulis & pratinjau (pratinjau tak membuat akun)
+        from . import giro_keluar as GK
+        try:
+            giro = await GK.periksa_giro_keluar(conn, tid, payload, tulis=not pratinjau)
+        except GalatBerkode as e:
+            bl.galat(e.code, e.status_code, e.detail)
+
     vendor_name = payload.vendor_name
     if not vendor_name:
         vid = await _uuid_sah(bl, payload.vendor_id, "vendor_id")
@@ -331,7 +342,9 @@ async def rencana_bayar(conn, ctx, payload, pratinjau: bool = False) -> dict:
             bl.galat("VENDOR_TIDAK_DITEMUKAN", 400, "Vendor tidak ditemukan.")
         vendor_name = v["name"] if v else None
     bank_account_name = payload.bank_account_name
-    if not bank_account_name:
+    if getattr(payload, "giro", None) is not None:
+        bank_account_name = None  # giro: tanpa rekening sampai cair
+    elif not bank_account_name:
         bid = await _uuid_sah(bl, payload.bank_account_id, "bank_account_id")
         b = await conn.fetchrow("SELECT account_name FROM bank_accounts WHERE id = $1 AND tenant_id = $2", bid, tid) if bid else None
         if bid and not b:
@@ -354,6 +367,13 @@ async def rencana_bayar(conn, ctx, payload, pratinjau: bool = False) -> dict:
     unapplied_amount = payload.total_amount + payload.discount_amount - allocated_amount
     if allocated_amount > payload.total_amount + payload.discount_amount:
         bl.galat("ALOKASI_MELEBIHI_PEMBAYARAN", 400, "Alokasi melebihi nominal pembayaran ditambah potongan.")
+
+    if getattr(payload, "giro", None) is not None:
+        from . import giro_keluar as GK
+        try:
+            GK.periksa_alokasi(payload.allocations, unapplied_amount)
+        except GalatBerkode as e:
+            bl.galat(e.code, e.status_code, e.detail)
 
     alokasi, bagian_pph = [], []
     for a in payload.allocations:
@@ -382,7 +402,8 @@ async def rencana_bayar(conn, ctx, payload, pratinjau: bool = False) -> dict:
         bl.galat(b["code"], b["status"], b["message"])
 
     hasil = {"blocks": bl.daftar, "vendor_name": vendor_name, "bank_account_name": bank_account_name,
-             "allocated_amount": allocated_amount, "unapplied_amount": unapplied_amount, "alokasi": alokasi, "pph": pph}
+             "allocated_amount": allocated_amount, "unapplied_amount": unapplied_amount, "alokasi": alokasi, "pph": pph,
+             "giro": giro}
     if not pratinjau:
         return hasil
 
@@ -396,7 +417,7 @@ async def rencana_bayar(conn, ctx, payload, pratinjau: bool = False) -> dict:
                 discount_account_id=payload.discount_account_id, bank_fee_amount=payload.bank_fee_amount,
                 bank_fee_account_id=payload.bank_fee_account_id, source_type=payload.source_type,
                 source_deposit_id=payload.source_deposit_id, unapplied_amount=unapplied_amount,
-                pph_tax_code_id=pph["tax_code_id"], pph_amount=pph["amount"])
+                pph_tax_code_id=pph["tax_code_id"], pph_amount=pph["amount"], kredit_giro_id=(giro or {}).get("akun_id"))
             jurnal = [await _rencana_jurnal(conn, tid, bl, f"Pembayaran ke {vendor_name} - {NOMOR_NANTI}", payload.payment_date,
                                             baris, total_debit)]
             from . import kasbank_tulis as KT  # K1 kas-negatif: penentu SAMA dengan penulis (create_bill_payment_journal)
@@ -405,7 +426,7 @@ async def rencana_bayar(conn, ctx, payload, pratinjau: bool = False) -> dict:
             bl.galat("AKUN_JURNAL", e.status_code, e.detail)
         except (ValueError, TypeError) as e:
             bl.galat("AKUN_JURNAL", 400, str(e))
-        if payload.bank_account_id:
+        if payload.bank_account_id and not giro:
             cb = await bl.coba("REKENING_TIDAK_SAH", cermin_bank(conn, tid, payload.bank_account_id, payload.total_amount,
                                                                  pph["amount"]))
             if cb:
@@ -683,6 +704,11 @@ async def rencana_batal_bayar(conn, tid: str, payment_id, pratinjau: bool = Fals
         return h
     if p["status"] != "posted":
         bl.galat("STATUS_TIDAK_SAH", 400, "Hanya pembayaran berstatus Dibayar yang bisa dibatalkan.")
+        return h
+    if await conn.fetchval(  # B1c: giro keluar yang sudah CAIR -> bank sudah berkurang; pembayaran tak bisa dibatalkan
+            """SELECT 1 FROM cheques WHERE tenant_id = $1 AND reference_type = 'bill_payment' AND reference_id = $2
+               AND cheque_type = 'issued' AND status = 'cleared'""", tid, p["id"]):
+        bl.galat("GIRO_SUDAH_CAIR", 409, "Pembayaran ini memakai giro yang sudah dicairkan; tidak bisa dibatalkan.")
         return h
     await periode_terbuka(conn, tid, p["payment_date"], bl)
     hari_ini = await tanggal_dokumen(conn, tid)
