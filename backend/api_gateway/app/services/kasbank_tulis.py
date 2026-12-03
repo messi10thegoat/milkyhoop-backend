@@ -171,6 +171,8 @@ async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dic
         bl.galat("REKENING_NONAKTIF", 400, "Rekening ini nonaktif.")
     if body.direction not in ("in", "out"):
         bl.galat("ARAH_TIDAK_SAH", 400, "Arah harus 'in' (uang masuk) atau 'out' (uang keluar).")
+    from . import kasbank_kunci_rekon as KK  # C3 (flag kasbank_kunci_rekon_v1): tanggal <= rekon selesai terakhir = blok REKON_TERKUNCI
+    await KK.tolak_bila_terkunci(conn, tid, a, body.transaction_date, bl)
     if getattr(body, "baris", None):     # C1 (flag kasbank_multibaris_v1): beberapa baris akun + pajak -- jalur tunggal di bawah tak berubah
         from . import kasbank_multibaris as KM
         return await KM.rencana(conn, tid, ba_id, body, pratinjau, bl, hasil, a)
@@ -242,6 +244,9 @@ async def rencana_posting_transfer(conn, tid: str, t, bl: Blok) -> dict:
     hasil = {"baris": [], "saldo": [], "akun_biaya": None}
     if t["status"] != "draft":
         bl.galat("TRANSFER_BUKAN_DRAF", 400, f"Transfer berstatus '{t['status']}' tidak bisa diposting.")
+    from . import kasbank_kunci_rekon as KK  # C3: posting draf bertanggal di periode terkunci (asal DAN tujuan)
+    for _id, _nm in ((t["from_bank_id"], t["from_name"]), (t["to_bank_id"], t["to_name"])):
+        await KK.tolak_bila_terkunci(conn, tid, {"id": _id, "account_name": _nm}, t["transfer_date"], bl)
     total, jumlah, biaya = _d(t["total_amount"]), _d(t["amount"]), _d(t["fee_amount"])
     asal = {"id": t["from_bank_id"], "account_name": t["from_name"], "account_type": t["from_type"], "saldo": t["from_balance"]}
     if not bl.pratinjau:  # K1: kunci per CoA sumber lalu saldo dibaca ULANG (t dibaca pemanggil tanpa kunci)
