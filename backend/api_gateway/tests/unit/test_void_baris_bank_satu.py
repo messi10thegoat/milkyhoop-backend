@@ -101,6 +101,8 @@ def test_baris_transfer_memuat_reference_id_baris_manual_null(monkeypatch):
             return len(baris)
 
         async def fetch(self, q, *a):
+            if "mutasi_bank_tautan" in q and "ASAL" not in q and "asal_sah" in q:  # void Mutasi: kueri can_void per halaman (bukan kueri daftar)
+                return []
             sql.append(q)
             return baris
 

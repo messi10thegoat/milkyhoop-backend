@@ -48,3 +48,33 @@ def test_satuan_sama_baris_tak_dikonversi():
 
 def test_daftar_satuan_di_pesan_tanpa_ganda():
     assert SK._unik(["Peti", "dus", "peti", "Palet", "DUS"]) == ["Peti", "dus", "Palet"]
+
+
+class KonKamus(Kon):
+    """Kamus tenant: satuan 'Pieces' (singkatan pcs); baris faktur dalam dus (1 dus = 12 pcs)."""
+    def __init__(self, unit_baris="pcs"):
+        self.unit_baris = unit_baris
+
+    async def fetch(self, q, *a):
+        if "FROM sales_invoice_items" in q:
+            return [{"id": IT, "item_id": PR, "description": "Kopi", "unit": self.unit_baris}]
+        if "product_units" in q:
+            return [{"name": "Pieces", "abbreviation": "pcs"}]
+        return await super().fetch(q, *a)
+
+
+def _jalan_k(unit, qty, unit_baris):
+    return asyncio.run(SK.terapkan(KonKamus(unit_baris), "t", "inv", [{"invoice_item_id": IT, "quantity": Decimal(qty), "unit": unit}]))
+
+
+def test_pieces_alias_pcs_satuan_sama_baris_tak_dikonversi():
+    for u in ("pcs", "Pieces", "PIECES"):
+        items, info, blok = _jalan_k(u, "7", "pcs")
+        assert not blok and items[0]["quantity"] == 7, u
+
+
+def test_enam_pcs_di_baris_dus_jadi_setengah_dus():
+    for u in ("pcs", "Pieces"):
+        items, info, blok = _jalan_k(u, "6", "dus")
+        assert not blok and items[0]["quantity"] == Decimal("0.5"), u
+        assert info[IT]["unit_input"] == u
