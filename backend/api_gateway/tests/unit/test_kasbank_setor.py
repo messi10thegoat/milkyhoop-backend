@@ -287,3 +287,67 @@ def test_sql_daftar_setoran_paginasi_nama_dan_tenant():
     assert "LIMIT $2 OFFSET $3" in s and "b.tenant_id = $1" in s and "bank_nama" in s and "penampung_nama" in s and "jumlah_item" in s
     assert "ba.tenant_id = b.tenant_id" in s and "c.tenant_id = b.tenant_id" in s and "tenant_id = $1" in KS.SQL_DAFTAR_TOTAL
     assert "GROUP BY jl.account_id" in KS.SQL_TERTAHAN and "is_effective_journal" in KS.SQL_TERTAHAN and "i.aktif" in KS.SQL_TERTAHAN
+
+
+# ---------------------------------------------------------------- Terima Pembayaran ke akun penampung (putusan MASTER 4 Des: (b))
+class _F:
+    def __init__(self, flag=True, rekening=False):
+        self.flag, self.rekening, self.sqls = flag, rekening, []
+
+    async def fetchval(self, sql, *a):
+        self.sqls.append(sql)
+        if sql == KS.SQL_FLAG:
+            return self.flag
+        if sql == KS.SQL_ADALAH_REKENING:
+            return self.rekening
+        raise AssertionError(sql)
+
+
+def _akun_row(**o):
+    return {"id": PEN, "name": "Dana Belum Disetor", "account_type": "ASSET", "is_active": True, "is_header": False, **o}
+
+
+def _terima(conn, akun):
+    return run(KS.pagar_terima_ke_penampung(conn, T, akun))
+
+
+def test_terima_flag_mati_perilaku_lama_hanya_baca_flag():
+    c = _F(flag=False)
+    _terima(c, _akun_row(account_type="INVENTORY", is_header=True))      # akun apa pun lolos persis seperti dulu
+    assert c.sqls == [KS.SQL_FLAG]
+
+
+def test_terima_flag_nyala_akun_rekening_jalur_lama():
+    c = _F(rekening=True)
+    _terima(c, _akun_row(account_type="ASSET"))                           # rekening kas/bank tak diperiksa sebagai penampung
+    assert c.sqls == [KS.SQL_FLAG, KS.SQL_ADALAH_REKENING]
+
+
+@pytest.mark.parametrize("kw,kode", [({"account_type": "INVENTORY"}, "PENAMPUNG_BUKAN_ASET"), ({"is_header": True}, "PENAMPUNG_HEADER"), ({"is_active": False}, "PENAMPUNG_NONAKTIF")])
+def test_terima_flag_nyala_akun_tak_sah_ditolak_berkode(kw, kode):
+    with pytest.raises(GalatBerkode) as e:
+        _terima(_F(), _akun_row(**kw))
+    assert e.value.code == kode and e.value.status_code == 400
+
+
+def test_terima_flag_nyala_akun_sah_lolos_dan_uang_muka_ditolak(monkeypatch):
+    async def tak(conn, tid, ids):
+        return set()
+    monkeypatch.setattr(KS, "uang_muka_kode", tak)
+    _terima(_F(), _akun_row())
+
+    async def um(conn, tid, ids):
+        return {"1-2400"}
+    monkeypatch.setattr(KS, "uang_muka_kode", um)
+    with pytest.raises(GalatBerkode) as e:
+        _terima(_F(), _akun_row())
+    assert e.value.code == "PENAMPUNG_UANG_MUKA"
+
+
+def test_kabel_terima_pembayaran_hanya_id_coa_langsung_bukan_giro():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "app" / "routers" / "receive_payments.py").read_text()
+    assert "dari_coa = bank_account is not None" in src and "SELECT id, account_code, name, account_type, is_active, is_header" in src
+    assert "if dari_coa and giro is None:" in src and "await pagar_terima_ke_penampung(conn, str(ctx[\"tenant_id\"]), bank_account)" in src
+    assert src.index("dari_coa = bank_account is not None") < src.index("# If not found in CoA, try bank_accounts table")        # ditetapkan SEBELUM jalur bank_accounts.id
+    assert src.index("if dari_coa and giro is None:") < src.index("metode = \"giro\" if giro else await tentukan_metode")

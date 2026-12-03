@@ -6,6 +6,7 @@ import asyncio, json, os, sys, uuid
 from datetime import date
 sys.path.insert(0, "/app/backend/api_gateway"); os.environ.setdefault("OPENAI_API_KEY", "x")
 import asyncpg
+from decimal import Decimal as D
 from fastapi import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
@@ -247,6 +248,64 @@ async def main():
             for nama, akun, harap in (("bank", A["coa_id"], "PENAMPUNG_AKUN_BANK"), ("modal(EQUITY)", modal, "PENAMPUNG_BUKAN_ASET")):
                 rr, ee = await coba(BD.buat(req(adm), BD.SetorBaru(bank_account_id=B2["id"], clearing_account_id=akun, deposit_date=HARI, item_ids=items)))
                 cek(rr.startswith("400:" + harap), f"C4: penampung {nama} ditolak", rr)
+        finally:
+            await sp.rollback()
+
+        # ------------------------------------------------------------ C4b Terima Pembayaran ke id CoA penampung (putusan MASTER 4 Des: (b))
+        from app.routers import receive_payments as RP
+        from app.schemas.receive_payments import CreateReceivePaymentRequest as RReq, AllocationInput as RAlloc
+        RP.get_pool = gp
+        sp = c.transaction(); await sp.start()
+        try:
+            pen = await c.fetchval("INSERT INTO chart_of_accounts (tenant_id, account_code, name, account_type, normal_balance) VALUES ($1,'UJI-1-DBD2','UJI Dana Belum Disetor B','ASSET','DEBIT') RETURNING id", T)
+            hdr = await c.fetchval("INSERT INTO chart_of_accounts (tenant_id, account_code, name, account_type, normal_balance, is_header) VALUES ($1,'UJI-1-HDR','UJI Induk Aset','ASSET','DEBIT',true) RETURNING id", T)
+            non = await c.fetchval("INSERT INTO chart_of_accounts (tenant_id, account_code, name, account_type, normal_balance) VALUES ($1,'UJI-1-PRS','UJI Persediaan Lain','ASSET','DEBIT') RETURNING id", T)
+            fak = None
+            for r_ in await c.fetch("SELECT id, customer_id FROM sales_invoices WHERE tenant_id = $1 AND status = 'posted' ORDER BY created_at DESC LIMIT 40", T):
+                sisa = await RP.get_invoice_remaining_from_journal(k, T, r_["id"])
+                if sisa >= 5000:
+                    fak = (r_["id"], str(r_["customer_id"]), sisa)
+                    break
+            cek(fak is not None, "C4b: prasyarat: ada faktur posted dengan sisa >= 5.000", str(fak))
+
+            def rq(akun, jumlah, **kw):
+                return RReq(customer_id=fak[1], payment_date=HARI, bank_account_id=str(akun), total_amount=D(jumlah),
+                            allocations=[RAlloc(invoice_id=str(fak[0]), amount_applied=D(jumlah))], **kw)
+            sisa0 = fak[2]
+            # flag MATI: perilaku lama persis (akun aset apa pun lolos) -> tiket terpisah, TIDAK diubah
+            await c.execute("UPDATE tenant_features SET enabled = false WHERE tenant_id = $1 AND feature = 'kasbank_setor_v1'", T)
+            r0, e0 = await coba(RP.create_receive_payment(req(adm), rq(non, 1000)))
+            cek(r0 == "OK", "C4b: flag setor MATI = akun aset non-rekening lolos persis seperti dulu (celah lama, tiket terpisah)", r0)
+            await c.execute("UPDATE tenant_features SET enabled = true WHERE tenant_id = $1 AND feature = 'kasbank_setor_v1'", T)
+            for nama, akun, harap in (("header", hdr, "PENAMPUNG_HEADER"), ("INVENTORY-like non aktif", None, None)):
+                if akun is None:
+                    await c.execute("UPDATE chart_of_accounts SET is_active = false WHERE id = $1", non)
+                    akun, harap, nama = non, "PENAMPUNG_NONAKTIF", "nonaktif"
+                rr, ee = await coba(RP.create_receive_payment(req(adm), rq(akun, 1000)))
+                cek(rr.startswith("400:" + harap), f"C4b: flag NYALA: penerimaan ke akun {nama} ditolak berkode", rr)
+            rp_, ep_ = await coba(RP.preview_create_receive_payment(req(adm), rq(hdr, 1000)))
+            cek(rp_.startswith("400:PENAMPUNG_HEADER"), "C4b: preview Terima Pembayaran memakai pagar yang sama", rp_)
+            sa0 = await saldo(A)
+            r1, h1 = await coba(RP.create_receive_payment(req(adm), rq(pen, 3000)))
+            rid = h1.id if r1 == "OK" and hasattr(h1, "id") else (h1.get("id") if r1 == "OK" and isinstance(h1, dict) else None)
+            cek(r1 == "OK", "C4b: flag NYALA: Terima Pembayaran ke id CoA penampung sah = OK", r1 if r1 != "OK" else f"id={rid} metode={getattr(h1, 'payment_method', None)}")
+            jr = await c.fetch("SELECT jl.debit, jl.credit, coa.id AS aid, coa.account_type FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id JOIN chart_of_accounts coa ON coa.id = jl.account_id "
+                               "WHERE je.tenant_id = $1 AND je.source_type = 'RECEIVE_PAYMENT' AND je.source_id = $2 AND je.status = 'POSTED'", T, str(rid)) if rid else []
+            dr_pen = sum(x["debit"] for x in jr if x["aid"] == pen); cr_ar = sum(x["credit"] for x in jr if x["account_type"] == "RECEIVABLE")
+            cek(dr_pen == 3000 and cr_ar == 3000, "C4b: jurnal = Dr penampung 3.000 / Cr Piutang 3.000", f"dr_pen={dr_pen} cr_ar={cr_ar} baris={len(jr)}")
+            sisa1 = await RP.get_invoice_remaining_from_journal(k, T, fak[0])
+            cek(sisa0 - sisa1 == 4000, "C4b: sisa piutang faktur turun = penerimaan (1.000 uji flag-mati + 3.000)", f"{sisa0} -> {sisa1}")
+            rpd, hpd = await coba(BD.menunggu(req(adm), pen))
+            items = [uuid.UUID(x["id"]) for x in hpd["data"]] if rpd == "OK" else []
+            cek(rpd == "OK" and hpd["total"] == 3000 and len(items) == 1, "C4b: penerimaan itu muncul di /pending penampung (Rp 3.000)", f"{rpd} {hpd.get('total') if rpd == 'OK' else ''}")
+            await isi(A, 10_000_000, "UJI-MODAL-C4B")
+            sa1 = await saldo(A)
+            rs, hs = await coba(BD.buat(req(adm), BD.SetorBaru(bank_account_id=A["id"], clearing_account_id=pen, deposit_date=HARI, item_ids=items, memo="UJI setoran C4b")))
+            sa2 = await saldo(A)
+            sisa2 = await RP.get_invoice_remaining_from_journal(k, T, fak[0])
+            cek(rs == "OK" and sa2 - sa1 == 3000 and sisa2 == sisa1, "C4b: setoran: saldo bank +3.000 dan sisa piutang faktur TIDAK berubah oleh setoran", f"{rs} dsaldo={sa2 - sa1} sisa {sisa1} -> {sisa2}")
+            rpe, hpe = await coba(BD.menunggu(req(adm), pen))
+            cek(rpe == "OK" and hpe["total"] == 0, "C4b: /pending penampung kosong sesudah disetor", f"{rpe}")
         finally:
             await sp.rollback()
     finally:

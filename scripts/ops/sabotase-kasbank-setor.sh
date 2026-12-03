@@ -44,4 +44,19 @@ sab s23-total-tertahan-nol $K 'tot = int(x["total"]) if x else 0' 'tot = 0'
 sab s24-daftar-tanpa-paginasi $K 'LIMIT $2 OFFSET $3")' '")'
 sab s25-rute-clearing-hilang $B '@router.get("/clearing-accounts")' '@router.get("/clearing-accounts-x")'
 sab s26-validasi-uang-muka-hilang $K 'elif await uang_muka_kode(conn, tid, [uid]):' 'elif False:'
+RP=app/routers/receive_payments.py
+sab s27-terima-flag-diabaikan $K '    if (await conn.fetchval(SQL_FLAG, tid, FLAG)) is not True:
+        return
+    if await conn.fetchval(SQL_ADALAH_REKENING' '    if False:
+        return
+    if await conn.fetchval(SQL_ADALAH_REKENING'
+sab s28-terima-rekening-ikut-diperiksa $K '    if await conn.fetchval(SQL_ADALAH_REKENING, tid, akun["id"]):
+        return' '    if False:
+        return'
+sab s29-terima-uang-muka-lolos $K '    if await uang_muka_kode(conn, tid, [akun["id"]]):
+        raise galat' '    if False:
+        raise galat'
+sab s30-terima-giro-ikut-diperiksa $RP 'if dari_coa and giro is None:' 'if dari_coa:'
+sab s31-terima-tak-dipanggil $RP '        await pagar_terima_ke_penampung(conn, str(ctx["tenant_id"]), bank_account)' '        pass'
+sab s32-terima-semua-id-diperiksa $RP 'if dari_coa and giro is None:' 'if giro is None:'
 printf "%-44s %s\n" "pulih:" "$(run)"

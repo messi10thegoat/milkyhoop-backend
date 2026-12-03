@@ -1353,13 +1353,15 @@ async def _periksa_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest
     bank_account_uuid = UUID(body.bank_account_id)
     bank_account = await conn.fetchrow(
         """
-        SELECT id, account_code, name, account_type
+        SELECT id, account_code, name, account_type, is_active, is_header
         FROM chart_of_accounts
         WHERE id = $1 AND tenant_id = $2""" + _KUNCI(kunci) + """
     """,
         bank_account_uuid,
         ctx["tenant_id"],
     )
+
+    dari_coa = bank_account is not None
 
     # If not found in CoA, try bank_accounts table (frontend sends bank_accounts.id)
     if not bank_account:
@@ -1387,6 +1389,12 @@ async def _periksa_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest
             status_code=400,
             detail="Rekening harus akun Kas/Bank.",
         )
+
+    # C4 (putusan MASTER 4 Des): id CoA langsung (bukan bank_accounts.id, bukan akun giro hasil server) = akun penampung;
+    # flag kasbank_setor_v1 mati = tak ada perubahan perilaku.
+    if dari_coa and giro is None:
+        from ..services.kasbank_setor import pagar_terima_ke_penampung
+        await pagar_terima_ke_penampung(conn, str(ctx["tenant_id"]), bank_account)
 
     # t29-metode-dari-akun: override sah klien, atau turunan jenis akun
     metode = "giro" if giro else await tentukan_metode(
