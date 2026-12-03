@@ -12,6 +12,7 @@ import logging
 import asyncpg
 
 from ..services import teks_galat as tg
+from ..services.payroll_status_bayar import peta_status as peta_status_bayar
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.payroll import (
     CreatePayrollRequest,
@@ -166,9 +167,10 @@ async def list_payroll_runs(
                 LIMIT {page_size} OFFSET {offset}""",
             *params,
         )
+        sb = await peta_status_bayar(conn, ctx["tenant_id"], [(r["id"], r["status"]) for r in rows])   # BG-16
         return {
             "success": True,
-            "data": [dict(r) for r in rows],
+            "data": [{**dict(r), **sb[str(r["id"])]} for r in rows],
             "total": total,
             "page": page,
         }
@@ -513,6 +515,7 @@ async def get_payroll_run(request: Request, run_id: UUID):
             "success": True,
             "data": {
                 **dict(row),
+                **(await peta_status_bayar(conn, ctx["tenant_id"], [(row["id"], row["status"])]))[str(row["id"])],   # BG-16
                 "payments": [dict(p) for p in payments],
                 "piece_lines": piece_lines,
                 "employees": employees,
