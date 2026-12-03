@@ -333,6 +333,14 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/receive-payments/preview-journal$", ["POST"], "receive_payment", "R"),
     # penulis jurnal terkonfirmasi
     (r"^/api/journals/[^/]+$", ["DELETE"], "journal", "D"),
+    # C5 transaksi berulang Kas & Bank (flag gelap kasbank_berulang_v1): salinan izin Uang Masuk/Keluar (kas_bank), butir 6
+    (r"^/api/bank-recurring(/[^/]+)?$", ["GET"], "kas_bank", "R"),
+    (r"^/api/bank-recurring/due$", ["GET"], "kas_bank", "R"),
+    (r"^/api/bank-recurring$", ["POST"], "kas_bank", "C"),
+    (r"^/api/bank-recurring/[^/]+/generate$", ["POST"], "kas_bank", "C"),
+    (r"^/api/bank-recurring/[^/]+/(pause|resume)$", ["POST"], "kas_bank", "U"),
+    (r"^/api/bank-recurring/[^/]+$", ["PATCH"], "kas_bank", "U"),
+    (r"^/api/bank-recurring/[^/]+$", ["DELETE"], "kas_bank", "D"),
     (r"^/api/bank-transfers/[^/]+/submit-approval$", ["POST"], "kas_bank", "C"),  # C6a: ajukan persetujuan transfer draf; izin = buat transfer (salinan rute sejenis)
     (r"^/api/bank-transfers/[^/]+/post$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-transfers/[^/]+/post/preview$", ["POST"], "kas_bank", "P"),  # B8 pratinjau posting, izin = posting

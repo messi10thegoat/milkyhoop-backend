@@ -6,6 +6,7 @@
 # Diperbarui dengan: scripts/perbarui_inventaris_rute.sh
 # Basi = gerbang kontainer MERAH. Itu disengaja: inventaris basi harus gagal
 # BERISIK, tidak seperti parser buta yang gagal diam-diam.
+DELETE /api/bank-recurring/{templat_id}
 DELETE /api/accounts/{account_id}
 DELETE /api/approval-delegates/{delegation_id}
 DELETE /api/approval-workflows/{workflow_id}
@@ -95,6 +96,7 @@ POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/batalkan-catat
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/batalkan-catatan/preview
 POST /api/bank-accounts/{bank_account_id}/aturan-bank
 POST /api/bank-accounts/{bank_account_id}/aturan-bank/uji
+PATCH /api/bank-recurring/{templat_id}
 PATCH /api/bank-accounts/{bank_account_id}/aturan-bank/{aturan_id}
 DELETE /api/bank-accounts/{bank_account_id}/aturan-bank/{aturan_id}
 POST /api/metode-serah
@@ -283,6 +285,10 @@ POST /api/bank-reconciliation/sessions/{session_id}/match
 POST /api/bank-reconciliation/sessions/{session_id}/transactions
 POST /api/bank-transactions/{transaction_id}/void
 POST /api/bank-transactions/{transaction_id}/void/preview
+POST /api/bank-recurring
+POST /api/bank-recurring/{templat_id}/generate
+POST /api/bank-recurring/{templat_id}/pause
+POST /api/bank-recurring/{templat_id}/resume
 POST /api/bank-transfers
 POST /api/bank-transfers/preview
 POST /api/bank-transfers/{transfer_id}/post
