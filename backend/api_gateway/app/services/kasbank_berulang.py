@@ -112,3 +112,77 @@ async def eksekusi(conn, ctx: dict, templat_id, tanggal_jadwal: date, model, KT)
     await conn.execute(SQL_MAJU, templat_id, tid, t["next_date"], w["bank_txn_id"], berikut, status)
     return {"bank_transaction_id": str(w["bank_txn_id"]), "journal_id": str(w["journal_id"]), "journal_number": w["journal_number"],
             "tanggal": t["next_date"].isoformat(), "next_date": berikut.isoformat(), "status": status, "jumlah_dibuat": n}
+
+
+# ---------------------------------------------------------------- teks tampil SERVER (aditif; FE menampilkan apa adanya)
+SATUAN = {"daily": "hari", "weekly": "minggu", "monthly": "bulan", "quarterly": "kuartal", "yearly": "tahun"}
+SQL_NAMA_BANK = "SELECT id, account_name FROM bank_accounts WHERE tenant_id = $1 AND id = ANY($2::uuid[])"
+SQL_NAMA_AKUN = "SELECT id, name FROM chart_of_accounts WHERE tenant_id = $1 AND id = ANY($2::uuid[])"
+SQL_PAJAK = "SELECT id, rate, dpp_factor_num, dpp_factor_den FROM tax_codes WHERE tenant_id = $1 AND id = ANY($2::uuid[])"
+
+
+def frekuensi_text(frekuensi: str, interval: int) -> str:
+    """'Setiap bulan', 'Setiap 2 minggu', 'Setiap kuartal'."""
+    u = SATUAN.get(frekuensi, frekuensi)
+    return f"Setiap {u}" if int(interval) == 1 else f"Setiap {int(interval)} {u}"
+
+
+def id_akun(payload: dict) -> list:
+    """Semua id akun lawan di payload (jalur tunggal contra_account_id atau tiap baris)."""
+    ids = [b.get("account_id") for b in (payload.get("baris") or [])] or [payload.get("contra_account_id")]
+    return [str(i) for i in ids if i]
+
+
+def id_pajak(payload: dict) -> list:
+    return [str(b["tax_code_id"]) for b in (payload.get("baris") or []) if b.get("tax_code_id")]
+
+
+def jumlah_payload(payload: dict, pajak: dict) -> int:
+    """Jalur tunggal = amount; multi-baris = Σ baris + pajak per baris (sama dengan total Uang Masuk/Keluar yang akan ditulis)."""
+    if not payload.get("baris"):
+        return int(payload.get("amount") or 0)
+    from .kasbank_multibaris import hitung_pajak
+    tot = 0
+    for b in payload["baris"]:
+        tot += int(b["amount"])
+        tc = pajak.get(str(b.get("tax_code_id"))) if b.get("tax_code_id") else None
+        if tc:
+            tot += hitung_pajak(int(b["amount"]), tc)
+    return tot
+
+
+def nama_lawan_text(payload: dict, nama: dict) -> str:
+    ids = id_akun(payload)
+    if len(ids) <= 1:
+        return nama.get(ids[0]) if ids else None
+    return f"{len(ids)} akun"
+
+
+async def perkaya(conn, tid: str, baris: list) -> list:
+    """Tambah medan tampil ke daftar dict _baris: bank_account_name, contra_account_name, amount(+_text), frekuensi_text, next_date_text. Kueri per halaman, bukan per baris."""
+    from .teks_giro_anggaran import uang_text
+    from .teks_galat import tanggal_pendek
+    if not baris:
+        return []
+    bank_ids = list({b["bank_account_id"] for b in baris})
+    akun_ids = list({i for b in baris for i in id_akun(b["payload"])})
+    pajak_ids = list({i for b in baris for i in id_pajak(b["payload"])})
+    bank = {str(r["id"]): r["account_name"] for r in await conn.fetch(SQL_NAMA_BANK, tid, bank_ids)}
+    akun = {str(r["id"]): r["name"] for r in await conn.fetch(SQL_NAMA_AKUN, tid, akun_ids)} if akun_ids else {}
+    pajak = {str(r["id"]): dict(r) for r in await conn.fetch(SQL_PAJAK, tid, pajak_ids)} if pajak_ids else {}
+    out = []
+    for b in baris:
+        amt = jumlah_payload(b["payload"], pajak)
+        out.append({**b, "bank_account_name": bank.get(b["bank_account_id"]), "contra_account_name": nama_lawan_text(b["payload"], akun), "amount": amt,
+                    "amount_text": uang_text(amt), "frekuensi_text": frekuensi_text(b["frequency"], b["interval_count"]),
+                    "next_date_text": tanggal_pendek(b["next_date"]) if b.get("next_date") else None})
+    return out
+
+
+def ringkas_jatuh_tempo(baris: list) -> dict:
+    """count + total (volume: Σ jumlah tanpa tanda) + total_masuk/total_keluar, semua dengan *_text."""
+    from .teks_giro_anggaran import uang_text
+    masuk = sum(b["amount"] for b in baris if b["payload"].get("direction") == "in")
+    keluar = sum(b["amount"] for b in baris if b["payload"].get("direction") == "out")
+    return {"count": len(baris), "total": masuk + keluar, "total_text": uang_text(masuk + keluar), "total_masuk": masuk, "total_masuk_text": uang_text(masuk),
+            "total_keluar": keluar, "total_keluar_text": uang_text(keluar)}

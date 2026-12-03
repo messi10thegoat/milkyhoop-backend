@@ -71,7 +71,7 @@ async def daftar(request: Request):
     async with (await get_pool()).acquire() as conn:
         await KB.siap(conn, ctx["tenant_id"])
         rows = await conn.fetch(f"SELECT {KOLOM} FROM {KB.TABEL} WHERE tenant_id = $1 ORDER BY next_date NULLS LAST, nama", ctx["tenant_id"])
-        return {"success": True, "data": [_baris(r) for r in rows]}
+        return {"success": True, "data": await KB.perkaya(conn, ctx["tenant_id"], [_baris(r) for r in rows])}
 
 
 @router.get("/due")
@@ -82,7 +82,8 @@ async def jatuh_tempo(request: Request):
         await KB.siap(conn, ctx["tenant_id"])
         rows = await conn.fetch(f"SELECT {KOLOM} FROM {KB.TABEL} WHERE tenant_id = $1 AND status = 'active' AND next_date <= $2 ORDER BY next_date, nama",
                                 ctx["tenant_id"], date.today())
-        return {"success": True, "data": [_baris(r) for r in rows]}
+        data = await KB.perkaya(conn, ctx["tenant_id"], [_baris(r) for r in rows])
+        return {"success": True, "data": data, **KB.ringkas_jatuh_tempo(data)}
 
 
 @router.get("/{templat_id}")
@@ -93,7 +94,7 @@ async def rincian(request: Request, templat_id: UUID):
         r = await conn.fetchrow(f"SELECT {KOLOM} FROM {KB.TABEL} WHERE id = $1 AND tenant_id = $2", templat_id, ctx["tenant_id"])
         if not r:
             raise KB.galat("BERULANG_TIDAK_DITEMUKAN", 404)
-        return {"success": True, "data": _baris(r)}
+        return {"success": True, "data": (await KB.perkaya(conn, ctx["tenant_id"], [_baris(r)]))[0]}
 
 
 @router.post("", status_code=201)
@@ -110,7 +111,7 @@ async def buat(request: Request, body: TemplatBaru):
                 f"INSERT INTO {KB.TABEL} (tenant_id, nama, bank_account_id, payload, frequency, interval_count, start_date, end_date, next_date, created_by) "
                 f"VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$7,$9) RETURNING {KOLOM}",
                 tid, body.nama, body.bank_account_id, json.dumps(payload), body.frequency, body.interval_count, body.start_date, body.end_date, ctx["user_id"])
-            return {"success": True, "data": _baris(r)}
+            return {"success": True, "data": (await KB.perkaya(conn, tid, [_baris(r)]))[0]}
 
 
 @router.patch("/{templat_id}")
@@ -136,7 +137,7 @@ async def ubah(request: Request, templat_id: UUID, body: TemplatUbah):
                 f"UPDATE {KB.TABEL} SET nama = COALESCE($3, nama), payload = COALESCE($4::jsonb, payload), end_date = $5, status = $6, updated_at = NOW() "
                 f"WHERE id = $1 AND tenant_id = $2 RETURNING {KOLOM}",
                 templat_id, tid, body.nama, json.dumps(payload) if payload is not None else None, akhir, status)
-            return {"success": True, "data": _baris(r)}
+            return {"success": True, "data": (await KB.perkaya(conn, tid, [_baris(r)]))[0]}
 
 
 @router.delete("/{templat_id}")
@@ -164,7 +165,7 @@ async def _status(request: Request, templat_id: UUID, dari: str, ke: str):
             if t["status"] != dari:
                 raise KB.galat("BERULANG_TIDAK_AKTIF", 409)
             r = await conn.fetchrow(f"UPDATE {KB.TABEL} SET status = $3, updated_at = NOW() WHERE id = $1 AND tenant_id = $2 RETURNING {KOLOM}", templat_id, tid, ke)
-            return {"success": True, "data": _baris(r)}
+            return {"success": True, "data": (await KB.perkaya(conn, tid, [_baris(r)]))[0]}
 
 
 @router.post("/{templat_id}/pause")

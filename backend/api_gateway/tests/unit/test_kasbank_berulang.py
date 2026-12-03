@@ -11,6 +11,7 @@ from app.schemas.bank_accounts import CreateManualTransactionRequest as M
 from app.services import kasbank_berulang as KB
 from app.services import kasbank_tulis as KT
 from app.services.galat_berkode import GalatBerkode
+from decimal import Decimal as D
 from tests.unit.test_kasbank_b8 import LAWAN, T, _C, _akun
 
 TGL = date(2026, 1, 31)
@@ -194,3 +195,60 @@ def test_tiga_kali_generate_jadwal_tak_melayang_akhir_bulan():
 def test_sql_templat_selalu_memuat_tenant():
     for s in (KB.SQL_BACA, KB.SQL_BACA_KUNCI, KB.SQL_MAJU):
         assert "tenant_id = $2" in s
+
+
+# ---------------------------------------------------------------- teks tampil server (tiket KEPALA FE)
+@pytest.mark.parametrize("f,n,teks", [("monthly", 1, "Setiap bulan"), ("weekly", 2, "Setiap 2 minggu"), ("daily", 1, "Setiap hari"),
+                                       ("quarterly", 1, "Setiap kuartal"), ("yearly", 3, "Setiap 3 tahun")])
+def test_frekuensi_text(f, n, teks):
+    assert KB.frekuensi_text(f, n) == teks
+
+
+def test_jumlah_payload_tunggal_multibaris_dan_pajak():
+    assert KB.jumlah_payload({"amount": 7000}, {}) == 7000
+    mb = {"baris": [{"account_id": "a", "amount": 1_000_000, "tax_code_id": "t11"}, {"account_id": "b", "amount": 500_000}]}
+    tc = {"t11": {"rate": D("11"), "dpp_factor_num": 1, "dpp_factor_den": 1}}
+    assert KB.jumlah_payload(mb, tc) == 1_610_000          # Σ baris + PPN 110.000 = total yang akan ditulis
+    assert KB.jumlah_payload(mb, {}) == 1_500_000
+
+
+def test_nama_lawan_tunggal_dan_multibaris():
+    assert KB.nama_lawan_text({"contra_account_id": "x"}, {"x": "Modal Pemilik"}) == "Modal Pemilik"
+    assert KB.nama_lawan_text({"baris": [{"account_id": "x"}, {"account_id": "y"}]}, {}) == "2 akun"
+
+
+class _N:
+    def __init__(self, bank, akun, pajak=()):
+        self.bank, self.akun, self.pajak, self.args = bank, akun, list(pajak), []
+
+    async def fetch(self, sql, *a):
+        self.args.append((sql, a))
+        assert a[0] == T
+        return {KB.SQL_NAMA_BANK: self.bank, KB.SQL_NAMA_AKUN: self.akun, KB.SQL_PAJAK: self.pajak}[sql]
+
+
+def _b(ba, payload, **o):
+    return {"id": str(uuid4()), "nama": "UJI", "bank_account_id": str(ba), "payload": payload, "frequency": "monthly", "interval_count": 1,
+            "next_date": date(2026, 12, 4), "status": "active", **o}
+
+
+def test_perkaya_medan_tampil_dan_ringkas_jatuh_tempo():
+    ba, ak = uuid4(), uuid4()
+    masuk = _b(ba, {"direction": "in", "amount": 7000, "contra_account_id": str(ak)})
+    keluar = _b(ba, {"direction": "out", "baris": [{"account_id": str(ak), "amount": 3000}, {"account_id": str(uuid4()), "amount": 2000}]}, frequency="weekly", interval_count=2)
+    c = _N([{"id": ba, "account_name": "BCA Operasional"}], [{"id": ak, "name": "Sewa"}])
+    out = run(KB.perkaya(c, T, [masuk, keluar]))
+    assert out[0]["bank_account_name"] == "BCA Operasional" and out[0]["contra_account_name"] == "Sewa" and out[0]["amount"] == 7000 and out[0]["amount_text"] == "7.000"
+    assert out[0]["frekuensi_text"] == "Setiap bulan" and out[0]["next_date_text"] == "4 Des 2026"
+    assert out[1]["contra_account_name"] == "2 akun" and out[1]["amount"] == 5000 and out[1]["frekuensi_text"] == "Setiap 2 minggu"
+    r = KB.ringkas_jatuh_tempo(out)
+    assert (r["count"], r["total"], r["total_text"], r["total_masuk"], r["total_keluar"]) == (2, 12000, "12.000", 7000, 5000)
+    assert len(c.args) == 2 and run(KB.perkaya(_N([], []), T, [])) == []      # kueri per halaman (bank + akun), bukan per baris; kosong = tanpa kueri
+
+
+def test_sql_nama_memuat_tenant_dan_rute_memakai_perkaya():
+    from pathlib import Path
+    for s in (KB.SQL_NAMA_BANK, KB.SQL_NAMA_AKUN, KB.SQL_PAJAK):
+        assert "tenant_id = $1" in s
+    src = (Path(__file__).resolve().parents[2] / "app" / "routers" / "bank_recurring.py").read_text()
+    assert src.count("KB.perkaya(") == 6 and "**KB.ringkas_jatuh_tempo(data)" in src

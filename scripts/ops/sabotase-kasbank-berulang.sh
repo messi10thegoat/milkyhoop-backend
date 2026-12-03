@@ -29,4 +29,13 @@ sab s13-generate-tanpa-pagar-flag $B '            await KB.siap(conn, ctx["tenan
             h = await KB.eksekusi' '            h = await KB.eksekusi'
 sab s14-izin-generate-hilang $P '    (r"^/api/bank-recurring/[^/]+/generate$", ["POST"], "kas_bank", "C"),' ''
 sab s15-router-tak-terpasang $M '    bank_recurring.router, prefix="/api/bank-recurring", tags=["bank-recurring"]' '    bank_transfers.router, prefix="/api/bank-recurring-x", tags=["bank-recurring"]'
+sab s16-interval-diabaikan-di-teks $K 'return f"Setiap {u}" if int(interval) == 1 else' 'return f"Setiap {u}" if True else'
+sab s17-pajak-multibaris-diabaikan $K '        if tc:
+            tot += hitung_pajak(int(b["amount"]), tc)' '        if False:
+            tot += hitung_pajak(int(b["amount"]), tc)'
+sab s18-due-tanpa-ringkasan $B '"data": data, **KB.ringkas_jatuh_tempo(data)}' '"data": data}'
+sab s19-nama-bank-tanpa-tenant $K 'FROM bank_accounts WHERE tenant_id = $1 AND id = ANY' 'FROM bank_accounts WHERE id = ANY'
+sab s20-masuk-keluar-tertukar $K 'masuk = sum(b["amount"] for b in baris if b["payload"].get("direction") == "in")' 'masuk = sum(b["amount"] for b in baris if b["payload"].get("direction") == "out")'
+sab s21-tanggal-teks-hilang $K '"next_date_text": tanggal_pendek(b["next_date"]) if b.get("next_date") else None' '"next_date_text": None'
+sab s22-kueri-per-baris-bukan-per-halaman $K 'bank = {str(r["id"]): r["account_name"] for r in await conn.fetch(SQL_NAMA_BANK, tid, bank_ids)}' 'bank = {}'
 printf "%-46s %s\n" "pulih:" "$(run)"
