@@ -37,3 +37,10 @@ def test_csv_memuat_ringkasan_dan_bagian():
     out = K.csv_dari(K.susun(SESI, 1_150_000, [_buku(29, 200_000, "Setoran")], [_koran(1, 5000, "credit")], []))
     for t in ("Laporan Rekonsiliasi Bank", "Saldo bank disesuaikan", "Belum cair (buku)", "Tercocok", "Setoran"):
         assert t in out
+
+
+def test_izin_report_sama_dengan_rute_baca_sesi():
+    from app.middleware.permission_middleware import izin_untuk_jalur as f
+    base = "/api/bank-reconciliation/sessions/11111111-1111-1111-1111-111111111111"
+    assert f(base + "/report", "GET") == f(base + "/summary", "GET") == f(base, "GET") == ("kas_bank", "R")
+    assert f(base + "/report", "POST") is None  # hanya GET
