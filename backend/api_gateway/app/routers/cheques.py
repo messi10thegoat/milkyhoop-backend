@@ -164,10 +164,10 @@ async def create_journal_entry(
     # Generate journal number
     journal_number = await conn.fetchval(
         """
-        SELECT 'CHQ-' || TO_CHAR($1, 'YYMM') || '-' ||
+        SELECT 'CHQ-' || TO_CHAR($1::date, 'YYMM') || '-' ||
                LPAD(COALESCE(
                    (SELECT COUNT(*) + 1 FROM journal_entries
-                    WHERE tenant_id = $2 AND journal_number LIKE 'CHQ-' || TO_CHAR($1, 'YYMM') || '%'),
+                    WHERE tenant_id = $2 AND journal_number LIKE 'CHQ-' || TO_CHAR($1::date, 'YYMM') || '%'),
                    1
                )::TEXT, 4, '0')
     """,
