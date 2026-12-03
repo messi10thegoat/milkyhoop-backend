@@ -46,6 +46,8 @@ class _Conn:
             return RUN
         if "SUM(amount) FROM payroll_slip_lines" in sql:  # jumlah pph21/bpjs dari slip
             return 500
+        if "FROM tenant_features" in sql:  # BG-3: void membaca flag gaji_validasi_v1 (mati = perilaku lama)
+            return False
         raise AssertionError("fetchval tak dikenal: " + sql[:70])
 
     async def fetch(self, sql, *a):
