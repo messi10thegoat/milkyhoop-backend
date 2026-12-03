@@ -710,6 +710,8 @@ async def calculate_payroll(request: Request, run_id: UUID):
 
         from ..services import payroll_pagar_periode as BG2  # BG-2 (flag gaji_pagar_periode_v1): Hitung menolak gaji bersih negatif
         bg2 = await BG2.aktif(conn, ctx["tenant_id"])
+        from ..services import payroll_validasi as VAL  # BG-5 (flag gaji_validasi_v1): tahun TER dari periode + galat bila tabel kosong
+        bg35 = await VAL.aktif(conn, ctx["tenant_id"])
         negatif = []
         async with conn.transaction():
             # Clear existing slip lines
@@ -817,6 +819,7 @@ async def calculate_payroll(request: Request, run_id: UUID):
                         variable_inputs,
                         ytd,
                         [dict(p) for p in piece_lines],
+                        ter_year=period_start.year if bg35 else None,
                     )
                 except PayrollInputError as e:
                     raise HTTPException(
@@ -1451,6 +1454,10 @@ async def post_payroll(request: Request, run_id: UUID):
                 run_id,
             )
 
+            from ..services import payroll_validasi as VAL  # BG-3 (flag gaji_validasi_v1)
+            if pph_slips and await VAL.aktif(conn, ctx["tenant_id"]):
+                await VAL.tolak_bila_tanpa_kode_pph(conn, ctx["tenant_id"])   # BG-3: dulu catatan potong dilewati diam
+
             for ps in pph_slips:
                 # Get tax_code for PPh 21
                 tax_code = await conn.fetchrow(
@@ -1559,6 +1566,9 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext($1))", f"PAYROLL:{run_id}"
             )
+            from ..services import payroll_validasi as VAL  # BG-3 (flag gaji_validasi_v1): catatan potong PPh21 ikut void
+            if await VAL.aktif(conn, ctx["tenant_id"]):
+                await conn.execute(VAL.SQL_VOID_CATATAN, ctx["tenant_id"], run_id)
             from ..services import payroll_bayar_pagar as BG  # BG-1: draf pembayaran run ini ditutup (tak punya jurnal)
             await BG.tutup_draf_run(conn, ctx["tenant_id"], run_id)
 

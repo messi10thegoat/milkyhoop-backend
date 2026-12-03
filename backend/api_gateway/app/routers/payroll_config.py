@@ -68,6 +68,9 @@ async def update_bpjs_config(request: Request, body: UpdateBpjsConfigRequest):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(f"SET LOCAL app.tenant_id = '{ctx['tenant_id']}'")
+        from ..services import payroll_validasi as VAL  # BG-5 (flag gaji_validasi_v1): skema + tolak tanggal efektif mundur
+        if await VAL.aktif(conn, ctx["tenant_id"]):
+            await VAL.validasi_bpjs(conn, ctx["tenant_id"], body.configs)
         async with conn.transaction():
             for cfg in body.configs:
                 await conn.execute(
