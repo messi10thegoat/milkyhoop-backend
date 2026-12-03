@@ -1140,8 +1140,13 @@ async def get_bank_transactions(
             transaction_count = await conn.fetchval(cte_sql + " SELECT COUNT(*) FROM txn_data WHERE " + SQL_BUKAN_SALDO_AWAL
                                                     + ((" AND " + KMR.sql_arah(arah)) if arah else ""), *params)
             # A2: ringkasan periode atas SELURUH baris periode (tanpa saringan arah supaya kartu atas stabil; ikut saringan lain)
-            _rk = await conn.fetchrow(cte_sql + " SELECT COALESCE(SUM(amount) FILTER (WHERE amount > 0), 0) AS masuk, COALESCE(SUM(amount) FILTER (WHERE amount < 0), 0) AS keluar FROM txn_data", *params)
-            ringkas = KMR.ringkasan(saldo_awal, _rk.get("masuk"), _rk.get("keluar"))
+            # Ikut Accurate/QBO (putusan pemilik 2 Des 20:15): baris saldo awal rekening dijumlah ke saldo_awal, BUKAN masuk/keluar,
+            # juga bila periode memuat tanggal opening. running_balance & saldo akhir tetap (Law 1).
+            _rk = await conn.fetchrow(
+                cte_sql + " SELECT COALESCE(SUM(amount) FILTER (WHERE amount > 0 AND " + SQL_BUKAN_SALDO_AWAL + "), 0) AS masuk,"
+                " COALESCE(SUM(amount) FILTER (WHERE amount < 0 AND " + SQL_BUKAN_SALDO_AWAL + "), 0) AS keluar,"
+                " COALESCE(SUM(amount) FILTER (WHERE NOT " + SQL_BUKAN_SALDO_AWAL + "), 0) AS awal_dalam FROM txn_data", *params)
+            ringkas = KMR.ringkasan(Decimal(str(saldo_awal or 0)) + Decimal(str(_rk.get("awal_dalam") or 0)), _rk.get("masuk"), _rk.get("keluar"))
             # saldo berjalan dihitung atas SEMUA baris (sebelum saringan arah) mulai dari saldo pembuka; saringan arah hanya menyaring tampilan
             saldo_param = f"${param_idx}"
             params.append(saldo_awal)

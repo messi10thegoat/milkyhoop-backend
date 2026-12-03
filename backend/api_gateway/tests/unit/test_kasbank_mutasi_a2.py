@@ -52,7 +52,7 @@ class _Conn:
         if "FROM bank_accounts" in sql:
             return {"id": a[0], "coa_id": UUID(int=7)}
         self.sql.append((sql, a))
-        return {"masuk": Decimal(300), "keluar": Decimal(-100)}
+        return {"masuk": Decimal(300), "keluar": Decimal(-100), "awal_dalam": Decimal(0)}
 
     async def fetchval(self, sql, *a):
         if "journal_date < $3" in sql:
