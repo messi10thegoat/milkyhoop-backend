@@ -12,7 +12,9 @@ PY
   printf "%-44s %s\n" "$n:" "$(run)"; mv "$f.bak" "$f"; }
 K=app/services/kasbank_setor.py; B=app/routers/bank_deposits.py; P=app/middleware/permission_middleware.py; M=app/main.py
 printf "%-44s %s\n" "kontrol:" "$(run)"
-sab s1-flag-diabaikan $K 'if (await conn.fetchval(SQL_FLAG, tid, FLAG)) is not True:' 'if False:'
+sab s1-flag-diabaikan $K 'if (await conn.fetchval(SQL_FLAG, tid, FLAG)) is not True:
+        raise galat("SETORAN_NONAKTIF", 403)' 'if False:
+        raise galat("SETORAN_NONAKTIF", 403)'
 sab s2-tabel-tak-dicek $K 'if (await conn.fetchval(SQL_TABEL)) is not True:' 'if False:'
 sab s3-penampung-bukan-aset-lolos $K 'if a["account_type"] != "ASSET":' 'if False:'
 sab s4-penampung-rekening-bank-lolos $K '    if is_bank:
@@ -46,10 +48,8 @@ sab s25-rute-clearing-hilang $B '@router.get("/clearing-accounts")' '@router.get
 sab s26-validasi-uang-muka-hilang $K 'elif await uang_muka_kode(conn, tid, [uid]):' 'elif False:'
 RP=app/routers/receive_payments.py
 sab s27-terima-flag-diabaikan $K '    if (await conn.fetchval(SQL_FLAG, tid, FLAG)) is not True:
-        return
-    if await conn.fetchval(SQL_ADALAH_REKENING' '    if False:
-        return
-    if await conn.fetchval(SQL_ADALAH_REKENING'
+        return False' '    if False:
+        return False'
 sab s28-terima-rekening-ikut-diperiksa $K '    if await conn.fetchval(SQL_ADALAH_REKENING, tid, akun["id"]):
         return' '    if False:
         return'
@@ -57,6 +57,18 @@ sab s29-terima-uang-muka-lolos $K '    if await uang_muka_kode(conn, tid, [akun[
         raise galat' '    if False:
         raise galat'
 sab s30-terima-giro-ikut-diperiksa $RP 'if dari_coa and giro is None:' 'if dari_coa:'
-sab s31-terima-tak-dipanggil $RP '        await pagar_terima_ke_penampung(conn, str(ctx["tenant_id"]), bank_account)' '        pass'
+sab s31-terima-tak-dipanggil $RP '        penampung = await pagar_terima_ke_penampung(conn, str(ctx["tenant_id"]), bank_account)' '        pass'
 sab s32-terima-semua-id-diperiksa $RP 'if dari_coa and giro is None:' 'if giro is None:'
+sab s33-metode-penampung-tak-cash $RP '        metode = "cash"   # penampung' '        pass   # penampung'
+sab s34-override-klien-ditimpa $RP '    if penampung and not metode_klien_sah(body.payment_method):' '    if penampung:'
+sab s35-penampung-selalu-false $RP '    penampung = False
+    if dari_coa and giro is None:' '    penampung = False
+    if False:'
+sab s36-pagar-tak-mengembalikan-true $K '    return True
+
+
+async def uang_muka_kode' '    return False
+
+
+async def uang_muka_kode'
 printf "%-44s %s\n" "pulih:" "$(run)"

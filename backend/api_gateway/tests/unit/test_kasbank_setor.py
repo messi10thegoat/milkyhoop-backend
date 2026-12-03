@@ -313,13 +313,13 @@ def _terima(conn, akun):
 
 def test_terima_flag_mati_perilaku_lama_hanya_baca_flag():
     c = _F(flag=False)
-    _terima(c, _akun_row(account_type="INVENTORY", is_header=True))      # akun apa pun lolos persis seperti dulu
+    assert _terima(c, _akun_row(account_type="INVENTORY", is_header=True)) is False      # akun apa pun lolos persis seperti dulu; bukan penampung
     assert c.sqls == [KS.SQL_FLAG]
 
 
 def test_terima_flag_nyala_akun_rekening_jalur_lama():
     c = _F(rekening=True)
-    _terima(c, _akun_row(account_type="ASSET"))                           # rekening kas/bank tak diperiksa sebagai penampung
+    assert _terima(c, _akun_row(account_type="ASSET")) is False           # rekening kas/bank tak diperiksa sebagai penampung
     assert c.sqls == [KS.SQL_FLAG, KS.SQL_ADALAH_REKENING]
 
 
@@ -334,7 +334,7 @@ def test_terima_flag_nyala_akun_sah_lolos_dan_uang_muka_ditolak(monkeypatch):
     async def tak(conn, tid, ids):
         return set()
     monkeypatch.setattr(KS, "uang_muka_kode", tak)
-    _terima(_F(), _akun_row())
+    assert _terima(_F(), _akun_row()) is True            # penampung sah -> pemanggil memberi metode bawaan 'cash'
 
     async def um(conn, tid, ids):
         return {"1-2400"}
@@ -351,3 +351,13 @@ def test_kabel_terima_pembayaran_hanya_id_coa_langsung_bukan_giro():
     assert "if dari_coa and giro is None:" in src and "await pagar_terima_ke_penampung(conn, str(ctx[\"tenant_id\"]), bank_account)" in src
     assert src.index("dari_coa = bank_account is not None") < src.index("# If not found in CoA, try bank_accounts table")        # ditetapkan SEBELUM jalur bank_accounts.id
     assert src.index("if dari_coa and giro is None:") < src.index("metode = \"giro\" if giro else await tentukan_metode")
+
+
+def test_kabel_metode_bawaan_cash_untuk_penampung_klien_boleh_override():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "app" / "routers" / "receive_payments.py").read_text()
+    assert "penampung = await pagar_terima_ke_penampung(" in src and "penampung = False" in src
+    i = src.index("    if penampung and not metode_klien_sah(body.payment_method):")
+    assert 'metode = "cash"' in src[i:i + 260]
+    assert src.index('metode = "giro" if giro else await tentukan_metode') < i          # sesudah penentuan metode lama (override klien tetap menang)
+    assert src.index("penampung = await pagar_terima_ke_penampung(") < src.index('metode = "giro" if giro else await tentukan_metode')

@@ -103,19 +103,21 @@ async def periksa_penampung(conn, tid: str, akun_id, bl: Blok, KT) -> None:
 SQL_ADALAH_REKENING = "SELECT EXISTS (SELECT 1 FROM bank_accounts WHERE tenant_id = $1 AND coa_id = $2)"
 
 
-async def pagar_terima_ke_penampung(conn, tid: str, akun) -> None:
+async def pagar_terima_ke_penampung(conn, tid: str, akun) -> bool:
     """Terima Pembayaran ke id CoA yang BUKAN baris bank_accounts (akun penampung ala Undeposited Funds; putusan MASTER 4 Des).
     Flag kasbank_setor_v1 MATI = perilaku lama persis (tak ada kueri tambahan selain flag). NYALA = wajib lolos alasan_penampung
-    (SATU sumber aturan C4) + bukan akun Uang Muka Pelanggan; akun rekening kas/bank = jalur lama, tak diperiksa."""
+    (SATU sumber aturan C4) + bukan akun Uang Muka Pelanggan; akun rekening kas/bank = jalur lama, tak diperiksa.
+    Mengembalikan True bila akun ADALAH penampung sah (pemanggil memakainya: metode bayar bawaan 'cash', putusan MASTER 4 Des)."""
     if (await conn.fetchval(SQL_FLAG, tid, FLAG)) is not True:
-        return
+        return False
     if await conn.fetchval(SQL_ADALAH_REKENING, tid, akun["id"]):
-        return
+        return False
     x = alasan_penampung(akun, False)
     if x:
         raise galat(*x)
     if await uang_muka_kode(conn, tid, [akun["id"]]):
         raise galat("PENAMPUNG_UANG_MUKA", 400, f"{akun['name']} adalah akun Uang Muka Pelanggan; tidak bisa dipakai sebagai akun penampung.")
+    return True
 
 
 async def uang_muka_kode(conn, tid: str, ids) -> set:

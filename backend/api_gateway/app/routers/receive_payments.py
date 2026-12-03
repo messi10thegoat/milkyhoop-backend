@@ -1392,14 +1392,17 @@ async def _periksa_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest
 
     # C4 (putusan MASTER 4 Des): id CoA langsung (bukan bank_accounts.id, bukan akun giro hasil server) = akun penampung;
     # flag kasbank_setor_v1 mati = tak ada perubahan perilaku.
+    penampung = False
     if dari_coa and giro is None:
         from ..services.kasbank_setor import pagar_terima_ke_penampung
-        await pagar_terima_ke_penampung(conn, str(ctx["tenant_id"]), bank_account)
+        penampung = await pagar_terima_ke_penampung(conn, str(ctx["tenant_id"]), bank_account)
 
     # t29-metode-dari-akun: override sah klien, atau turunan jenis akun
     metode = "giro" if giro else await tentukan_metode(
         conn, str(ctx["tenant_id"]), bank_account_uuid, body.payment_method
     )
+    if penampung and not metode_klien_sah(body.payment_method):
+        metode = "cash"   # penampung (Undeposited Funds) menampung tunai/cek yang belum disetor; klien tetap boleh override
 
     # Validate customer exists.
     # customers.id = UUID (terverifikasi [SQL] 2026-08-09).

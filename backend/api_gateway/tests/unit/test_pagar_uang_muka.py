@@ -104,6 +104,7 @@ def test_kontrol_jurnal_sistem_tak_melewati_pagar():
              "routers/opening_balance.py",  # 7 Okt: saldo awal = akun dipilih pengguna
              "services/pagar_akun_modul.py", "services/kernel_document_executor.py",
              "services/kasbank_tulis.py",  # B8: perencana Uang Masuk/Keluar = akun lawan dipilih pengguna
+             "services/kasbank_setor.py",  # C4: akun penampung dipilih pengguna (validasi tulis + daftar clearing-accounts + Terima ke penampung)
              "services/kasbank_rekening.py"}  # buat rekening: CoA tertaut dipilih pengguna (rencana bersama pratinjau + penulis)  # B8: perencana Uang Masuk/Keluar = akun lawan dipilih pengguna  # intake legacy: akun dari draf AI
     pemakai = sorted(str(p.relative_to(app)) for p in app.rglob("*.py")
                      if ("pagar_uang_muka" in p.read_text(errors="ignore")
