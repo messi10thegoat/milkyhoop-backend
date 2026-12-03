@@ -240,7 +240,7 @@ def test_pratinjau_void_transfer_read_only_bentuk_b8(monkeypatch):
         return Pool(k)
     monkeypatch.setattr(BT, "get_pool", pool)
     d = jalan(BT.preview_void_bank_transfer(req(), TRF, VoidBankTransferRequest(reason="salah rekening")))["data"]
-    assert set(d) == {"ok", "blocks", "jurnal", "saldo", "payload"} and d["ok"] is True
+    assert set(d) == {"ok", "blocks", "peringatan", "jurnal", "saldo", "payload"} and d["ok"] is True
     assert d["saldo"][1] == {"bank_account_id": str(KE), "account_name": "BCA", "sebelum": "3000.00", "sesudah": "-2000.00", "minus": True}
     assert ("TX", {"readonly": True}) in k.sql and k.exe == []
 

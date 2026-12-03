@@ -34,6 +34,7 @@ class Blok:
     def __init__(self, pratinjau: bool):
         self.pratinjau = pratinjau
         self.daftar: list = []
+        self.peringatan: list = []  # butir 26: peringatan NON-blok (mis. SALDO_MINUS); tampil di Tinjau, tak menghentikan tulis
 
     def galat(self, code: str, status: int, detail, field: Optional[str] = None) -> None:
         if not self.pratinjau:  # T-G: kalimat -> galat BERKODE (detail tetap kalimat; kode = kode blok pratinjau); BUG-123: field opsional

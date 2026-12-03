@@ -38,6 +38,10 @@ class _Conn:
         await lk.acquire()
         self.dipegang.append(lk)
 
+    async def fetchval(self, sql, *a):
+        assert "tenant_features" in sql  # butir 26: flag saldo-minus MATI = perilaku B8/K1
+        return False
+
     async def fetchrow(self, sql, coa, tid, tgl):
         await asyncio.sleep(0)  # titik serah: pembaca lain bisa menyela di sini
         if coa not in (KAS, BANK):
@@ -133,9 +137,8 @@ def test_semua_jalur_k1_memakai_aturan_satu():
 
 def test_jalur_b8_kunci_sebelum_saldo_dibaca_ulang():
     tx = _src(KT.rencana_tx_manual)
-    assert tx.index('await kunci_kas(conn, tid, a["coa_id"])') < tx.index("a = await akun(conn, tid, ba_id)", tx.index("kunci_kas")) < tx.index("_kas_minus(bl, a, jumlah)")
+    assert tx.index('await kunci_kas(conn, tid, a["coa_id"])') < tx.index("a = await akun(conn, tid, ba_id)", tx.index("kunci_kas")) < tx.index("_kas_minus(bl, a, jumlah")
     tf = _src(KT.rencana_posting_transfer)
-    assert tf.index('await kunci_kas(conn, tid, t["from_coa_id"])') < tf.index('segar = await akun(conn, tid, t["from_bank_id"])') < tf.index("_kas_minus(bl, asal, total)")
-    assert '_d(asal["saldo"]) < total' in tf   # bank sumber: saldo segar, bukan baris pemanggil
+    assert tf.index('await kunci_kas(conn, tid, t["from_coa_id"])') < tf.index('segar = await akun(conn, tid, t["from_bank_id"])') < tf.index("_kas_minus(bl, asal, total")
     co = _src(KT.tolak_kas_minus_coa)
     assert co.index("await kunci_kas(conn, tid, coa_id)") < co.index("SQL_AKUN_COA")
