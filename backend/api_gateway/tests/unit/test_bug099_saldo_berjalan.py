@@ -15,6 +15,8 @@ class _Conn:
         self.sql = []
 
     async def fetchrow(self, sql, *a):
+        if "AS masuk" in sql:  # Kartu Stok 'Semua': ringkasan selalu dihitung
+            return {"masuk": 0, "keluar": 0}
         return {"id": PID, "item_code": "MKT-1L", "nama_produk": "Minyakita", "satuan": "Pcs"}
 
     async def fetchval(self, sql, *a):

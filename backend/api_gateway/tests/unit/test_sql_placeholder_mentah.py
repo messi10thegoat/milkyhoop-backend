@@ -30,6 +30,8 @@ class Conn:
 
     async def fetchrow(self, sql, *a):
         self.sql.append(sql)
+        if "AS masuk" in sql:  # Kartu Stok 'Semua': ringkasan selalu dihitung
+            return {"masuk": 0, "keluar": 2}
         return {"id": a[0], "item_code": "K-1", "nama_produk": "Kaos", "satuan": "Pcs"}
 
     async def fetchval(self, sql, *a):
