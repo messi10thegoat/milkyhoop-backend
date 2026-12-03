@@ -300,3 +300,52 @@ class TolakGiroRequest(BaseModel):
     """B1b: tolak giro penerimaan B1a (penerimaan asal dibatalkan, faktur terbuka lagi)."""
     model_config = ConfigDict(extra="forbid")
     alasan: str = Field("", max_length=500)
+
+
+# B1b pratinjau cairkan / tolak: bentuk respons tertulis di openapi (MASTER 3 Des; aditif, isi tak berubah)
+class GiroBlok(BaseModel):
+    code: str
+    status: Optional[int] = None
+    detail: Optional[str] = None
+
+
+class GiroPeringatan(BaseModel):
+    code: str
+    message: str
+
+
+class GiroBarisJurnal(BaseModel):
+    account_code: Optional[str] = None
+    account_name: Optional[str] = None
+    debit: Optional[float] = None
+    credit: Optional[float] = None
+
+
+class GiroJurnalPratinjau(BaseModel):
+    source_type: str
+    journal_date: str
+    lines: List[GiroBarisJurnal] = []
+
+
+class GiroMutasiBankPratinjau(BaseModel):
+    bank_account: Optional[str] = None
+    amount: Optional[float] = None
+    transaction_type: Optional[str] = None
+
+
+class GiroFakturDibuka(BaseModel):
+    invoice_number: Optional[str] = None
+    amount_reopened: Optional[float] = None
+
+
+class GiroPratinjauResponse(BaseModel):
+    action: str
+    can_proceed: bool
+    blocks: List[GiroBlok] = []
+    peringatan: List[GiroPeringatan] = []
+    before: Dict[str, Any] = {}
+    after: Dict[str, Any] = {}
+    journals: List[GiroJurnalPratinjau] = []
+    bank_transactions: List[GiroMutasiBankPratinjau] = []
+    invoices_reopened: List[GiroFakturDibuka] = []
+    payload: Dict[str, Any] = {}

@@ -1632,7 +1632,7 @@ async def delete_cheque(request: Request, cheque_id: UUID):
 # B1b GIRO PENERIMAAN: CAIRKAN / TOLAK (+ pratinjau). Lembar B1a saja; jalur lama di atas tetap terkunci 409.
 # =============================================================================
 
-from ..schemas.cheques import CairkanGiroRequest, TolakGiroRequest  # noqa: E402
+from ..schemas.cheques import CairkanGiroRequest, GiroPratinjauResponse, TolakGiroRequest  # noqa: E402
 from ..services import giro_aksi as GA  # noqa: E402
 
 
@@ -1676,7 +1676,7 @@ async def _pratinjau_cair(conn, ctx, cheque_id, body):
             "payload": {"bank_account_id": str(body.bank_account_id), "tanggal": body.tanggal.isoformat()}}
 
 
-@router.post("/{cheque_id}/cairkan/preview")
+@router.post("/{cheque_id}/cairkan/preview", response_model=GiroPratinjauResponse)
 async def preview_cairkan_giro(request: Request, cheque_id: UUID, body: CairkanGiroRequest):
     ctx = get_user_context(request)
     pool = await get_pool()
@@ -1712,7 +1712,7 @@ async def _rencana_tolak_lengkap(conn, ctx, cheque_id, alasan, kunci: bool):
     return r, rv
 
 
-@router.post("/{cheque_id}/tolak/preview")
+@router.post("/{cheque_id}/tolak/preview", response_model=GiroPratinjauResponse)
 async def preview_tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroRequest):
     from . import receive_payments as RP
     ctx = get_user_context(request)

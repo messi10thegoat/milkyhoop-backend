@@ -172,3 +172,21 @@ def test_tolak_melewati_pembatalan_lembar_riwayat_pending_ke_bounced():
 def test_daftar_giro_tanggal_terima_dan_beri():
     s = inspect.getsource(CH.list_cheques)
     assert "cheque_type, received_date, issued_date," in s and '"received_date": row["received_date"]' in s
+
+
+def test_response_model_pratinjau_cairkan_tolak_menampung_isi_utuh():
+    from app.schemas.cheques import GiroPratinjauResponse, CairkanGiroRequest
+    for fn in (CH.preview_cairkan_giro, CH.preview_tolak_giro):
+        route = [r for r in CH.router.routes if getattr(r, "endpoint", None) is fn][0]
+        assert route.response_model is GiroPratinjauResponse
+
+    class C(Conn):
+        async def fetch(self, sql, *a):
+            return [{"id": "bca-coa", "account_code": "1-10201", "name": "BCA"}, {"id": "giro-coa", "account_code": "1-10480", "name": "Giro Diterima"}]
+    body = CairkanGiroRequest(bank_account_id="00000000-0000-0000-0000-000000000001", tanggal=date(2026, 12, 3))
+    d = run(CH._pratinjau_cair(C({**LEMBAR, "cheque_date": date(2026, 12, 20)}, dict(RP_OK)), CTX, "cek-1", body))
+    m = GiroPratinjauResponse.model_validate(d).model_dump()
+    assert m["journals"][0]["lines"][0]["account_code"] == "1-10201" and m["peringatan"][0]["code"] == "GIRO_CAIR_SEBELUM_JATUH_TEMPO"
+    assert m["bank_transactions"][0]["amount"] == 1000.0 and m["payload"] == d["payload"] and set(d) <= set(m)
+    blok = run(CH._pratinjau_cair(C({**LEMBAR, "status": "cleared", "cheque_date": None}, dict(RP_OK)), CTX, "cek-1", body))
+    assert GiroPratinjauResponse.model_validate(blok).blocks[0].code == "GIRO_STATUS_TIDAK_SAH"
