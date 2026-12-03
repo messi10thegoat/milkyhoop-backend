@@ -180,10 +180,10 @@ async def create_journal_entry(
         await conn.execute(
             """
             INSERT INTO journal_entries (
-                id, tenant_id, journal_number, journal_date, memo,
+                id, tenant_id, journal_number, journal_date, description,
                 source_type, source_id, trace_id,
-                total_debit, total_credit, status, reversal_of_id, created_by, updated_by
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, 'DRAFT', $10, $11, $11)
+                total_debit, total_credit, status, reversal_of_id, created_by
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, 'DRAFT', $10, $11)
         """,
             journal_id,
             tenant_id,
@@ -201,10 +201,10 @@ async def create_journal_entry(
         await conn.execute(
             """
             INSERT INTO journal_entries (
-                id, tenant_id, journal_number, journal_date, memo,
+                id, tenant_id, journal_number, journal_date, description,
                 source_type, source_id, trace_id,
-                total_debit, total_credit, status, created_by, updated_by
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, 'DRAFT', $10, $10)
+                total_debit, total_credit, status, created_by
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, 'DRAFT', $10)
         """,
             journal_id,
             tenant_id,
@@ -238,9 +238,8 @@ async def create_journal_entry(
     # Step 3: UPDATE to POSTED (Law 20)
     await conn.execute(
         """
-        UPDATE journal_entries SET status = 'POSTED', posted_at = NOW(), posted_by = $1 WHERE id = $2
+        UPDATE journal_entries SET status = 'POSTED', updated_at = NOW() WHERE id = $1
     """,
-        created_by,
         journal_id,
     )
 
