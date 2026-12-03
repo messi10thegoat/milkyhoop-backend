@@ -34,7 +34,7 @@ def susun(arah: str, mode: str, rows: list, per: str = "none") -> dict:
         b["jumlah_transaksi"] += 1
         tgl = r["journal_date"]
         if mode == "rincian":
-            b["_baris"].append({"tanggal": str(tgl), "nomor": r["journal_number"], "sumber": r["source_type"], "keterangan": r["description"],
+            b["_baris"].append({"tanggal": str(tgl), "nomor": r["journal_number"], "sumber": r["source_type"], "sumber_label": LABEL_SUMBER.get(r["source_type"], r["source_type"]), "keterangan": r["description"],
                                 "jumlah": jml, "jumlah_text": uang_text(jml)})
         elif per == "bulan":
             k = f"{tgl.year:04d}-{tgl.month:02d}"
@@ -60,7 +60,7 @@ def tabel(lap: dict, presisi: int) -> tuple:
     u = lambda x: tg.angka_laporan(x, presisi)  # noqa: E731
     if lap["mode"] == "rincian":
         kolom = ["Rekening", "Tanggal", "Nomor", "Sumber", "Keterangan", "Jumlah"]
-        baris = [[b["nama"], x["tanggal"], x["nomor"], x["sumber"], x["keterangan"], A(u(x["jumlah"]), x["jumlah"])] for b in lap["rekening"] for x in b["baris"]]
+        baris = [[b["nama"], x["tanggal"], x["nomor"], x["sumber_label"], x["keterangan"], A(u(x["jumlah"]), x["jumlah"])] for b in lap["rekening"] for x in b["baris"]]
     else:
         kolom = ["Rekening", "Jumlah transaksi", "Total"]
         baris = [[b["nama"], b["jumlah_transaksi"], A(u(b["total"]), b["total"])] for b in lap["rekening"]]

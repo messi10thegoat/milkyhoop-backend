@@ -149,3 +149,17 @@ def test_per_akun_rute_izin_baca():
     from app.routers import bank_accounts as B
     for p in ("/laporan/arus-kas-per-akun", "/laporan/arus-kas-per-akun/export"):
         assert p in {r.path for r in B.router.routes} and f("/api/bank-accounts" + p, "GET") == ("kas_bank", "R")
+
+
+def test_l1_rincian_membawa_sumber_label_indonesia_dan_ekspor_memakainya():
+    """Tiket FE3 (4 Des): sumber mentah tetap ada (aditif) + sumber_label dari LABEL_SUMBER yang SAMA dengan L2; ekspor = label."""
+    rows = [_r("b1", "BCA", 100, src="BANK_TRANSACTION"), _r("b1", "BCA", 50, no="J9", src="RECEIVE_PAYMENT"), _r("b1", "BCA", 7, no="J8", src="TIPE_BARU_X")]
+    lap = K.susun("in", "rincian", rows)
+    b = {x["nomor"]: x for r in lap["rekening"] for x in r["baris"]}
+    assert b["J1"]["sumber"] == "BANK_TRANSACTION" and b["J1"]["sumber_label"] == K.LABEL_SUMBER["BANK_TRANSACTION"] == "Uang Masuk/Keluar"
+    assert b["J9"]["sumber_label"] == "Penerimaan Pembayaran"
+    assert b["J8"]["sumber_label"] == "TIPE_BARU_X"  # tipe tak dikenal: jatuh ke nilai mentah, sama dgn L2
+    _, tabel, _ = K.tabel(lap, 0)
+    sel = [c for baris in tabel for c in baris]
+    assert "Uang Masuk/Keluar" in sel and "Penerimaan Pembayaran" in sel
+    assert "BANK_TRANSACTION" not in sel and "RECEIVE_PAYMENT" not in sel  # ekspor tak lagi memuat source_type mentah

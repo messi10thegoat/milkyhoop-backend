@@ -1545,6 +1545,8 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext($1))", f"PAYROLL:{run_id}"
             )
+            from ..services import payroll_bayar_pagar as BG  # BG-1: draf pembayaran run ini ditutup (tak punya jurnal)
+            await BG.tutup_draf_run(conn, ctx["tenant_id"], run_id)
 
             # Create reversal journal
             if run["journal_id"]:

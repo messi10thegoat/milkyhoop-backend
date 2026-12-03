@@ -114,26 +114,30 @@ async def create_payment(request: Request, body: CreatePayrollPaymentRequest):
             raise HTTPException(400, detail="Payment amount must be positive")
 
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
-        row = await conn.fetchrow(
-            """INSERT INTO payroll_payments
-               (tenant_id, payroll_id, payment_type, payment_date, amount,
-                bank_account_id, cash_account_id, transfer_amount, cash_amount,
-                reference_number, notes, status, created_by)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft', $12)
-               RETURNING *""",
-            ctx["tenant_id"],
-            body.payroll_id,
-            body.payment_type,
-            body.payment_date,
-            amount,
-            body.bank_account_id,
-            cash_account_id,
-            transfer_amount,
-            cash_amount,
-            body.reference_number,
-            body.notes,
-            uid,
-        )
+        async with conn.transaction():  # BG-1: cek pembayaran aktif + INSERT atomik per (run, jenis)
+            from ..services import payroll_bayar_pagar as BG
+            await BG.kunci(conn, body.payroll_id, body.payment_type)
+            await BG.tolak_bila_ganda(conn, ctx["tenant_id"], body.payroll_id, body.payment_type)
+            row = await conn.fetchrow(
+                """INSERT INTO payroll_payments
+                   (tenant_id, payroll_id, payment_type, payment_date, amount,
+                    bank_account_id, cash_account_id, transfer_amount, cash_amount,
+                    reference_number, notes, status, created_by)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft', $12)
+                   RETURNING *""",
+                ctx["tenant_id"],
+                body.payroll_id,
+                body.payment_type,
+                body.payment_date,
+                amount,
+                body.bank_account_id,
+                cash_account_id,
+                transfer_amount,
+                cash_amount,
+                body.reference_number,
+                body.notes,
+                uid,
+            )
         return {"success": True, "data": dict(row),
                 "totals": {"transfer": transfer_amount, "cash": cash_amount}}
 
@@ -167,6 +171,11 @@ async def post_payment(request: Request, payment_id: UUID):
                 raise HTTPException(404, detail="Payment not found")
             if payment["status"] != "draft":
                 raise HTTPException(400, detail="Can only post draft payments")
+
+            from ..services import payroll_bayar_pagar as BG  # BG-1: run harus masih posted; tak ada pembayaran lain terbit utk (run, jenis)
+            await BG.kunci(conn, payment["payroll_id"], payment["payment_type"])
+            await BG.tolak_bila_run_tak_terbit(conn, ctx["tenant_id"], payment["payroll_id"])
+            await BG.tolak_bila_ganda(conn, ctx["tenant_id"], payment["payroll_id"], payment["payment_type"], ("posted",), payment_id)
 
             ptype = payment["payment_type"]
             source_type = SOURCE_TYPE_MAP[ptype]
