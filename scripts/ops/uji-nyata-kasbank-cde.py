@@ -274,7 +274,7 @@ async def main():
             sisa0 = fak[2]
             # flag MATI: perilaku lama persis (akun aset apa pun lolos) -> tiket terpisah, TIDAK diubah
             await c.execute("UPDATE tenant_features SET enabled = false WHERE tenant_id = $1 AND feature = 'kasbank_setor_v1'", T)
-            r0, e0 = await coba(RP.create_receive_payment(req(adm), rq(non, 1000)))
+            r0, h0 = await coba(RP.create_receive_payment(req(adm), rq(non, 1000)))
             cek(r0 == "OK", "C4b: flag setor MATI = akun aset non-rekening lolos persis seperti dulu (celah lama, tiket terpisah)", r0)
             await c.execute("UPDATE tenant_features SET enabled = true WHERE tenant_id = $1 AND feature = 'kasbank_setor_v1'", T)
             for nama, akun, harap in (("header", hdr, "PENAMPUNG_HEADER"), ("INVENTORY-like non aktif", None, None)):
@@ -295,21 +295,27 @@ async def main():
             dd = ((h1.get("data") if isinstance(h1, dict) else h1.data) or {}) if r1 == "OK" else {}
             rid = dd.get("id") or dd.get("receive_payment_id") or dd.get("payment_id")
             cek(r1 == "OK" and rid, "C4b: flag NYALA: Terima Pembayaran ke id CoA penampung sah = OK", r1 if r1 != "OK" else f"id={rid} metode={dd.get('payment_method')} kunci={sorted(dd)[:14]}")
+            cek(dd.get("payment_method") == "cash", "C4b: metode bayar bawaan penampung (flag nyala) = cash (Tunai)", str(dd.get("payment_method")))
+            d0 = ((h0.get("data") if isinstance(h0, dict) else h0.data) or {}) if r0 == "OK" else {}
+            cek(d0.get("payment_method") == "bank_transfer", "C4b: flag MATI = metode bawaan lama persis (bank_transfer)", str(d0.get("payment_method")))
+            r1b, h1b = await coba(RP.create_receive_payment(req(adm), rq(pen, 500, payment_method="e_wallet")))
+            d1b = ((h1b.get("data") if isinstance(h1b, dict) else h1b.data) or {}) if r1b == "OK" else {}
+            cek(r1b == "OK" and d1b.get("payment_method") == "e_wallet", "C4b: klien boleh override metode (e_wallet) ke penampung", f"{r1b} {d1b.get('payment_method')}")
             jr = await c.fetch("SELECT jl.debit, jl.credit, coa.id AS aid, coa.account_type FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id JOIN chart_of_accounts coa ON coa.id = jl.account_id "
                                "WHERE je.tenant_id = $1 AND je.source_type = 'RECEIVE_PAYMENT' AND je.source_id = $2 AND je.status = 'POSTED'", T, str(rid)) if rid else []
             dr_pen = sum(x["debit"] for x in jr if x["aid"] == pen); cr_ar = sum(x["credit"] for x in jr if x["account_type"] == "RECEIVABLE")
             cek(dr_pen == 3000 and cr_ar == 3000, "C4b: jurnal = Dr penampung 3.000 / Cr Piutang 3.000", f"dr_pen={dr_pen} cr_ar={cr_ar} baris={len(jr)}")
             sisa1 = await RP.get_invoice_remaining_from_journal(k, T, fak[0])
-            cek(sisa0 - sisa1 == 4000, "C4b: sisa piutang faktur turun = penerimaan (1.000 uji flag-mati + 3.000)", f"{sisa0} -> {sisa1}")
+            cek(sisa0 - sisa1 == 4500, "C4b: sisa piutang faktur turun = penerimaan (1.000 flag-mati + 3.000 + 500)", f"{sisa0} -> {sisa1}")
             rpd, hpd = await coba(BD.menunggu(req(adm), pen))
             items = [uuid.UUID(x["id"]) for x in hpd["data"]] if rpd == "OK" else []
-            cek(rpd == "OK" and hpd["total"] == 3000 and len(items) == 1, "C4b: penerimaan itu muncul di /pending penampung (Rp 3.000)", f"{rpd} {hpd.get('total') if rpd == 'OK' else ''}")
+            cek(rpd == "OK" and hpd["total"] == 3500 and len(items) == 2, "C4b: dua penerimaan itu muncul di /pending penampung (Rp 3.500)", f"{rpd} {hpd.get('total') if rpd == 'OK' else ''}")
             await isi(A, 10_000_000, "UJI-MODAL-C4B")
             sa1 = await saldo(A)
             rs, hs = await coba(BD.buat(req(adm), BD.SetorBaru(bank_account_id=A["id"], clearing_account_id=pen, deposit_date=HARI, item_ids=items, memo="UJI setoran C4b")))
             sa2 = await saldo(A)
             sisa2 = await RP.get_invoice_remaining_from_journal(k, T, fak[0])
-            cek(rs == "OK" and sa2 - sa1 == 3000 and sisa2 == sisa1, "C4b: setoran: saldo bank +3.000 dan sisa piutang faktur TIDAK berubah oleh setoran", f"{rs} dsaldo={sa2 - sa1} sisa {sisa1} -> {sisa2}")
+            cek(rs == "OK" and sa2 - sa1 == 3500 and sisa2 == sisa1, "C4b: setoran: saldo bank +3.500 dan sisa piutang faktur TIDAK berubah oleh setoran", f"{rs} dsaldo={sa2 - sa1} sisa {sisa1} -> {sisa2}")
             rpe, hpe = await coba(BD.menunggu(req(adm), pen))
             cek(rpe == "OK" and hpe["total"] == 0, "C4b: /pending penampung kosong sesudah disetor", f"{rpe}")
         finally:
