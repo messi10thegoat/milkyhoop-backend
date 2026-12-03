@@ -171,6 +171,11 @@ async def main():
             cek(r == "OK" and tpl.get("next_date") == HARI.isoformat(), "C5: buat templat", r)
             r, h = await coba(BR.jatuh_tempo(req(adm)))
             cek(r == "OK" and any(x["id"] == tpl.get("id") for x in h["data"]), "C5: /due memuat templat jatuh tempo", r)
+            it = next((x for x in h["data"] if x["id"] == tpl.get("id")), {}) if r == "OK" else {}
+            cek(it.get("bank_account_name") == "BCA Operasional" and it.get("contra_account_name") == "Modal Pemilik" and it.get("amount") == 7000 and it.get("amount_text") == "7.000"
+                and it.get("frekuensi_text") == "Setiap bulan" and it.get("next_date_text") and h.get("count", 0) >= 1 and h.get("total_text"), "C5: teks tampil server di /due (nama, amount_text, frekuensi_text, next_date_text, count, total_text)", f"{it} count={h.get('count') if r == 'OK' else ''} total={h.get('total_text') if r == 'OK' else ''}")
+            rl, hl = await coba(BR.daftar(req(adm)))
+            cek(rl == "OK" and any(x["id"] == tpl.get("id") and x["amount_text"] == "7.000" for x in hl["data"]), "C5: daftar templat memuat teks tampil", rl)
             n0, s0 = await c.fetchval("SELECT count(*) FROM bank_transactions WHERE tenant_id = $1 AND description = 'UJI Sewa bulanan'", T), await saldo(A)
             r, h = await coba(BR.jalankan(req(adm), uuid.UUID(tpl["id"]), BR.Jalankan(tanggal_jadwal=HARI)))
             n1, s1 = await c.fetchval("SELECT count(*) FROM bank_transactions WHERE tenant_id = $1 AND description = 'UJI Sewa bulanan'", T), await saldo(A)
@@ -208,6 +213,11 @@ async def main():
             r, h = await coba(BD.menunggu(req(adm), pen))
             items = [uuid.UUID(x["id"]) for x in h["data"]] if r == "OK" else []
             cek(r == "OK" and h["total"] == 500000 and len(items) == 2, "C4: /pending = 2 penerimaan Rp 500.000", f"{r} {h.get('total') if r == 'OK' else ''}")
+            r, h = await coba(BD.akun_penampung(req(adm)))
+            mine = next((x for x in h["data"] if x["id"] == str(pen)), None) if r == "OK" else None
+            ids_sah = {x["id"] for x in h["data"]} if r == "OK" else set()
+            cek(mine is not None and mine["total"] == 500000 and mine["jumlah_item"] == 2 and mine["total_text"] == "500.000" and str(A["coa_id"]) not in ids_sah and str(modal) not in ids_sah,
+                "C4: /clearing-accounts memuat penampung dengan total tertahan 500.000 (2 item); rekening bank dan akun EQUITY tak ada", f"{r} {mine}")
             sb = BD.SetorBaru(bank_account_id=A["id"], clearing_account_id=pen, deposit_date=HARI, item_ids=items, memo="UJI setoran")
             r, h = await coba(BD.pratinjau(req(adm), sb))
             cek(r == "OK" and h["data"]["ok"] is True, "C4: preview ok (read only)", f"{r} {h['data'].get('blocks') if r == 'OK' else ''}")
@@ -230,6 +240,10 @@ async def main():
             cek(r4 == "OK" and s2 == s0 and r5 == "OK" and h5["total"] == 500000, "C4: void setoran: saldo kembali + penerimaan menunggu lagi", f"{r4} ds={s2 - s0} total={h5.get('total') if r5 == 'OK' else r5}")
             r6, h6 = await coba(BD.buat(req(adm), sb))
             cek(r6 == "OK", "C4: disetor ulang setelah void", r6)
+            rd, hd = await coba(BD.daftar(req(adm), limit=5, offset=0))
+            row = hd["data"][0] if rd == "OK" and hd["data"] else {}
+            cek(rd == "OK" and row.get("bank_nama") == "BCA Operasional" and row.get("penampung_nama") == "UJI Dana Belum Disetor" and row.get("jumlah_item") == 2 and row.get("total_text") == "500.000" and hd["total"] >= 2,
+                "C4: daftar setoran: nama rekening + nama penampung + jumlah_item + total_text + paginasi (total)", f"{rd} {row} total={hd.get('total') if rd == 'OK' else ''}")
             for nama, akun, harap in (("bank", A["coa_id"], "PENAMPUNG_AKUN_BANK"), ("modal(EQUITY)", modal, "PENAMPUNG_BUKAN_ASET")):
                 rr, ee = await coba(BD.buat(req(adm), BD.SetorBaru(bank_account_id=B2["id"], clearing_account_id=akun, deposit_date=HARI, item_ids=items)))
                 cek(rr.startswith("400:" + harap), f"C4: penampung {nama} ditolak", rr)
