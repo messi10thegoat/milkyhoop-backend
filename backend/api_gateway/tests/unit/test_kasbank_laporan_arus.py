@@ -117,3 +117,35 @@ def test_ekspor_sama_dengan_layar_angka_mesin_dan_total():
     sel = [c for r in baris for c in r if isinstance(c, Angka)]
     assert sum(c.nilai for c in sel) == lap["total"]                          # sel angka mesin ekspor = angka layar (pola 28eb1496b)
     assert ["Total", "185"] in bawah and len(baris) == sum(len(b["baris"]) for b in lap["rekening"])
+
+
+def _a(kode, masuk, keluar, n=1):
+    return {"akun_id": "id" + kode, "account_code": kode, "akun_nama": "Akun " + kode, "account_type": "EXPENSE", "masuk": Decimal(masuk), "keluar": Decimal(keluar), "jumlah_jurnal": n}
+
+
+def test_per_akun_total_neto_dan_buang_baris_nol():
+    r = K.susun_per_akun([_a("4-1", "100.005", "0"), _a("6-1", "0", "40"), _a("9-9", "0", "0")])
+    assert [a["kode"] for a in r["akun"]] == ["4-1", "6-1"]
+    assert r["masuk"] == Decimal("100.01") and r["keluar"] == 40 and r["neto"] == r["masuk"] - r["keluar"]
+    assert r["akun"][1]["neto"] == -40
+
+
+def test_per_akun_tabel_ekspor_sama_layar():
+    from app.services.ekspor_laporan_persediaan import Angka
+    lap = K.susun_per_akun([_a("4-1", "100", "0"), _a("6-1", "0", "40")])
+    k, b, bawah = K.tabel_per_akun(lap, 0)
+    assert k[-1] == "Neto" and sum(c.nilai for r in b for c in r if isinstance(c, Angka) and c is r[-1]) == lap["neto"]
+    assert ["Neto", "60"] in bawah
+
+
+def test_per_akun_sql_jurnal_efektif_saldo_awal_dikecualikan_tenant_tersaring():
+    s = K.SQL_PER_AKUN
+    assert "is_effective_journal(je.id)" in s and "<> ALL($5::text[])" in s and "je.tenant_id = $1" in s and "coa.tenant_id = $1" in s
+    assert "NOT IN (SELECT coa_id FROM kas)" in s and "w.tot > 0" in s
+
+
+def test_per_akun_rute_izin_baca():
+    from app.middleware.permission_middleware import izin_untuk_jalur as f
+    from app.routers import bank_accounts as B
+    for p in ("/laporan/arus-kas-per-akun", "/laporan/arus-kas-per-akun/export"):
+        assert p in {r.path for r in B.router.routes} and f("/api/bank-accounts" + p, "GET") == ("kas_bank", "R")

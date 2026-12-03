@@ -2288,6 +2288,35 @@ async def get_session_report(request: Request, session_id: UUID, format: Literal
     return {"success": True, "data": lap}
 
 
+@router.get("/sessions/{session_id}/report/detail")
+async def get_session_report_detail(request: Request, session_id: UUID, sisi: Literal["jurnal", "koran"] = Query("jurnal"),
+                                    status: Literal["semua", "cocok", "belum"] = Query("semua"), format: Literal["json", "csv"] = Query("json")):
+    """#4/#5: dua tampilan arah rekonsiliasi (jurnal terhadap rekening koran | rekening koran terhadap jurnal), tiap baris cocok/belum + pasangannya. READ ONLY."""
+    from fastapi.responses import Response
+
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(f"SET app.tenant_id = '{ctx['tenant_id']}'")
+        tid = ctx["tenant_id"]
+        s = await conn.fetchrow(
+            """SELECT rs.account_id, rs.statement_end_date, ba.account_name, ba.coa_id FROM reconciliation_sessions rs
+               JOIN bank_accounts ba ON ba.id = rs.account_id WHERE rs.id = $1 AND rs.tenant_id = $2""", session_id, tid)
+        if not s:
+            raise HTTPException(status_code=404, detail="Session not found")
+        if sisi == "jurnal":
+            rows = await conn.fetch(KRL.SQL_SISI_JURNAL, s["coa_id"], s["account_id"], tid, s["statement_end_date"])
+        else:
+            rows = await conn.fetch(KRL.SQL_SISI_KORAN, session_id, tid)
+    lap = KRL.susun_sisi(sisi, status, rows)
+    lap["rekening"] = s["account_name"]
+    lap["tanggal_rekening_koran"] = str(s["statement_end_date"])
+    if format == "csv":
+        return Response(KRL.csv_sisi(lap, s["account_name"]), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="rekonsiliasi-{sisi}-{s["statement_end_date"]}.csv"'})
+    return {"success": True, "data": lap}
+
+
 @router.post("/sessions/{session_id}/agentic-reconcile")
 async def agentic_reconcile(
     request: Request,

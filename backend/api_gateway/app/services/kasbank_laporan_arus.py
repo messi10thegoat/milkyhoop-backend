@@ -2,7 +2,7 @@
 Sumber = jurnal EFEKTIF yang menyentuh akun CoA rekening (POSTED + is_effective_journal), per JURNAL: net kas = Σ(debit - kredit) akun rekening itu.
 arah=in -> net > 0 (penerimaan), arah=out -> net < 0 (pembayaran, ditampilkan positif). Jurnal saldo awal tak dihitung (bukan penerimaan/pembayaran).
 `susun` MURNI; angka mentah tetap, *_text ADITIF. Ringkasan = total per rekening (+ per bulan bila per=bulan); rincian = baris jurnal per rekening + total."""
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from .report_engine.cash_flow import SUMBER_SALDO_AWAL
 from .teks_giro_anggaran import uang_text
@@ -157,3 +157,50 @@ def tabel_beban(lap: dict, presisi: int) -> tuple:
         kolom = ["Kode", "Akun", "Jumlah jurnal", "Total"]
         baris = [[a["kode"], a["nama"], a["jumlah_jurnal"], A(u(a["total"]), a["total"])] for a in lap["akun"]]
     return kolom, baris, [[], ["Laporan", "Rincian Beban Pembayaran"], ["Total", u(lap["total"])]]
+
+
+# ---------------------------------------------------------------- #14 Arus Kas per Akun (pola Accurate "Arus Kas per Akun")
+# Tiap JURNAL efektif yang menggerakkan kas (akun CoA rekening terpilih, atau semua rekening) dibagi ke akun LAWAN (bukan akun kas itu) sebanding
+# bobot |debit-kredit| barisnya (cara SAMA dgn Arus Kas PSAK: tanpa hitung ganda N:M). net kas > 0 -> masuk; < 0 -> keluar. Bebas kategori PSAK.
+# Jumlah sen utuh (Decimal), dibulatkan 2 desimal hanya saat tampil. Jurnal yang hanya berisi akun kas (transfer antar rekening tanpa filter) net 0 -> tak muncul.
+SQL_PER_AKUN = """WITH kas AS (SELECT ba.coa_id FROM bank_accounts ba WHERE ba.tenant_id = $1 AND ($2::uuid IS NULL OR ba.id = $2::uuid)),
+j AS (
+    SELECT je.id, SUM(jl.debit - jl.credit) AS net FROM journal_entries je JOIN journal_lines jl ON jl.journal_id = je.id
+    WHERE je.tenant_id = $1 AND je.status = 'POSTED' AND is_effective_journal(je.id) AND je.journal_date BETWEEN $3 AND $4
+      AND je.source_type <> ALL($5::text[]) AND jl.account_id IN (SELECT coa_id FROM kas)
+    GROUP BY je.id HAVING SUM(jl.debit - jl.credit) <> 0),
+w AS (
+    SELECT j.id, j.net, l.account_id, ABS(l.debit - l.credit) AS wt, SUM(ABS(l.debit - l.credit)) OVER (PARTITION BY j.id) AS tot
+    FROM j JOIN journal_lines l ON l.journal_id = j.id WHERE l.account_id NOT IN (SELECT coa_id FROM kas))
+SELECT coa.id AS akun_id, coa.account_code, coa.name AS akun_nama, coa.account_type,
+       SUM(CASE WHEN w.net > 0 THEN w.net * w.wt / w.tot ELSE 0 END) AS masuk,
+       SUM(CASE WHEN w.net < 0 THEN -w.net * w.wt / w.tot ELSE 0 END) AS keluar,
+       COUNT(DISTINCT w.id) AS jumlah_jurnal
+FROM w JOIN chart_of_accounts coa ON coa.id = w.account_id AND coa.tenant_id = $1
+WHERE w.tot > 0
+GROUP BY coa.id, coa.account_code, coa.name, coa.account_type
+ORDER BY coa.account_code"""
+
+
+def susun_per_akun(rows: list) -> dict:
+    """MURNI. -> {masuk, keluar, neto, akun:[{kode,nama,tipe,masuk,keluar,neto,jumlah_jurnal,*_text}]}; neto = masuk - keluar (kenaikan kas dari akun itu)."""
+    q = Decimal("0.01")
+    akun, tm, tk = [], Decimal(0), Decimal(0)
+    for r in rows:   # half-up (bukan half-even bawaan quantize): 100,005 -> 100,01
+        m, k = Decimal(str(r["masuk"])).quantize(q, rounding=ROUND_HALF_UP), Decimal(str(r["keluar"])).quantize(q, rounding=ROUND_HALF_UP)
+        if m == 0 and k == 0:
+            continue
+        akun.append({"akun_id": str(r["akun_id"]), "kode": r["account_code"], "nama": r["akun_nama"], "tipe": r["account_type"], "masuk": m, "keluar": k, "neto": m - k,
+                     "jumlah_jurnal": r["jumlah_jurnal"], "masuk_text": uang_text(m), "keluar_text": uang_text(k), "neto_text": uang_text(m - k)})
+        tm += m
+        tk += k
+    return {"masuk": tm, "keluar": tk, "neto": tm - tk, "masuk_text": uang_text(tm), "keluar_text": uang_text(tk), "neto_text": uang_text(tm - tk), "akun": akun}
+
+
+def tabel_per_akun(lap: dict, presisi: int) -> tuple:
+    from . import teks_galat as tg
+    from .ekspor_laporan_persediaan import A
+    u = lambda x: tg.angka_laporan(x, presisi)  # noqa: E731
+    kolom = ["Kode", "Akun", "Jumlah jurnal", "Masuk", "Keluar", "Neto"]
+    baris = [[a["kode"], a["nama"], a["jumlah_jurnal"], A(u(a["masuk"]), a["masuk"]), A(u(a["keluar"]), a["keluar"]), A(u(a["neto"]), a["neto"])] for a in lap["akun"]]
+    return kolom, baris, [[], ["Laporan", "Arus Kas per Akun"], ["Total masuk", u(lap["masuk"])], ["Total keluar", u(lap["keluar"])], ["Neto", u(lap["neto"])]]

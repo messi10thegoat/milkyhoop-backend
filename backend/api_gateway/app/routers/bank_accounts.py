@@ -1711,6 +1711,35 @@ async def laporan_beban_pembayaran_export(request: Request, date_from: date = Qu
     return await _ekspor_laporan(request, format, "beban-pembayaran", f"beban-pembayaran-{date_to}", kolom, baris, bawah)
 
 
+@router.get("/laporan/arus-kas-per-akun")
+async def laporan_arus_kas_per_akun(request: Request, date_from: date = Query(...), date_to: date = Query(...), bank_account_id: Optional[UUID] = Query(None)):
+    """#14 (Accurate: Arus Kas per Akun): kas masuk/keluar per akun lawan (bebas kategori PSAK), jurnal efektif; baca saja."""
+    from ..services import kasbank_laporan_arus as KLA
+    if date_to < date_from:
+        raise HTTPException(status_code=422, detail={"code": "PERIODE_TIDAK_SAH", "message": "date_to tidak boleh sebelum date_from.", "field": "date_to"})
+    tid = get_user_context(request)["tenant_id"]
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(KLA.SQL_PER_AKUN, tid, bank_account_id, date_from, date_to, KLA.ARGS_SALDO_AWAL)
+    lap = KLA.susun_per_akun(rows)
+    lap["periode"] = {"date_from": str(date_from), "date_to": str(date_to)}
+    return {"success": True, "data": lap}
+
+
+@router.get("/laporan/arus-kas-per-akun/export")
+async def laporan_arus_kas_per_akun_export(request: Request, date_from: date = Query(...), date_to: date = Query(...), format: str = Query("xlsx"),
+                                           bank_account_id: Optional[UUID] = Query(None)):
+    from ..services import kasbank_laporan_arus as KLA
+    from ..services.uang_presisi import presisi_tenant
+    _cek_format(format)
+    lap = (await laporan_arus_kas_per_akun(request, date_from, date_to, bank_account_id))["data"]
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        presisi = await presisi_tenant(conn, get_user_context(request)["tenant_id"])
+    kolom, baris, bawah = KLA.tabel_per_akun(lap, presisi)
+    return await _ekspor_laporan(request, format, "arus-kas-per-akun", f"arus-kas-per-akun-{date_to}", kolom, baris, bawah)
+
+
 # =============================================================================
 
 

@@ -1093,6 +1093,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank\-reconciliation/sessions/[^/]+/statements$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank\-reconciliation/sessions/[^/]+/summary$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank\-reconciliation/sessions/[^/]+/report$", ["GET"], "kas_bank", "R"),
+    (r"^/api/bank\-reconciliation/sessions/[^/]+/report/detail$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank\-reconciliation/sessions/[^/]+/transactions$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank\-transfers$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank\-transfers/summary$", ["GET"], "kas_bank", "R"),

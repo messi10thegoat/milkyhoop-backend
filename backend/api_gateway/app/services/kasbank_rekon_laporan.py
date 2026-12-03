@@ -60,3 +60,63 @@ def csv_dari(lap: dict) -> str:
         for b in lap[kunci]:
             w.writerow([b["tanggal"], b["keterangan"], b["referensi"] or "", b["jumlah_text"]])
     return o.getvalue()
+
+
+# ---------------------------------------------------------------- #4/#5 dua tampilan arah rekonsiliasi (pola Accurate)
+# #4 "Jurnal terhadap Rekening Koran" (sisi=jurnal): SEMUA mutasi buku rekening sampai tanggal rekening koran, tiap baris cocok/belum + pasangannya di koran.
+# #5 "Rekening Koran terhadap Jurnal" (sisi=koran): SEMUA baris rekening koran sesi, tiap baris cocok/belum/dikecualikan + pasangannya di buku. READ ONLY.
+SQL_SISI_JURNAL = """SELECT bt.id, bt.transaction_date AS tanggal, bt.description AS keterangan, bt.reference_number AS referensi, jl.debit - jl.credit AS jumlah,
+       COALESCE(bt.is_cleared, false) AS cocok, bsl.date AS p_tanggal, bsl.description AS p_keterangan, bsl.amount AS p_jumlah, bsl.type AS p_tipe
+FROM bank_transactions bt JOIN journal_entries je ON je.id = bt.journal_id
+JOIN journal_lines jl ON jl.journal_id = je.id AND jl.account_id = $1
+LEFT JOIN bank_statement_lines_v2 bsl ON bsl.id = bt.matched_statement_line_id AND bsl.tenant_id = $3
+WHERE bt.bank_account_id = $2 AND bt.tenant_id = $3 AND bt.transaction_date <= $4 AND je.status = 'POSTED' AND is_effective_journal(je.id)
+ORDER BY bt.transaction_date, bt.created_at"""
+SQL_SISI_KORAN = """SELECT bsl.id, bsl.date AS tanggal, bsl.description AS keterangan, bsl.reference AS referensi, bsl.amount AS jumlah, bsl.type AS tipe, bsl.match_status AS status_koran,
+       bt.transaction_date AS p_tanggal, bt.description AS p_keterangan, bt.reference_number AS p_referensi
+FROM bank_statement_lines_v2 bsl
+LEFT JOIN LATERAL (SELECT b.transaction_date, b.description, b.reference_number FROM reconciliation_matches rm JOIN bank_transactions b ON b.id = rm.transaction_id
+                   WHERE rm.statement_line_id = bsl.id ORDER BY rm.created_at LIMIT 1) bt ON true
+WHERE bsl.session_id = $1 AND bsl.tenant_id = $2 ORDER BY bsl.date, bsl.created_at"""
+
+
+def susun_sisi(sisi: str, status: str, rows: list) -> dict:
+    """MURNI. sisi=jurnal|koran; status=semua|cocok|belum. -> {sisi, status, jumlah, total, total_cocok, total_belum, baris[...]}. Baris koran debit = keluar (negatif)."""
+    out, t_c, t_b = [], Decimal(0), Decimal(0)
+    for r in rows:
+        j = Decimal(str(r["jumlah"]))
+        if sisi == "koran":
+            if r["tipe"] == "debit":
+                j = -j
+            st = "dikecualikan" if r["status_koran"] == "excluded" else ("cocok" if r["status_koran"] == "matched" else "belum")
+            pas = {"tanggal": str(r["p_tanggal"]), "keterangan": r["p_keterangan"], "referensi": r["p_referensi"]} if r["p_tanggal"] else None
+        else:
+            st = "cocok" if r["cocok"] else "belum"
+            pj = None
+            if r["p_tanggal"]:
+                pj = Decimal(str(r["p_jumlah"]))
+                pj = -pj if r["p_tipe"] == "debit" else pj
+            pas = {"tanggal": str(r["p_tanggal"]), "keterangan": r["p_keterangan"], "jumlah": pj, "jumlah_text": uang_text(pj)} if r["p_tanggal"] else None
+        if status != "semua" and st != status:
+            continue
+        if st == "cocok":
+            t_c += j
+        elif st == "belum":
+            t_b += j
+        out.append({"tanggal": str(r["tanggal"]), "keterangan": r["keterangan"], "referensi": r["referensi"], "jumlah": j, "jumlah_text": uang_text(j), "status": st, "pasangan": pas})
+    return {"sisi": sisi, "status": status, "jumlah": len(out), "total_cocok": t_c, "total_belum": t_b, "total": t_c + t_b, "total_cocok_text": uang_text(t_c),
+            "total_belum_text": uang_text(t_b), "baris": out}
+
+
+def csv_sisi(lap: dict, rekening: str) -> str:
+    o = io.StringIO()
+    w = csv.writer(o)
+    w.writerow(["Rekonsiliasi Bank - " + ("Jurnal terhadap Rekening Koran" if lap["sisi"] == "jurnal" else "Rekening Koran terhadap Jurnal"), rekening])
+    w.writerow(["Tanggal", "Keterangan", "Referensi", "Jumlah", "Status", "Pasangan tanggal", "Pasangan keterangan"])
+    for b in lap["baris"]:
+        p = b["pasangan"] or {}
+        w.writerow([b["tanggal"], b["keterangan"], b["referensi"] or "", b["jumlah_text"], b["status"], p.get("tanggal", ""), p.get("keterangan", "")])
+    w.writerow([])
+    w.writerow(["Total cocok", lap["total_cocok_text"]])
+    w.writerow(["Total belum cocok", lap["total_belum_text"]])
+    return o.getvalue()
