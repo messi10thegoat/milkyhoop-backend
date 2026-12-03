@@ -161,3 +161,19 @@ Penjadwal notifikasi BE = unit sendiri.
 
 Stub WAJIB dari amplop §1–§4 apa adanya (STUB-DARI-BE: berkas kontrak ini @sha + kode BE sesudah LIVE). Sebelum BE LIVE, FE tahap 1 boleh memakai
 `dokumen-kartu/1` + pratinjau yang ada untuk tata letak (panel kanan, chatbox thumbnail, lembar bawah HP); medan v5 di balik flag `milkybook_draf_v5`.
+
+## 12. Rencana sambung BE (MILKYBOOK, 4 Des) — urutan langkah
+
+Langkah 1 ✅ `paket/draf_v5.py` modul murni + 13 uji (3b109a0c5): terapkan_ubah (pagar b), saran_harga (pagar a), bentuk_amplop, akan_dibuat, kunci_langkah.
+Langkah 2 tool paket pembelian `usul_faktur_v5` (hanya bila flag `milkybook_draf_v5`): payload = draf (§1) — pemasok/barang boleh `baru`;
+  `periksa_payload` v5 tak mewajibkan vendor_id/product_id untuk entri `baru` (gold ref 30 Nov tetap utk flag MATI: tool lama tak berubah).
+  Pratinjau = `/api/bills/calculate` untuk baris BERHARGA saja (barang baru → product_id sementara tak dikirim; kalkulasi per baris memakai
+  qty/price/tax yang sama) + resolve akun (`/api/items/{id}` akun barang lama; kategori/`dicatat_sebagai` utk baru) → `Kartu.amplop` = bentuk_amplop.
+Langkah 3 `putaran.ubah_kartu`: kartu ber-amplop `draf-tinjau/1` → body `{versi, ubah[]}` → terapkan_ubah → pratinjau ulang → kartu BARU (pola #8; kunci
+  draf DIWARISKAN, kunci kartu baru). GalatUbah → 409/422 berkode. Tool agen `ubah_draf(ubah[])` memanggil jalur yang SAMA (sumber=obrolan).
+Langkah 4 `putaran.setujui` cabang v5: syarat siap_simpan; urut pemasok → barang → faktur draft → lampiran, tiap langkah X-Idempotency-Key =
+  kunci_langkah(kunci_draf, langkah, ref); hasil per langkah disimpan di kartu (`langkah_selesai`) → ulang melanjutkan; 'sebagian' = 207-gaya
+  `{status:'sebagian'}`. Pagar nota ganda (cek_tulis + kunci_tulis) tetap di langkah faktur.
+Langkah 5 `POST /kartu/{id}/urungkan`: faktur hasil kartu masih DRAF tanpa jurnal + pembuat/izin hapus faktur (izin_fn rute DELETE /api/bills/{id})
+  + ≤ urungkan_sampai → DELETE draf lewat rute yang sama; audit `kartu_urungkan`. Rute baru → peta izin (salin izin DELETE bills; izin tetap 6).
+Langkah 6 gerbang BE PENUH + sabotase (pagar a, pagar b, duplikat langkah, angka rumus paket) + eval langganan (kacau-12, penawaran-25, kasus v5 §10).
