@@ -110,12 +110,14 @@ async def main():
     saldo1 = await c.fetchval("SELECT COALESCE(SUM(debit-credit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_id WHERE jl.account_id=$1 AND je.status='POSTED'", bca)
     nol = await c.fetchval("SELECT COALESCE(SUM(credit-debit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_id WHERE jl.account_id=$1 AND je.status='POSTED'", gdb)
     assert saldo0 - saldo1 == Decimal("5000") and nol == 0, (saldo0, saldo1, nol)
-    # kas-negatif: cair melebihi saldo bank ditolak
-    pk.giro = GiroKeluarInput(nomor="UJI-GK-002", tanggal_jatuh_tempo=date(2026,12,20)); pk.total_amount = Decimal("99999999")
+    # kas-negatif (K1, hanya rekening bertipe KAS): cair dari Kas Kecil bersaldo 0 ditolak
+    kk = await coa("1-10101", "Kas Kecil", "ASSET", "DEBIT")
+    kas = await c.fetchval("""INSERT INTO bank_accounts(tenant_id,account_name,coa_id,account_type,is_active,created_by) VALUES($1,'Kas Kecil',$2,'cash',true,$3) RETURNING id""", T, kk, UID)
+    pk.giro = GiroKeluarInput(nomor="UJI-GK-002", tanggal_jatuh_tempo=date(2026,12,20)); pk.total_amount = Decimal("1000")
     async with c.transaction():
         gid2 = await GK.catat_lembar_giro_keluar(c, ctx, pk, "Pemasok", bp, "BP-U1", jid)
-        r3 = await GA.rencana_cair(c, ctx, uuid.UUID(gid2), ba, date(2026,12,5), kunci=True)
-    assert r3["blocks"], "kas minus tidak diblok"
+        r3 = await GA.rencana_cair(c, ctx, uuid.UUID(gid2), kas, date(2026,12,5), kunci=True)
+    assert [b["code"] for b in r3["blocks"]] == ["KAS_MINUS"], r3["blocks"]
     print("giro keluar:", [b["code"] for b in r3["blocks"]])
     print("GIRO CAIR UJI: LULUS")
 asyncio.run(main())
