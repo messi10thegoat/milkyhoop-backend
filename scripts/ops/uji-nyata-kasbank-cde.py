@@ -253,7 +253,7 @@ async def main():
 
         # ------------------------------------------------------------ C4b Terima Pembayaran ke id CoA penampung (putusan MASTER 4 Des: (b))
         from app.routers import receive_payments as RP
-        from app.schemas.receive_payments import CreateReceivePaymentRequest as RReq, AllocationInput as RAlloc
+        from app.schemas.receive_payments import CreateReceivePaymentRequest as RReq, ReceivePaymentPreviewRequest as RPrev, AllocationInput as RAlloc
         RP.get_pool = gp
         sp = c.transaction(); await sp.start()
         try:
@@ -281,14 +281,20 @@ async def main():
                 if akun is None:
                     await c.execute("UPDATE chart_of_accounts SET is_active = false WHERE id = $1", non)
                     akun, harap, nama = non, "PENAMPUNG_NONAKTIF", "nonaktif"
-                rr, ee = await coba(RP.create_receive_payment(req(adm), rq(akun, 1000)))
+                    ia = await c.fetchval("SELECT is_active FROM chart_of_accounts WHERE id = $1", non)
+                    cek(ia is False, "C4b: prasyarat: akun uji benar-benar nonaktif", str(ia))
+                rr, ee = await coba(RP.create_receive_payment(req(adm), rq(akun, 1100)))     # nominal beda: hindari replay idempotensi
                 cek(rr.startswith("400:" + harap), f"C4b: flag NYALA: penerimaan ke akun {nama} ditolak berkode", rr)
-            rp_, ep_ = await coba(RP.preview_create_receive_payment(req(adm), rq(hdr, 1000)))
-            cek(rp_.startswith("400:PENAMPUNG_HEADER"), "C4b: preview Terima Pembayaran memakai pagar yang sama", rp_)
+            rp_, ep_ = await coba(RP.preview_create_receive_payment(req(adm), RPrev(customer_id=fak[1], payment_date=HARI, bank_account_id=str(hdr), total_amount=D(1000),
+                                                                                      allocations=[RAlloc(invoice_id=str(fak[0]), amount_applied=D(1000))])))
+            bl = (ep_ if isinstance(ep_, dict) else {}).get("data", {}).get("blocks", []) if rp_ == "OK" else []
+            cek(rp_ == "OK" and not ep_["data"]["can_proceed"] and any("induk" in (b_.get("message") or "") or b_.get("code") == "PENAMPUNG_HEADER" for b_ in bl),
+                "C4b: preview Terima Pembayaran memakai pagar yang sama (blok, tak bisa lanjut)", f"{rp_} {bl}")
             sa0 = await saldo(A)
             r1, h1 = await coba(RP.create_receive_payment(req(adm), rq(pen, 3000)))
-            rid = h1.id if r1 == "OK" and hasattr(h1, "id") else (h1.get("id") if r1 == "OK" and isinstance(h1, dict) else None)
-            cek(r1 == "OK", "C4b: flag NYALA: Terima Pembayaran ke id CoA penampung sah = OK", r1 if r1 != "OK" else f"id={rid} metode={getattr(h1, 'payment_method', None)}")
+            dd = ((h1.get("data") if isinstance(h1, dict) else h1.data) or {}) if r1 == "OK" else {}
+            rid = dd.get("id") or dd.get("receive_payment_id") or dd.get("payment_id")
+            cek(r1 == "OK" and rid, "C4b: flag NYALA: Terima Pembayaran ke id CoA penampung sah = OK", r1 if r1 != "OK" else f"id={rid} metode={dd.get('payment_method')} kunci={sorted(dd)[:14]}")
             jr = await c.fetch("SELECT jl.debit, jl.credit, coa.id AS aid, coa.account_type FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id JOIN chart_of_accounts coa ON coa.id = jl.account_id "
                                "WHERE je.tenant_id = $1 AND je.source_type = 'RECEIVE_PAYMENT' AND je.source_id = $2 AND je.status = 'POSTED'", T, str(rid)) if rid else []
             dr_pen = sum(x["debit"] for x in jr if x["aid"] == pen); cr_ar = sum(x["credit"] for x in jr if x["account_type"] == "RECEIVABLE")
