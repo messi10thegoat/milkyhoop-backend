@@ -43,6 +43,20 @@ from ..services import teks_galat as tg
 from ..services import kasbank_rekon_laporan as KRL
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services import saldo_rekening as SR
+
+
+def _sen(nilai) -> Decimal:
+    """Nominal rekening koran/pencocokan SAMPAI SEN (ikut Accurate). Dulu int() memotong sen sebelum disimpan."""
+    return Decimal(str(nilai or 0)).quantize(Decimal("0.01"))
+
+
+def _selisih(row):
+    """Selisih sesi DIHITUNG ULANG dari kolom NUMERIC (rekening koran akhir − cleared), bukan dibaca dari kolom BIGINT difference
+    yang memotong sen. None bila salah satu belum ada."""
+    akhir, cleared = row.get("statement_ending_balance"), row.get("cleared_balance")
+    if akhir is None or cleared is None:
+        return None
+    return float(_sen(akhir) - _sen(cleared))
 from ..services.teks_giro_anggaran import uang_text
 from ..schemas.bank_reconciliation import (
     CreateSessionRequest,
@@ -291,7 +305,8 @@ async def list_sessions(
                     "cleared_balance": row["cleared_balance"],
                     "cleared_count": row["matched_count"] or 0,
                     "uncleared_count": row["unmatched_count"] or 0,
-                    "difference": row["difference"],
+                    "difference": _selisih(row),
+                    "difference_text": uang_text(_selisih(row)) if _selisih(row) is not None else None,
                     "created_at": row["created_at"].isoformat()
                     if row["created_at"]
                     else None,
@@ -460,7 +475,8 @@ async def get_session(request: Request, session_id: UUID):
                     "statement_ending_balance": row["statement_ending_balance"],
                     "status": row["status"],
                     "cleared_balance": row["cleared_balance"],
-                    "difference": row["difference"],
+                    "difference": _selisih(row),
+                    "difference_text": uang_text(_selisih(row)) if _selisih(row) is not None else None,
                     "ledger_balance": float(ledger_balance),
                     "ledger_balance_text": uang_text(ledger_balance),
                     "statistics": {
@@ -720,7 +736,7 @@ async def update_reconciliation_session_stats(conn, session_id: UUID):
         UPDATE reconciliation_sessions
         SET cleared_balance = $2,
             cleared_count = $3,
-            difference = $4,
+            difference = ROUND($4::numeric)::bigint,  -- kolom masih BIGINT (migrasi menunggu GO); respons menghitung ulang sampai sen
             total_statement_lines = $5,
             updated_at = NOW()
         WHERE id = $1
@@ -954,7 +970,7 @@ async def import_statement(
                             amount_str = amount_str.replace(",", "").replace(" ", "")
                             try:
                                 amount_float = Decimal(amount_str)
-                                amount = int(abs(amount_float))
+                                amount = _sen(abs(amount_float))
                                 is_credit = amount_float > 0
                             except ValueError:
                                 errors.append(
@@ -991,10 +1007,10 @@ async def import_statement(
                                     else 0
                                 )
                                 if credit > 0:
-                                    amount = int(credit)
+                                    amount = _sen(credit)
                                     is_credit = True
                                 else:
-                                    amount = int(debit)
+                                    amount = _sen(debit)
                                     is_credit = False
                             except ValueError:
                                 # SITUS 969 — kembar dari situs 938 (nominal tak terbaca),
@@ -1025,7 +1041,7 @@ async def import_statement(
                             if pd.notna(bal_val):
                                 bal_str = str(bal_val).replace(",", "").replace(" ", "")
                                 try:
-                                    running_balance = int(Decimal(bal_str))
+                                    running_balance = _sen(Decimal(bal_str))
                                 except ValueError:
                                     pass
 
@@ -1160,7 +1176,7 @@ async def import_statement(
                         if amount_column:
                             amount_val = row.get(amount_column, 0)
                             if pd.notna(amount_val):
-                                amount = int(abs(Decimal(str(amount_val))))
+                                amount = _sen(abs(Decimal(str(amount_val))))
                                 is_credit = Decimal(str(amount_val)) > 0
                         elif debit_column and credit_column:
                             debit = row.get(debit_column, 0)
@@ -1174,10 +1190,10 @@ async def import_statement(
                                 else Decimal("0")
                             )
                             if credit > 0:
-                                amount = int(credit)
+                                amount = _sen(credit)
                                 is_credit = True
                             else:
-                                amount = int(abs(debit))
+                                amount = _sen(abs(debit))
                                 is_credit = False
 
                         # Parse reference
@@ -1192,7 +1208,7 @@ async def import_statement(
                         if balance_column:
                             bal_val = row.get(balance_column)
                             if pd.notna(bal_val):
-                                running_balance = int(Decimal(str(bal_val)))
+                                running_balance = _sen(Decimal(str(bal_val)))
 
                         # Skip balance markers (SALDO AWAL/AKHIR)
                         if amount == 0:
@@ -1274,7 +1290,7 @@ async def import_statement(
                             dates.append(tx_date)
 
                             description = tx.memo or tx.payee or "No description"
-                            amount = int(abs(Decimal(str(tx.amount))))
+                            amount = _sen(abs(Decimal(str(tx.amount))))
                             is_credit = Decimal(str(tx.amount)) > 0
                             reference = tx.id if hasattr(tx, "id") else None
 
@@ -2072,14 +2088,14 @@ async def auto_match(
                         reasons = []
                         score = 0.0
 
-                        line_amt = int(line["amount"])
-                        tx_amt = abs(int(tx["amount"]))
+                        line_amt = _sen(line["amount"])
+                        tx_amt = abs(_sen(tx["amount"]))
 
                         # Amount match
                         if line_amt == tx_amt:
                             score += 0.5
                             reasons.append("Exact amount match")
-                        elif abs(line_amt - tx_amt) <= line_amt * 0.05:
+                        elif abs(line_amt - tx_amt) <= line_amt * Decimal("0.05"):
                             score += 0.3
                             reasons.append("Amount within 5%")
 
@@ -2230,7 +2246,7 @@ async def get_session_summary(request: Request, session_id: UUID):
             completion_blockers.append(f"{unmatched} baris belum dicocokkan")
         if abs(Decimal(str(difference))) > 100:
             completion_blockers.append(
-                f"Selisih Rp {int(abs(Decimal(str(difference)))):,}".replace(",", ".")
+                f"Selisih Rp {uang_text(abs(Decimal(str(difference))))}"
             )
         can_complete = len(completion_blockers) == 0
 

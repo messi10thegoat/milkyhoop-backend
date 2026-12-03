@@ -30,10 +30,10 @@ class CreateSessionRequest(BaseModel):
     statement_date: date = Field(..., description="Statement date")
     statement_start_date: date = Field(..., description="Statement period start date")
     statement_end_date: date = Field(..., description="Statement period end date")
-    statement_beginning_balance: int = Field(
+    statement_beginning_balance: float = Field(
         ..., description="Opening balance from bank statement (IDR)"
     )
-    statement_ending_balance: int = Field(
+    statement_ending_balance: float = Field(
         ..., description="Closing balance from bank statement (IDR)"
     )
 
@@ -135,7 +135,7 @@ class AdjustmentItem(BaseModel):
     type: Literal["bank_fee", "interest", "correction", "other"] = Field(
         ..., description="Type of adjustment"
     )
-    amount: int = Field(..., description="Adjustment amount in IDR")
+    amount: float = Field(..., description="Adjustment amount in IDR")
     description: str = Field(
         ..., min_length=1, max_length=500, description="Adjustment description"
     )
@@ -165,10 +165,10 @@ class AccountSummary(BaseModel):
     ledger_balance: float = 0  # saldo buku jurnal efektif, SAMA dgn /bank-accounts
     saldo_text: Optional[str] = None
     last_reconciled_date: Optional[str] = None
-    last_reconciled_balance: Optional[int] = None
-    statement_balance: Optional[int] = None
+    last_reconciled_balance: Optional[float] = None
+    statement_balance: Optional[float] = None
     statement_date: Optional[str] = None
-    unreconciled_difference: Optional[int] = None
+    unreconciled_difference: Optional[float] = None
     needs_reconciliation: bool = True
     days_since_reconciliation: Optional[int] = None
     active_session_id: Optional[str] = None
@@ -184,16 +184,16 @@ class SessionStatistics(BaseModel):
     total_transactions: int = 0
     matched_transactions: int = 0
     unmatched_transactions: int = 0
-    statement_total: int = 0
-    matched_total: int = 0
-    difference: Optional[int] = 0
+    statement_total: float = 0
+    matched_total: float = 0
+    difference: Optional[float] = 0
     is_balanced: bool = False
     # Fields returned by router
     matched_count: int = 0
     unmatched_count: int = 0
     excluded_count: int = 0
-    total_cleared: int = 0
-    total_uncleared: int = 0
+    total_cleared: float = 0
+    total_uncleared: float = 0
 
 
 class SessionListItem(BaseModel):
@@ -206,15 +206,16 @@ class SessionListItem(BaseModel):
     statement_date: str
     statement_start_date: str
     statement_end_date: str
-    statement_beginning_balance: int
-    statement_ending_balance: int
+    statement_beginning_balance: float
+    statement_ending_balance: float
     status: Literal["in_progress", "completed", "cancelled"]
     matched_count: int = 0
     total_lines: int = 0
-    difference: Optional[int] = None
+    difference: Optional[float] = None
+    difference_text: Optional[str] = None  # selisih sampai sen dari server
 
     # Ledger balance from journal_lines (BankSync Rule 6)
-    ledger_balance: Optional[int] = None
+    ledger_balance: Optional[float] = None
     created_at: str
     completed_at: Optional[str] = None
 
@@ -227,9 +228,9 @@ class StatementLineItem(BaseModel):
     transaction_date: str
     description: str
     reference: Optional[str] = None
-    amount: int
+    amount: float
     is_credit: bool
-    running_balance: Optional[int] = None
+    running_balance: Optional[float] = None
     status: Literal["unmatched", "matched", "excluded"]
     match_id: Optional[str] = None
     matched_transaction_ids: List[str] = []
@@ -245,7 +246,7 @@ class TransactionItem(BaseModel):
     transaction_date: str
     description: Optional[str] = None
     reference: Optional[str] = None
-    amount: int
+    amount: float
     is_credit: bool
     source_type: str
     source_id: Optional[str] = None
@@ -285,13 +286,14 @@ class HistoryItem(BaseModel):
     statement_date: str
     statement_start_date: str
     statement_end_date: str
-    statement_beginning_balance: int
-    statement_ending_balance: int
-    system_balance: int
-    difference: Optional[int] = None
+    statement_beginning_balance: float
+    statement_ending_balance: float
+    system_balance: float
+    difference: Optional[float] = None
+    difference_text: Optional[str] = None  # selisih sampai sen dari server
 
     # Ledger balance from journal_lines (BankSync Rule 6)
-    ledger_balance: Optional[int] = None
+    ledger_balance: Optional[float] = None
     matched_count: int
     adjustment_count: int
     status: str
@@ -314,14 +316,15 @@ class SessionDetail(BaseModel):
     statement_date: str
     statement_start_date: str
     statement_end_date: str
-    statement_beginning_balance: int
-    statement_ending_balance: int
+    statement_beginning_balance: float
+    statement_ending_balance: float
 
     # System balances - optional to match router
-    system_beginning_balance: Optional[int] = None
-    system_ending_balance: Optional[int] = None
-    cleared_balance: Optional[int] = None
-    difference: Optional[int] = None
+    system_beginning_balance: Optional[float] = None
+    system_ending_balance: Optional[float] = None
+    cleared_balance: Optional[float] = None
+    difference: Optional[float] = None
+    difference_text: Optional[str] = None  # selisih sampai sen dari server
 
     # Ledger balance from journal_lines (BankSync Rule 6)
     ledger_balance: Optional[float] = None  # saldo buku jurnal efektif sampai sen (= /bank-accounts)
@@ -409,8 +412,8 @@ class ImportResponse(BaseModel):
     # Dilewati karena DATANYA HILANG (tanggal/nominal tak terbaca, exception baris).
     skipped_error: int = 0
     skipped_benign_reasons: Dict[str, int] = {}
-    total_credits: int
-    total_debits: int
+    total_credits: float
+    total_debits: float
     date_range: ImportDateRange
     # `errors` DIPOTONG (respons tak boleh tak terbatas). errors_total = jumlah
     # SEBENARNYA; errors_truncated menyatakan bahwa daftar di atas tidak lengkap.
@@ -451,7 +454,7 @@ class MatchResponse(BaseModel):
     match_id: str
     match_type: Literal["one_to_one", "one_to_many", "many_to_one"]
     confidence: str
-    cleared_amount: int
+    cleared_amount: float
     session_stats: SessionStatistics
 
 
@@ -493,9 +496,9 @@ class FinalStats(BaseModel):
 
     total_matched: int
     total_adjustments: int
-    opening_difference: int
-    closing_difference: int
-    final_difference: int
+    opening_difference: float
+    closing_difference: float
+    final_difference: float
 
 
 class CompleteResponse(BaseModel):
