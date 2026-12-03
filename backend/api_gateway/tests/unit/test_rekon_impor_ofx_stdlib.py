@@ -44,7 +44,7 @@ def test_sgml_aturan_impor_sesi_urut_berkas():
     r = P.ofx_baris_sesi(SGML.encode())
     assert [x["jenis"] for x in r] == ["baris", "baris", "nol", "galat", "galat", "baris"]
     a, b, nol, g1, g2, c = r
-    assert (a["tanggal"].isoformat(), a["jumlah"], a["kredit"], a["referensi"]) == ("2026-11-03", 1500000, True, "A1")   # int(abs()) memotong .75 seperti jalur lama
+    assert (a["tanggal"].isoformat(), a["jumlah"], a["kredit"], a["referensi"]) == ("2026-11-03", Decimal("1500000.75"), True, "A1")   # sampai sen (unit rekon V523; dulu int memotong .75)
     assert a["deskripsi"] == "PELUNASAN INV-1"                                                   # MEMO diutamakan atas NAME
     assert (b["deskripsi"], b["jumlah"], b["kredit"]) == ("BIAYA ADM", 250000, False)             # tanpa MEMO -> NAME; negatif = debit
     assert nol["jenis"] == "nol" and nol["deskripsi"] == "INFO SALDO"                              # SITUS 1209: nol = BENIGN, bukan galat dan bukan baris

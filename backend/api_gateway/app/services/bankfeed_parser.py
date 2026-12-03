@@ -423,8 +423,8 @@ def _ofx(teks: str) -> HasilBaca:
 
 def ofx_baris_sesi(isi: bytes) -> list:
     """Aturan IMPOR SESI REKONSILIASI (dipertahankan dari jalur ofxparse lama): per transaksi, urut berkas ->
-    {n, jenis: 'baris'|'nol'|'galat', tanggal, deskripsi, jumlah:int, kredit:bool, referensi, pesan, alasan}.
-      baris: deskripsi = MEMO atau NAME atau 'No description'; jumlah = int(abs(TRNAMT)); kredit = TRNAMT > 0; referensi = FITID
+    {n, jenis: 'baris'|'nol'|'galat', tanggal, deskripsi, jumlah:Decimal (sampai sen), kredit:bool, referensi, pesan, alasan}.
+      baris: deskripsi = MEMO atau NAME atau 'No description'; jumlah = abs(TRNAMT) sampai sen; kredit = TRNAMT > 0; referensi = FITID
       nol  : TRNAMT == 0 = BENIGN (bukan penanda saldo; SITUS 1209 di bank_reconciliation)
       galat: tanggal/jumlah tak terbaca -> baris dilewati, berkas lanjut (BEDA dgn Bank Feed yang memblok semua); alasan = unparseable_date|unparseable_amount
              (kelas PARSE -> semua baris rusak = 400, bukan 500: kontrak status di router)
@@ -440,7 +440,7 @@ def ofx_baris_sesi(isi: bytes) -> list:
         elif t.jumlah == 0:
             r["jenis"] = "nol"
         else:
-            r.update(jenis="baris", jumlah=int(abs(t.jumlah)), kredit=t.jumlah > 0)
+            r.update(jenis="baris", jumlah=abs(t.jumlah), kredit=t.jumlah > 0)  # sampai sen (V523 unit rekon)
         out.append(r)
     return out
 

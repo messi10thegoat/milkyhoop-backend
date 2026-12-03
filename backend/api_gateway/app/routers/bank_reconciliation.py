@@ -43,6 +43,19 @@ from ..services import teks_galat as tg
 from ..services import kasbank_rekon_laporan as KRL
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services import saldo_rekening as SR
+from ..services import rekon_selisih as RS
+
+
+def _sen(nilai) -> Decimal:
+    """Nominal rekening koran/pencocokan SAMPAI SEN (ikut Accurate). Dulu int() memotong sen sebelum disimpan."""
+    return Decimal(str(nilai or 0)).quantize(Decimal("0.01"))
+
+
+def _selisih(row):
+    """Selisih sesi DIHITUNG ULANG dari kolom NUMERIC (rekening koran akhir − cleared), bukan dibaca dari kolom BIGINT difference
+    yang memotong sen. None bila salah satu belum ada."""
+    v = RS.hitung(row.get("statement_beginning_balance"), row.get("statement_ending_balance"), row.get("cleared_balance"))
+    return None if v is None else float(v)
 from ..services.teks_giro_anggaran import uang_text
 from ..schemas.bank_reconciliation import (
     CreateSessionRequest,
@@ -291,7 +304,8 @@ async def list_sessions(
                     "cleared_balance": row["cleared_balance"],
                     "cleared_count": row["matched_count"] or 0,
                     "uncleared_count": row["unmatched_count"] or 0,
-                    "difference": row["difference"],
+                    "difference": _selisih(row),
+                    "difference_text": uang_text(_selisih(row)) if _selisih(row) is not None else None,
                     "created_at": row["created_at"].isoformat()
                     if row["created_at"]
                     else None,
@@ -440,6 +454,11 @@ async def get_session(request: Request, session_id: UUID):
             )
 
             # Compute ledger_balance from journal_lines (BankSync Rule 6)
+            # Selisih = SATU rumus (services/rekon_selisih) dari baris tercocok BERTANDA -> can_complete = penentu /complete
+            _tercocok = await conn.fetchval(RS.SQL_TERCOCOK_BERTANDA, session_id, ctx["tenant_id"])
+            _sel = RS.hitung(row["statement_beginning_balance"], row["statement_ending_balance"], _tercocok)
+            _st = RS.status_selesai(_sel)
+
             # Saldo buku = SATU definisi dgn /bank-accounts (jurnal efektif + tenant eksplisit, Law 16); Decimal sampai sen
             ledger_balance = Decimal(str(await conn.fetchval(
                 f"""SELECT COALESCE(lb.ledger_balance, 0) FROM bank_accounts ba {SR.lateral_saldo_buku('$2')}
@@ -460,7 +479,10 @@ async def get_session(request: Request, session_id: UUID):
                     "statement_ending_balance": row["statement_ending_balance"],
                     "status": row["status"],
                     "cleared_balance": row["cleared_balance"],
-                    "difference": row["difference"],
+                    "cleared_balance_signed": float(_sen(_tercocok)),
+                    "difference": None if _sel is None else float(_sel),
+                    "difference_text": None if _sel is None else uang_text(_sel),
+                    **_st,
                     "ledger_balance": float(ledger_balance),
                     "ledger_balance_text": uang_text(ledger_balance),
                     "statistics": {
@@ -707,20 +729,20 @@ async def update_reconciliation_session_stats(conn, session_id: UUID):
     )
 
     session = await conn.fetchrow(
-        "SELECT statement_ending_balance FROM reconciliation_sessions WHERE id = $1",
+        "SELECT tenant_id, statement_beginning_balance, statement_ending_balance FROM reconciliation_sessions WHERE id = $1",
         session_id,
     )
 
-    cleared_balance = stats["cleared_balance"] or 0
-    statement_ending = session["statement_ending_balance"] if session else 0
-    difference = statement_ending - cleared_balance
+    # SATU rumus (services/rekon_selisih): cleared = Σ tercocok BERTANDA; selisih = akhir − (awal + cleared)
+    cleared_balance = await conn.fetchval(RS.SQL_TERCOCOK_BERTANDA, session_id, session["tenant_id"]) if session else 0
+    difference = RS.hitung(session["statement_beginning_balance"], session["statement_ending_balance"], cleared_balance) if session else None
 
     await conn.execute(
         """
         UPDATE reconciliation_sessions
         SET cleared_balance = $2,
             cleared_count = $3,
-            difference = $4,
+            difference = $4::numeric,  -- V523 NUMERIC(18,2): sampai sen (sebelum V523 kolom BIGINT membulatkan lewat cast penugasan)
             total_statement_lines = $5,
             updated_at = NOW()
         WHERE id = $1
@@ -954,7 +976,7 @@ async def import_statement(
                             amount_str = amount_str.replace(",", "").replace(" ", "")
                             try:
                                 amount_float = Decimal(amount_str)
-                                amount = int(abs(amount_float))
+                                amount = _sen(abs(amount_float))
                                 is_credit = amount_float > 0
                             except ValueError:
                                 errors.append(
@@ -991,10 +1013,10 @@ async def import_statement(
                                     else 0
                                 )
                                 if credit > 0:
-                                    amount = int(credit)
+                                    amount = _sen(credit)
                                     is_credit = True
                                 else:
-                                    amount = int(debit)
+                                    amount = _sen(debit)
                                     is_credit = False
                             except ValueError:
                                 # SITUS 969 — kembar dari situs 938 (nominal tak terbaca),
@@ -1025,7 +1047,7 @@ async def import_statement(
                             if pd.notna(bal_val):
                                 bal_str = str(bal_val).replace(",", "").replace(" ", "")
                                 try:
-                                    running_balance = int(Decimal(bal_str))
+                                    running_balance = _sen(Decimal(bal_str))
                                 except ValueError:
                                     pass
 
@@ -1160,7 +1182,7 @@ async def import_statement(
                         if amount_column:
                             amount_val = row.get(amount_column, 0)
                             if pd.notna(amount_val):
-                                amount = int(abs(Decimal(str(amount_val))))
+                                amount = _sen(abs(Decimal(str(amount_val))))
                                 is_credit = Decimal(str(amount_val)) > 0
                         elif debit_column and credit_column:
                             debit = row.get(debit_column, 0)
@@ -1174,10 +1196,10 @@ async def import_statement(
                                 else Decimal("0")
                             )
                             if credit > 0:
-                                amount = int(credit)
+                                amount = _sen(credit)
                                 is_credit = True
                             else:
-                                amount = int(abs(debit))
+                                amount = _sen(abs(debit))
                                 is_credit = False
 
                         # Parse reference
@@ -1192,7 +1214,7 @@ async def import_statement(
                         if balance_column:
                             bal_val = row.get(balance_column)
                             if pd.notna(bal_val):
-                                running_balance = int(Decimal(str(bal_val)))
+                                running_balance = _sen(Decimal(str(bal_val)))
 
                         # Skip balance markers (SALDO AWAL/AKHIR)
                         if amount == 0:
@@ -2083,14 +2105,14 @@ async def auto_match(
                         reasons = []
                         score = 0.0
 
-                        line_amt = int(line["amount"])
-                        tx_amt = abs(int(tx["amount"]))
+                        line_amt = _sen(line["amount"])
+                        tx_amt = abs(_sen(tx["amount"]))
 
                         # Amount match
                         if line_amt == tx_amt:
                             score += 0.5
                             reasons.append("Exact amount match")
-                        elif abs(line_amt - tx_amt) <= line_amt * 0.05:
+                        elif abs(line_amt - tx_amt) <= line_amt * Decimal("0.05"):
                             score += 0.3
                             reasons.append("Amount within 5%")
 
@@ -2236,14 +2258,9 @@ async def get_session_summary(request: Request, session_id: UUID):
         # Determine if session can be completed
         difference = data.get("difference", 0) or 0
         unmatched = stats.get("unmatched_count", 0) or 0
-        completion_blockers = []
-        if unmatched > 0:
-            completion_blockers.append(f"{unmatched} baris belum dicocokkan")
-        if abs(Decimal(str(difference))) > 100:
-            completion_blockers.append(
-                f"Selisih Rp {int(abs(Decimal(str(difference)))):,}".replace(",", ".")
-            )
-        can_complete = len(completion_blockers) == 0
+        # SATU penentu dgn /complete (services/rekon_selisih via get_session); baris belum cocok = info, bukan penghalang
+        can_complete = bool(data.get("can_complete"))
+        completion_blockers = [] if can_complete else [data.get("blocked_message") or "Selisih belum nol"]
 
         return {
             "success": True,
@@ -2262,6 +2279,8 @@ async def get_session_summary(request: Request, session_id: UUID):
             "total_cleared": stats.get("total_cleared", 0),
             "total_uncleared": stats.get("total_uncleared", 0),
             "can_complete": can_complete,
+            "blocked_code": data.get("blocked_code"),
+            "blocked_message": data.get("blocked_message"),
             "completion_blockers": completion_blockers,
         }
     except HTTPException:
@@ -2886,25 +2905,14 @@ async def categorize_statement_line(
 PENANDA_REKON_LAMA_PAGAR = "rekon-lama-pagar-w20261110"
 
 
-SQL_TERCOCOK_SESI = """SELECT COALESCE(SUM(l.amount) FILTER (WHERE l.match_status = 'matched'), 0) FROM bank_statement_lines_v2 l
-                         JOIN reconciliation_sessions s ON s.id = l.session_id WHERE l.session_id = $1 AND s.tenant_id = $2"""
-
-
-def blok_selesai(selisih: list, penyesuaian) -> Optional[dict]:
-    """REKON-LAMA-PAGAR: None = boleh diselesaikan. Penyesuaian apa pun, selisih tak diketahui (None) atau != 0 -> blok berkalimat."""
+def blok_selesai(selisih, penyesuaian) -> Optional[dict]:
+    """REKON-LAMA-PAGAR: None = boleh diselesaikan. Penyesuaian apa pun -> tolak; selisih -> RS.status_selesai (rumus tunggal)."""
     if penyesuaian:
         return {"code": "REKON_PENYESUAIAN_DITOLAK",
                 "message": "Rekonsiliasi tidak membuat jurnal penyesuaian. Catat biaya, bunga, atau transaksi yang kurang lewat Kas & Bank, "
                            "lalu selesaikan saat selisihnya nol."}
-    if any(x is None for x in selisih):
-        return {"code": "SELISIH_REKONSILIASI",
-                "message": "Saldo rekening koran belum lengkap, jadi selisihnya belum bisa dihitung. Isi saldo awal dan akhir dulu."}
-    beda = max((abs(Decimal(str(x))) for x in selisih), default=Decimal("0"))
-    if beda != 0:
-        return {"code": "SELISIH_REKONSILIASI",
-                "message": f"Selisih {tg.rp(beda)} harus nol sebelum rekonsiliasi diselesaikan. Cocokkan atau catat "
-                           "transaksi yang belum ada di buku lewat Kas & Bank dulu."}
-    return None
+    st = RS.status_selesai(selisih)
+    return None if st["can_complete"] else {"code": st["blocked_code"], "message": st["blocked_message"]}
 
 
 @router.post("/sessions/{session_id}/complete", response_model=CompleteResponse)
@@ -2953,10 +2961,10 @@ async def complete_session(
             # Kini: penyesuaian ditolak, selisih wajib 0 persis.
             # selisih DIHITUNG ULANG (kolom difference bisa NULL/basi bila statistik sesi tak pernah diperbarui): rekening koran akhir vs
             # (awal + Σ baris tercocok) DAN rumus statistik lama (akhir - Σ tercocok); salah satu != 0 -> blok
-            tercocok = await conn.fetchval(SQL_TERCOCOK_SESI, session_id, ctx["tenant_id"])
-            akhir, awal = session["statement_ending_balance"], session["statement_beginning_balance"]
-            tolak = blok_selesai([*([session["difference"]] if session["difference"] is not None else []), None if akhir is None else akhir - (awal or 0) - tercocok,
-                                  None if akhir is None else akhir - tercocok], body.adjustments)
+            # SATU rumus selisih (services/rekon_selisih) = penentu yang SAMA dengan can_complete di respons sesi
+            tercocok = await conn.fetchval(RS.SQL_TERCOCOK_BERTANDA, session_id, ctx["tenant_id"])
+            tolak = blok_selesai(RS.hitung(session["statement_beginning_balance"], session["statement_ending_balance"], tercocok),
+                                 body.adjustments)
             if tolak:
                 raise HTTPException(status_code=409, detail=tolak)
 

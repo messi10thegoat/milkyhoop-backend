@@ -1,6 +1,7 @@
 """Impor OFX sesi rekonsiliasi lewat RUTE HTTP NYATA (FastAPI + router asli + unggahan multipart sungguhan), ofxparse DIPAKSA tidak ada = prod.
 Hanya lapisan DB yang ditiru. Sebelum perbaikan: SETIAP unggahan .ofx = 500 "OFX parsing not available" (3 Des 2026)."""
 import json
+from decimal import Decimal  # unit rekon V523: nominal sampai sen (dulu dipotong int)
 import sys
 import uuid
 from datetime import date
@@ -81,7 +82,7 @@ def test_unggah_ofx_sgml_sukses_tanpa_ofxparse(klien):
     assert r.status_code == 200, r.text
     assert "OFX parsing not available" not in r.text
     j = r.json()
-    assert j["lines_imported"] == 3 and j["total_credits"] == 1500075 and j["total_debits"] == 250000
+    assert j["lines_imported"] == 3 and j["total_credits"] == 1500075.75 and  j["total_debits"] == 250000
     assert j["skipped_benign"] == 1 and j["skipped_benign_reasons"] == {"zero_amount_transaction": 1}        # nominal 0 = benign (SITUS 1209)
     assert j["skipped_error"] == 2 and j["errors_total"] == 2 and [e["reason"] for e in j["errors"]] == ["unparseable_date", "unparseable_amount"]
     assert j["date_range"] == {"start_date": "2026-11-03", "end_date": "2026-11-08"}
@@ -92,7 +93,7 @@ def test_baris_tersimpan_dengan_kolom_yang_benar(klien):
     _kirim(klien, SGML.encode())
     # (id, tenant, session, date, description, reference, amount, type)
     a, b, c = (x[1:] for x in klien.conn.inserts)
-    assert a == ("t1", uuid.UUID(SID), date(2026, 11, 3), "PELUNASAN INV-1", "A1", 1500000, "credit")
+    assert a == ("t1", uuid.UUID(SID), date(2026, 11, 3), "PELUNASAN INV-1", "A1", Decimal("1500000.75"), "credit")
     assert b == ("t1", uuid.UUID(SID), date(2026, 11, 5), "BIAYA ADM", "A2", 250000, "debit")
     assert (c[3], c[4], c[5], c[6]) == ("No description", "A6", 75, "credit")
 
