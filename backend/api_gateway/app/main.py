@@ -171,6 +171,7 @@ from .middleware.rate_limit_middleware import RateLimitMiddleware
 from .middleware.security_headers_middleware import SecurityHeadersMiddleware
 from .middleware.cache_control import CacheControlMiddleware
 from .middleware.etag import ETagMiddleware
+from .middleware.peringatan_saldo_middleware import PeringatanSaldoMiddleware
 from .middleware.account_lockout_middleware import AccountLockoutMiddleware
 from .middleware.request_id_middleware import RequestIDMiddleware
 from .middleware.waf_middleware import WAFMiddleware
@@ -417,6 +418,7 @@ if FLE_AVAILABLE and settings.FLE_ENABLED:
 # Law 24: Patch asyncpg to auto-set app.tenant_id on every connection acquire
 patch_asyncpg_pool()
 
+app.add_middleware(PeringatanSaldoMiddleware)  # butir 26 fase 2: INNERMOST di antara yang di bawah (ETag/Cache melihat badan sesudah suntikan)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(CacheControlMiddleware)
 # ETag added AFTER CacheControl. Starlette add_middleware prepends to

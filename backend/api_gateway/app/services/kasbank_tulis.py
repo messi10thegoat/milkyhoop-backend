@@ -13,6 +13,7 @@ dokumen KAS KELUAR; void/koreksi tidak dikunci, pola NetSuite/SAP): SATU aturan 
 uang muka vendor, refund nota kredit, refund uang muka pelanggan. Tulis = kunci advisory per CoA kas (kunci_kas, `KAS_KELUAR:{tenant}:
 {coa}`) SEBELUM saldo dibaca -> dua kas keluar serentak tak bisa sama-sama lolos. Pratinjau tanpa kunci."""
 import uuid as uuid_module
+from contextvars import ContextVar
 from decimal import Decimal
 from uuid import UUID
 
@@ -106,6 +107,7 @@ async def tolak_kas_minus_baris(conn, tid: str, baris, bl: Blok = None, kunci: b
 
 
 FLAG_MINUS_IZIN = "kasbank_saldo_minus_izin_v1"
+PERINGATAN_REQ: ContextVar = ContextVar("kasbank_peringatan_req", default=None)  # butir 26 fase 2: pengumpul per-REQUEST (diset middleware pratinjau)
 
 
 async def minus_izin(conn, tid: str) -> bool:
@@ -124,7 +126,11 @@ def _kas_minus(bl: Blok, a, keluar: Decimal, izin: bool = False) -> None:
         bl.galat("KAS_MINUS", 400, f"Saldo {a['account_name']} sekarang {tg.rp(a['saldo'])}, tidak cukup untuk {tg.rp(keluar)}; "
                                    "kas tidak bisa minus. Bila uang di laci berbeda dengan catatan, hitung fisik kas dulu.")
     else:
-        bl.peringatan.append({"code": "SALDO_MINUS", "message": f"Saldo {a['account_name']} akan menjadi {tg.rp(sesudah)}."})
+        w = {"code": "SALDO_MINUS", "message": f"Saldo {a['account_name']} akan menjadi {tg.rp(sesudah)}."}
+        bl.peringatan.append(w)
+        kol = PERINGATAN_REQ.get()
+        if kol is not None and w not in kol:  # fase 2: semua jalur pratinjau (bayar, biaya, uang muka, refund, kasbon...) disuntik middleware
+            kol.append(w)
 
 
 def _saldo(a, gerak: Decimal) -> dict:
