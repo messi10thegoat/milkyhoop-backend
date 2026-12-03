@@ -1347,33 +1347,37 @@ async def import_statement(
                 )
 
             # Save balance markers to session metadata
+            # Marker TANPA saldo (running_balance None: kolom saldo tak dipetakan/tak terbaca, atau OFX yang tak membawa saldo per baris) TIDAK
+            # boleh menimpa statement_beginning/ending_balance dengan 0 (dulu `or 0`): nilai sesi dibiarkan. Saldo 0 yang SAH tetap ditulis.
             if balance_markers:
                 first_marker = balance_markers[0]
-                begin_bal = first_marker.get("running_balance") or 0
-                await conn.execute(
-                    """UPDATE reconciliation_sessions
-                       SET statement_beginning_balance = $2
-                       WHERE id = $1""",
-                    session_id,
-                    Decimal(str(begin_bal)),
-                )
-                logger.info(
-                    f"IMPORT: Saved beginning balance {begin_bal} from marker: {first_marker.get('description')}"
-                )
+                begin_bal = first_marker.get("running_balance")
+                if begin_bal is not None:
+                    await conn.execute(
+                        """UPDATE reconciliation_sessions
+                           SET statement_beginning_balance = $2
+                           WHERE id = $1""",
+                        session_id,
+                        Decimal(str(begin_bal)),
+                    )
+                    logger.info(
+                        f"IMPORT: Saved beginning balance {begin_bal} from marker: {first_marker.get('description')}"
+                    )
 
                 if len(balance_markers) > 1:
                     last_marker = balance_markers[-1]
-                    end_bal = last_marker.get("running_balance") or 0
-                    await conn.execute(
-                        """UPDATE reconciliation_sessions
-                           SET statement_ending_balance = $2
-                           WHERE id = $1""",
-                        session_id,
-                        Decimal(str(end_bal)),
-                    )
-                    logger.info(
-                        f"IMPORT: Saved ending balance {end_bal} from marker: {last_marker.get('description')}"
-                    )
+                    end_bal = last_marker.get("running_balance")
+                    if end_bal is not None:
+                        await conn.execute(
+                            """UPDATE reconciliation_sessions
+                               SET statement_ending_balance = $2
+                               WHERE id = $1""",
+                            session_id,
+                            Decimal(str(end_bal)),
+                        )
+                        logger.info(
+                            f"IMPORT: Saved ending balance {end_bal} from marker: {last_marker.get('description')}"
+                        )
 
             # Update session stats
             await update_reconciliation_session_stats(conn, session_id)

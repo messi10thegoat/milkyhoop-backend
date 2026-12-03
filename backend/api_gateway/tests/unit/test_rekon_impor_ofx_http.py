@@ -131,3 +131,52 @@ def test_sesi_tak_ada_404_dan_bukan_in_progress_400(klien):
     assert _kirim(klien, SGML.encode()).status_code == 404
     klien.conn.ada, klien.conn.status = True, "completed"
     assert _kirim(klien, SGML.encode()).status_code == 400
+
+
+# ------------------------------------------------------------------ marker saldo: None TIDAK boleh menimpa saldo awal/akhir sesi dengan 0 (putusan MASTER 3 Des)
+def _saldo_update(klien, kolom):
+    return [a for q, a in klien.conn.updates if kolom in q]
+
+
+def test_ofx_baris_nol_tidak_menimpa_saldo_awal(klien):
+    r = _kirim(klien, SGML.encode())                                   # memuat satu STMTTRN bernominal 0 -> marker saldo None
+    assert r.status_code == 200 and r.json()["skipped_benign"] == 1
+    assert _saldo_update(klien, "statement_beginning_balance") == [] and _saldo_update(klien, "statement_ending_balance") == []
+
+
+def _csv(klien, isi, **cfg):
+    conf = {"format": "csv", "date_column": "date", "description_column": "description", "amount_column": "amount", "date_format": "DD/MM/YYYY", **cfg}
+    return klien.post(URL, files={"file": ("mutasi.csv", isi.encode(), "text/csv")}, data={"config": json.dumps(conf)})
+
+
+CSV_SALDO = "date,description,amount,balance\n01/11/2026,SALDO AWAL,0,1000000\n02/11/2026,TRF MASUK,500000,1500000\n03/11/2026,SALDO AKHIR,0,1500000\n"
+
+
+def test_csv_marker_tanpa_kolom_saldo_tidak_menimpa(klien):
+    r = _csv(klien, CSV_SALDO)                                         # balance_column tak dipetakan -> marker running_balance None
+    assert r.status_code == 200 and r.json()["lines_imported"] == 1 and r.json()["skipped_benign_reasons"] == {"balance_marker": 2}
+    assert _saldo_update(klien, "statement_beginning_balance") == [] and _saldo_update(klien, "statement_ending_balance") == []
+
+
+def test_csv_marker_dengan_saldo_tetap_ditulis(klien):
+    from decimal import Decimal
+    r = _csv(klien, CSV_SALDO, balance_column="balance")
+    assert r.status_code == 200
+    assert _saldo_update(klien, "statement_beginning_balance") == [(uuid.UUID(SID), Decimal(1000000))]
+    assert _saldo_update(klien, "statement_ending_balance") == [(uuid.UUID(SID), Decimal(1500000))]
+
+
+def test_csv_saldo_nol_yang_sah_tetap_ditulis_bukan_dilewati(klien):
+    from decimal import Decimal
+    r = _csv(klien, "date,description,amount,balance\n01/11/2026,SALDO AWAL,0,0\n02/11/2026,TRF MASUK,500000,500000\n", balance_column="balance")
+    assert r.status_code == 200
+    assert _saldo_update(klien, "statement_beginning_balance") == [(uuid.UUID(SID), Decimal(0))]    # 0 sah != None
+
+
+def test_csv_saldo_akhir_kosong_tidak_menimpa_saldo_akhir_dengan_nol(klien):
+    from decimal import Decimal
+    r = _csv(klien, "date,description,amount,balance\n01/11/2026,SALDO AWAL,0,1000000\n02/11/2026,TRF MASUK,500000,1500000\n03/11/2026,SALDO AKHIR,0,\n",
+             balance_column="balance")
+    assert r.status_code == 200
+    assert _saldo_update(klien, "statement_beginning_balance") == [(uuid.UUID(SID), Decimal(1000000))]
+    assert _saldo_update(klien, "statement_ending_balance") == []                                  # marker akhir tanpa saldo: dibiarkan

@@ -35,5 +35,12 @@ sab $R '                    raise HTTPException(
                         status_code=500, detail=f"Failed to parse OFX: {str(e)}"
                     )' "s8-bukan-OFX-jadi-500"
 sab $P '    for n, b in enumerate(_OFX_BLOK.findall(teks), 1):' '    for n, b in enumerate(_OFX_BLOK.findall(teks)[:1], 1):' "s9-hanya-transaksi-pertama"
+sab $R '                begin_bal = first_marker.get("running_balance")
+                if begin_bal is not None:' '                begin_bal = first_marker.get("running_balance") or 0
+                if True:' "s10-marker-tanpa-saldo-menimpa-saldo-awal-dengan-0"
+sab $R '                    end_bal = last_marker.get("running_balance")
+                    if end_bal is not None:' '                    end_bal = last_marker.get("running_balance") or 0
+                    if True:' "s11-marker-tanpa-saldo-menimpa-saldo-akhir-dengan-0"
+sab $R '                if begin_bal is not None:' '                if begin_bal:' "s12-saldo-nol-sah-ikut-dilewati"
 echo pulih:; run
 git diff --stat -- app | tail -1
