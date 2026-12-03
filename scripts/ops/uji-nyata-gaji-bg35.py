@@ -96,7 +96,14 @@ async def main():
         # ------------------------------------------------ BG-3b terbit tanpa tax_code pph21
         pr = await c.fetchrow("SELECT pr.id, pr.payroll_number FROM payroll_runs pr WHERE pr.tenant_id = $1 AND pr.status = 'draft' AND EXISTS "
                               "(SELECT 1 FROM payroll_slip_lines s WHERE s.payroll_id = pr.id AND s.component_category = 'pph21' AND s.amount > 0) ORDER BY pr.created_at LIMIT 1", T)
-        cek(pr is not None, "BG-3b: prasyarat: ada run draf dengan potongan PPh21 > 0", str(pr and pr["payroll_number"]))
+        if pr is None:      # data uji: salin satu baris slip run draf menjadi potongan PPh21 (di dalam transaksi, ikut ROLLBACK)
+            dr0 = await c.fetchrow("SELECT pr.id, pr.payroll_number FROM payroll_runs pr WHERE pr.tenant_id = $1 AND pr.status = 'draft' AND EXISTS (SELECT 1 FROM payroll_slip_lines s WHERE s.payroll_id = pr.id) ORDER BY pr.created_at LIMIT 1", T)
+            kol = [r_["column_name"] for r_ in await c.fetch("SELECT column_name FROM information_schema.columns WHERE table_name = 'payroll_slip_lines' AND column_name NOT IN ('id','created_at','updated_at') ORDER BY ordinal_position")]
+            sel = ", ".join("'pph21'" if x == "component_category" else ("50000" if x == "amount" else ("'deduction'" if x == "component_type" else x)) for x in kol)
+            await c.execute(f"INSERT INTO payroll_slip_lines ({', '.join(kol)}) SELECT {sel} FROM payroll_slip_lines WHERE payroll_id = $1 LIMIT 1", dr0["id"])
+            pr = dr0
+        cek(pr is not None and await c.fetchval("SELECT count(*) FROM payroll_slip_lines WHERE payroll_id = $1 AND component_category = 'pph21' AND amount > 0", pr["id"]) >= 1,
+            "BG-3b: prasyarat: run draf dengan potongan PPh21 > 0 (disisipkan di transaksi uji)", str(pr and pr["payroll_number"]))
         if pr:
             for on, harap in ((True, "422:KODE_PAJAK_PPH21_TIDAK_ADA"), (False, "OK")):
                 sp = c.transaction(); await sp.start()
