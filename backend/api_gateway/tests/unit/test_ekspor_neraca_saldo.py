@@ -10,8 +10,8 @@ APP = pathlib.Path(__file__).resolve().parents[2] / "app"
 
 
 def _ns():
-    return {"accounts": [{"account_code": "1-10100", "account_name": "Kas", "debit_tampil": "1.500.000", "kredit_tampil": ""},
-                         {"account_code": "3-10000", "account_name": "Modal", "debit_tampil": "", "kredit_tampil": "1.500.000"}],
+    return {"accounts": [{"account_code": "1-10100", "account_name": "Kas", "debit_tampil": "1.500.000", "kredit_tampil": "", "debit_saldo": 1500000, "kredit_saldo": 0},
+                         {"account_code": "3-10000", "account_name": "Modal", "debit_tampil": "", "kredit_tampil": "1.500.000", "debit_saldo": 0, "kredit_saldo": 1500000}],
             "total_debit_tampil": "1.500.000", "total_kredit_tampil": "1.500.000", "status_text": "Seimbang", "per_text": "Per 2 Desember 2026"}
 
 
@@ -25,10 +25,12 @@ def test_tabel_neraca_saldo_memakai_teks_layar():
 def test_berkas_csv_dan_xlsx_terbangun():
     k, b, w = ELA.tabel_neraca_saldo(_ns())
     csv = ELP.bangun_csv(k, b, w).decode("utf-8")
-    assert "Kode,Akun,Debit,Kredit" in csv and "1-10100,Kas,1.500.000," in csv
+    assert "Kode,Akun,Debit,Kredit" in csv and "1-10100,Kas,1500000,\r\n" in csv and "3-10000,Modal,,1500000" in csv   # angka mesin, nol tampil kosong
+    assert "Seimbang" not in csv and "Total" not in csv                                 # CSV = tabel murni
     from openpyxl import load_workbook
     ws = load_workbook(io.BytesIO(ELP.bangun_xlsx("neraca-saldo", k, b, w))).active
-    assert ws.title == "neraca-saldo" and ws["B2"].value == "Kas"
+    assert ws.title == "neraca-saldo" and ws["B2"].value == "Kas" and ws["C2"].value == 1500000 and ws["D2"].value is None
+    assert any(c.value == "Seimbang" for r in ws.iter_rows() for c in r)                 # ringkasan tetap di xlsx
 
 
 def test_rute_flag_gelap_loader_sama_dan_izin_ekspor_ada():

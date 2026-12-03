@@ -71,7 +71,8 @@ def rekonsiliasi(ledger, gl, presisi: int) -> dict:
     if buku is None:
         status, teks = "tak_terpetakan", "Akun persediaan belum dipetakan"
     elif all(abs(sub[k] - buku[k]) <= SEN for k in sub):
-        status, teks = "cocok", "Cocok dengan buku besar"
+        sa = sub["akhir"] - buku["akhir"]
+        status, teks = "cocok", "Cocok dengan buku besar" if sa == 0 else f"Cocok dengan buku besar · selisih pembulatan {tg.rp(abs(sa))}"
     else:
         status, teks = "selisih", f"Selisih {tg.rp(sub['akhir'] - buku['akhir'])} dengan buku besar pada saldo akhir"
         if abs(sub["akhir"] - buku["akhir"]) <= SEN:

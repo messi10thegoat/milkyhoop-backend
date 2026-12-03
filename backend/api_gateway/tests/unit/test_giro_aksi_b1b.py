@@ -149,7 +149,7 @@ def test_izin_setara_persis_clear_bounce_dan_berjangkar():
 def test_peringatan_cair_sebelum_jatuh_tempo_bukan_blok():
     c = {**LEMBAR, "cheque_date": date(2026, 12, 20)}
     p = GA.peringatan_cair(c, date(2026, 12, 3))
-    assert [x["code"] for x in p] == ["GIRO_CAIR_SEBELUM_JATUH_TEMPO"] and "20-12-2026" in p[0]["message"]
+    assert [x["code"] for x in p] == ["GIRO_CAIR_SEBELUM_JATUH_TEMPO"] and "20 Des 2026" in p[0]["message"] and "-12-" not in p[0]["message"]
     assert GA.peringatan_cair(c, date(2026, 12, 20)) == []
     r = run(GA.rencana_cair(Conn(c, dict(RP_OK)), CTX, "cek-1", "ba-1", date(2026, 12, 3)))
     assert r["blocks"] == []  # penulis tetap boleh

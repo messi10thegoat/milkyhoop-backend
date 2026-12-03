@@ -6,7 +6,7 @@ from app.services import ekspor_laporan_persediaan as E
 
 NILAI = {"per_tanggal": "2026-11-27", "kelompok": "gudang", "satuan_text": "(Disajikan dalam Rupiah)", "total_nilai_text": "1.500",
          "dalam_perjalanan": {"qty_text": "3", "nilai_text": "300"},
-         "baris": [{"kode": "A1", "nama": "Kaos", "kategori": "K", "satuan": "pcs", "qty_text": "10", "hpp_satuan_text": "150", "nilai_text": "1.500", "gudang": {"id": "g", "nama": "Utama"}}],
+         "baris": [{"kode": "A1", "nama": "Kaos", "kategori": "K", "satuan": "pcs", "qty_text": "10", "hpp_satuan_text": "150", "nilai_text": "1.500", "qty": 10.0, "hpp_satuan": 150.0, "nilai": 1500.0, "gudang": {"id": "g", "nama": "Utama"}}],
          "rekonsiliasi": {"status_text": "Cocok dengan buku besar", "sub_ledger_text": "1.500", "gl_text": "1.500", "selisih_text": "0"}}
 
 MUTASI = {"kelompok": "barang", "periode_text": "1 Nov - 27 Nov 2026", "satuan_text": "(Rp)", "dalam_perjalanan": None,
@@ -42,7 +42,28 @@ def test_csv_bom_dan_isi():
     raw = E.bangun_csv(k, b, bawah)
     assert raw.startswith("﻿".encode("utf-8"))
     rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
-    assert rows[0] == k and rows[1] == b[0]
+    assert rows == [k, ["Utama", "A1", "Kaos", "K", "pcs", "10", "150", "1500"]]     # tabel murni: tanpa total/rekonsiliasi, angka mesin
+
+
+def test_csv_angka_mesin_desimal_minus_tanpa_kutip_dan_xlsx_sel_angka():
+    from openpyxl import load_workbook
+    d = dict(NILAI, kelompok="barang", baris=[dict(NILAI["baris"][0], qty_text="3,25", qty=3.25, hpp_satuan_text="1.234,50", hpp_satuan=1234.5,
+                                                     nilai_text="(4.012)", nilai=-4012.13)])
+    k, b, bawah = E.tabel_nilai(d)
+    teks = E.bangun_csv(k, b, bawah).decode("utf-8-sig")
+    assert teks.splitlines()[1] == "A1,Kaos,K,pcs,3.25,1234.5,-4012.13" and '"' not in teks
+    ws = load_workbook(io.BytesIO(E.bangun_xlsx("nilai", k, b, bawah))).active
+    assert [ws.cell(2, c).value for c in (5, 6, 7)] == [3.25, 1234.5, -4012.13]
+    assert any(c.value == "Rekonsiliasi dengan buku besar" for r in ws.iter_rows() for c in r)   # blok rekonsiliasi tetap di xlsx
+
+
+def test_status_rekonsiliasi_menyebut_selisih_pembulatan_satu_sumber():
+    from decimal import Decimal
+    from app.services import laporan_nilai_persediaan as L
+    r = L.rekonsiliasi([(Decimal("1000"), Decimal("186240.076"))], Decimal("186240077"), 0)
+    assert r["status"] == "cocok" and r["selisih"] == -1.0 and r["status_text"] == "Cocok dengan buku besar · selisih pembulatan Rp 1"
+    assert L.rekonsiliasi([(Decimal("1"), Decimal("100"))], Decimal("100"), 0)["status_text"] == "Cocok dengan buku besar"
+    assert L.rekonsiliasi([(Decimal("1"), Decimal("100"))], Decimal("90"), 0)["status_text"].startswith("Selisih Rp 10")
 
 
 def test_xlsx_terbuka():

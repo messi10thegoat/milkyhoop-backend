@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from . import teks_galat as tg
 from .galat_berkode import GalatBerkode
 
 
@@ -66,7 +67,7 @@ def peringatan_cair(c, tanggal) -> list:
     """MURNI (paritas: Accurate tak punya alur cair; pola SAP = peringatan, bukan blok). cheque_date = jatuh tempo giro."""
     if c["cheque_date"] and tanggal < c["cheque_date"]:
         return [{"code": "GIRO_CAIR_SEBELUM_JATUH_TEMPO",
-                 "message": f"Tanggal cair {tanggal:%d-%m-%Y} sebelum jatuh tempo giro {c['cheque_date']:%d-%m-%Y}; "
+                 "message": f"Tanggal cair {tg.tanggal_pendek(tanggal)} sebelum jatuh tempo giro {tg.tanggal_pendek(c['cheque_date'])}; "
                             "bank biasanya menolak giro sebelum jatuh tempo."}]
     return []
 

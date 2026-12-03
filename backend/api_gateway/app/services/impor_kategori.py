@@ -13,10 +13,12 @@ from . import kategori_aksi as KA
 from .bulk import buat_csv, _sel
 
 MAKS_BARIS = 200
-KOLOM = [("nama", "Nama kategori", True), ("induk", "Kategori induk", False), ("deskripsi", "Deskripsi", False)]
+KOLOM = [("nama", "Nama kategori", True), ("induk", "Kategori induk", False), ("deskripsi", "Deskripsi", False), ("status", "Status", False)]
+STATUS = {"aktif": True, "nonaktif": False, "non aktif": False, "tidak aktif": False, "active": True, "inactive": False}
 SINONIM = {"nama": ["nama kategori", "nama", "kategori", "category", "name"],
            "induk": ["kategori induk", "induk", "parent", "kategori utama", "parent category"],
-           "deskripsi": ["deskripsi", "keterangan", "description", "catatan"]}
+           "deskripsi": ["deskripsi", "keterangan", "description", "catatan"],
+           "status": ["status", "aktif"]}
 
 
 def _norm(h) -> str:
@@ -44,11 +46,12 @@ def templat_xlsx() -> bytes:
     ws.append([j for _, j, _ in KOLOM])
     for c in ws[1]:
         c.font = Font(bold=True)
-    ws.append(["Minuman", "", "Semua minuman kemasan"])
-    ws.append(["Teh", "Minuman", ""])
+    ws.append(["Minuman", "", "Semua minuman kemasan", "Aktif"])
+    ws.append(["Teh", "Minuman", "", "Aktif"])
     p = wb.create_sheet("Petunjuk")
     for t in ["Satu baris = satu kategori baru. Wajib: Nama kategori.",
               "Kategori induk (opsional) = kategori tingkat atas yang sudah ada, atau baris tingkat atas di berkas ini. Sub kategori hanya satu tingkat.",
+              "Status (opsional): Aktif atau Nonaktif; kosong = Aktif.",
               "Nama kategori yang sudah ada ditolak (huruf besar/kecil tidak dibedakan).",
               f"Maksimal {MAKS_BARIS} baris per impor. Hapus baris contoh sebelum mengunggah."]:
         p.append([t])
@@ -91,13 +94,13 @@ def baca_xlsx(isi: bytes) -> dict:
     return {"baris": hasil, "pemetaan": pemetaan, "tak_dipakai": tak_dipakai, "peringatan": [f"Kolom '{j}' tidak dipakai" for j in tak_dipakai]}
 
 
-SQL_EKSPOR = ("SELECT c.name AS nama, p.name AS induk, c.description AS deskripsi FROM item_categories c LEFT JOIN item_categories p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id "
+SQL_EKSPOR = ("SELECT c.name AS nama, p.name AS induk, c.description AS deskripsi, c.is_active AS aktif FROM item_categories c LEFT JOIN item_categories p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id "
               "WHERE c.tenant_id = $1 ORDER BY (c.parent_id IS NOT NULL), lower(COALESCE(p.name, c.name)), (c.parent_id IS NOT NULL), lower(c.name), c.id")
 
 
 async def baris_ekspor(conn, tid: str) -> list:
     """Induk lebih dulu, anak sesudah induknya (impor ulang di usaha lain berurutan benar). Kolom = KOLOM."""
-    return [[r["nama"], r["induk"] or "", r["deskripsi"] or ""] for r in await conn.fetch(SQL_EKSPOR, tid)]
+    return [[r["nama"], r["induk"] or "", r["deskripsi"] or "", "Aktif" if r["aktif"] else "Nonaktif"] for r in await conn.fetch(SQL_EKSPOR, tid)]
 
 
 def ekspor_csv(baris: list) -> bytes:
@@ -133,6 +136,9 @@ async def rencana(conn, ctx: dict, baris: list) -> dict:
         return {"ok": False, "blocks": [blok("TERLALU_BANYAK", f"Maksimal {MAKS_BARIS} baris per impor (ada {len(baris)}).")], "ringkas": None, "baris": []}
     ada = {_kunci(r["name"]): r for r in await conn.fetch("SELECT id, name, parent_id, is_active FROM item_categories WHERE tenant_id = $1", tid)}
     # nama baris berkas yang TINGKAT ATAS (kandidat induk dalam berkas)
+    def aktif_dari(b):
+        t = " ".join(str(b.get("status") or "").split()).lower()
+        return True if not t else STATUS.get(t)
     atas_berkas = {_kunci(b.get("nama")): b for b in baris if not str(b.get("induk") or "").strip() and _kunci(b.get("nama"))}
     pertama, out = {}, []
     for no, b in enumerate(baris, 1):
@@ -140,6 +146,9 @@ async def rencana(conn, ctx: dict, baris: list) -> dict:
         _, galat = KA._nama_sah(nama)
         if galat:
             bl.append(blok(galat["code"], galat["message"], "nama"))
+        aktif = aktif_dari(b)
+        if aktif is None:
+            bl.append(blok("STATUS_TIDAK_SAH", f"Status '{b.get('status')}' tidak dikenal; isi Aktif atau Nonaktif.", "status"))
         k = _kunci(nama)
         if k and k in pertama:
             bl.append(blok("NAMA_GANDA_DI_BERKAS", f"Kategori '{nama}' muncul juga di baris {pertama[k]}.", "nama"))
@@ -158,11 +167,13 @@ async def rencana(conn, ctx: dict, baris: list) -> dict:
                 elif not pa["is_active"]:
                     bl.append(blok("KATEGORI_INDUK_NONAKTIF", f"Kategori induk '{pa['name']}' nonaktif; aktifkan dulu.", "induk"))
             elif ki in atas_berkas:
-                pass   # induk = baris tingkat atas di berkas ini (dibuat lebih dulu)
+                if aktif and aktif_dari(atas_berkas[ki]) is False:   # cermin aturan induk nonaktif yang sudah ada
+                    bl.append(blok("KATEGORI_INDUK_NONAKTIF", f"Kategori induk '{induk}' di berkas berstatus Nonaktif; sub aktif tidak bisa di bawahnya.", "induk"))
             else:
                 bl.append(blok("KATEGORI_INDUK_TAK_ADA", f"Kategori induk '{induk}' tidak ada di usaha ini maupun di berkas (induk harus tingkat atas).", "induk"))
-        out.append({"no": no, "ok": not bl, "blocks": bl, "rencana": {"nama": nama, "induk": induk or None, "deskripsi": str(b.get("deskripsi") or "").strip() or None, "tingkat": "anak" if induk else "induk"},
-                    "payload": {"nama": nama, "induk": induk or None, "deskripsi": str(b.get("deskripsi") or "").strip() or None}})
+        out.append({"no": no, "ok": not bl, "blocks": bl, "rencana": {"nama": nama, "induk": induk or None, "deskripsi": str(b.get("deskripsi") or "").strip() or None, "tingkat": "anak" if induk else "induk",
+                                                         "status": "Nonaktif" if aktif is False else "Aktif"},
+                    "payload": {"nama": nama, "induk": induk or None, "deskripsi": str(b.get("deskripsi") or "").strip() or None, "aktif": aktif is not False}})
     sub = sum(1 for x in out if x["rencana"]["induk"])
     return {"ok": all(x["ok"] for x in out), "blocks": [], "ringkas": {"kategori": len(out), "sub": sub, "induk": len(out) - sub}, "baris": out}
 
@@ -189,9 +200,10 @@ async def tulis(conn, ctx: dict, baris: list, user_id) -> dict:
             if x["rencana"]["tingkat"] != tingkat:
                 continue
             parent = id_by.get(_kunci(p["induk"])) if p["induk"] else None
-            row = await conn.fetchrow("INSERT INTO item_categories (tenant_id, name, parent_id, description) VALUES ($1, $2, $3, $4) RETURNING id, name", tid, p["nama"], parent, p["deskripsi"])
+            row = await conn.fetchrow("INSERT INTO item_categories (tenant_id, name, parent_id, description, is_active) VALUES ($1, $2, $3, $4, $5) RETURNING id, name",
+                                      tid, p["nama"], parent, p["deskripsi"], p.get("aktif", True))
             id_by[_kunci(row["name"])] = row["id"]
-            await KA.catat_audit(conn, tid, user_id, "buat", row["id"], row["name"], {"nama": row["name"], "induk": p["induk"], "impor": True})
+            await KA.catat_audit(conn, tid, user_id, "buat", row["id"], row["name"], {"nama": row["name"], "induk": p["induk"], "aktif": p.get("aktif", True), "impor": True})
             hasil.append({"no": x["no"], "id": str(row["id"]), "name": row["name"], "induk": p["induk"]})
     hasil.sort(key=lambda h: h["no"])
     return {"jumlah": len(hasil), "kategori": hasil}

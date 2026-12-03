@@ -46,6 +46,13 @@ class LaporanTerlaluBesar(Exception):
     pass
 
 
+def teks_status_rekon(ok: bool, sel: Decimal) -> str:
+    """Satu sumber teks status (layar & berkas memakai medan ini). Selisih dalam toleransi pembulatan HPP disebut, tak disembunyikan."""
+    if not ok:
+        return f"Selisih {tg.rp(sel)} dengan buku besar"
+    return "Cocok dengan buku besar" if sel == 0 else f"Cocok dengan buku besar · selisih pembulatan {tg.rp(abs(sel))}"
+
+
 def rekonsiliasi(qty_hpp, gl: Optional[Decimal], presisi: int) -> dict:
     """qty_hpp = [(qty, hpp)] SEMUA barang. gl None = peran INVENTORY_MERCHANDISE belum dipetakan. -> status cocok | selisih | tak_terpetakan."""
     sub = _r2(sum((_d(q) * _d(h) for q, h in qty_hpp), Decimal(0)))
@@ -57,7 +64,7 @@ def rekonsiliasi(qty_hpp, gl: Optional[Decimal], presisi: int) -> dict:
     sel = _r2(sub - gl)
     ok = abs(sel) <= tol
     return {"status": "cocok" if ok else "selisih",
-            "status_text": "Cocok dengan buku besar" if ok else f"Selisih {tg.rp(sel)} dengan buku besar",
+            "status_text": teks_status_rekon(ok, sel),
             "sub_ledger": float(sub), "gl": float(gl), "selisih": float(sel), "toleransi": float(tol),
             "sub_ledger_text": tg.angka_laporan(sub, presisi), "gl_text": tg.angka_laporan(gl, presisi), "selisih_text": tg.angka_laporan(sel, presisi)}
 

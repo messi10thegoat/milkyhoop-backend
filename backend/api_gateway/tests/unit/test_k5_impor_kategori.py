@@ -30,7 +30,7 @@ def test_templat_kolom_contoh_dan_petunjuk():
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(IK.templat_xlsx()))
     assert wb.sheetnames == ["Kategori", "Petunjuk"]
-    assert [c.value for c in wb["Kategori"][1]] == ["Nama kategori", "Kategori induk", "Deskripsi"] == [j for _, j, _ in IK.KOLOM]
+    assert [c.value for c in wb["Kategori"][1]] == ["Nama kategori", "Kategori induk", "Deskripsi", "Status"] == [j for _, j, _ in IK.KOLOM]
     assert any("Maksimal 200 baris" in str(r[0].value) for r in wb["Petunjuk"].iter_rows())
 
 
@@ -60,7 +60,7 @@ class Konn:
     async def fetch(self, sql, *a):
         self.sql.append((sql, a))
         if sql == IK.SQL_EKSPOR:
-            return [{"nama": "Minuman", "induk": None, "deskripsi": None}, {"nama": "Teh", "induk": "Minuman", "deskripsi": "hijau"}]
+            return [{"nama": "Minuman", "induk": None, "deskripsi": None, "aktif": True}, {"nama": "Teh", "induk": "Minuman", "deskripsi": "hijau", "aktif": False}]
         if sql.startswith("SELECT id, name, parent_id, is_active"):
             return self.ada
         if sql.startswith("SELECT id, name FROM item_categories"):
@@ -141,7 +141,7 @@ def test_ekspor_kolom_templat_induk_dulu_aman_rumus_csv_dan_xlsx():
     from openpyxl import load_workbook
     baris = [["Minuman", "", "=cmd()"], ["Teh", "Minuman", "+1"], ["@x", "", ""]]
     csv = IK.ekspor_csv(baris)
-    assert csv.startswith(b"\xef\xbb\xbf") and csv.decode("utf-8-sig").splitlines()[0] == "Nama kategori,Kategori induk,Deskripsi"
+    assert csv.startswith(b"\xef\xbb\xbf") and csv.decode("utf-8-sig").splitlines()[0] == "Nama kategori,Kategori induk,Deskripsi,Status"
     teks = csv.decode("utf-8-sig")
     assert "'=cmd()" in teks and "'+1" in teks and "'@x" in teks                  # tak dieksekusi spreadsheet
     ws = load_workbook(io.BytesIO(IK.ekspor_xlsx(baris))).active
@@ -160,4 +160,18 @@ def test_rute_izin_dan_urutan_statis_sebelum_detail():
 
 
 def test_baris_ekspor_kolom_sama_dengan_templat():
-    assert jalan(IK.baris_ekspor(Konn(), "t1")) == [["Minuman", "", ""], ["Teh", "Minuman", "hijau"]]      # urutan kolom = KOLOM; kosong = ""
+    assert jalan(IK.baris_ekspor(Konn(), "t1")) == [["Minuman", "", "", "Aktif"], ["Teh", "Minuman", "hijau", "Nonaktif"]]      # urutan kolom = KOLOM; kosong = ""
+
+
+def test_kolom_status_impor_aktif_nonaktif_kosong_dan_galat():
+    """MASTER 3 Des: ekspor memuat Status (nonaktif ikut diekspor) -> impor ulang menahan status; kosong = Aktif."""
+    r = jalan(IK.rencana(Konn(), CTX, [{"nama": "A", "status": "Nonaktif"}, {"nama": "B"}, {"nama": "C", "status": "rusak"},
+                                       {"nama": "D", "induk": "A"}, {"nama": "E", "induk": "A", "status": "nonaktif"}]))
+    st = {x["rencana"]["nama"]: (x["rencana"]["status"], kode({"blocks": x["blocks"]})) for x in r["baris"]}
+    assert st["A"] == ("Nonaktif", []) and st["B"] == ("Aktif", []) and st["C"][1] == ["STATUS_TIDAK_SAH"]
+    assert st["D"][1] == ["KATEGORI_INDUK_NONAKTIF"] and st["E"] == ("Nonaktif", [])
+    c = Konn()
+    jalan(IK.tulis(c, CTX, [{"nama": "A", "status": "Nonaktif"}, {"nama": "B"}], "u1"))
+    ins = {a[1]: a[4] for s, a in c.sql if s.startswith("INSERT INTO item_categories")}
+    assert ins == {"A": False, "B": True}
+    assert IK.baca_xlsx(xlsx([["A", "Nonaktif"]], ["Nama", "Status"]))["baris"] == [{"nama": "A", "status": "Nonaktif"}]
