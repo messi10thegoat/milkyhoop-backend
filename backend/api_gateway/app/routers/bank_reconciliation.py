@@ -42,6 +42,8 @@ from decimal import Decimal
 from ..services import teks_galat as tg
 from ..services import kasbank_rekon_laporan as KRL
 from ..utils.tanggal_tenant import tanggal_dokumen
+from ..services import saldo_rekening as SR
+from ..services.teks_giro_anggaran import uang_text
 from ..schemas.bank_reconciliation import (
     CreateSessionRequest,
     AccountsListResponse,
@@ -116,12 +118,12 @@ async def list_accounts(
             await conn.execute(f"SET app.tenant_id = '{ctx['tenant_id']}'")
 
             rows = await conn.fetch(
-                """
+                f"""
                 SELECT
                     ba.id,
                     ba.account_name as name,
                     ba.account_number,
-                    (SELECT COALESCE(SUM(jl.debit)-SUM(jl.credit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_id WHERE jl.account_id=ba.coa_id AND je.status='POSTED') as current_balance,
+                    COALESCE(lb.ledger_balance, 0) AS ledger_balance,  -- SATU definisi dgn /bank-accounts (saldo_rekening)
                     (
                         SELECT rs.statement_date
                         FROM reconciliation_sessions rs
@@ -157,6 +159,7 @@ async def list_accounts(
                         LIMIT 1
                     ) as active_session_status
                 FROM bank_accounts ba
+                {SR.lateral_saldo_buku('$1')}
                 WHERE ba.tenant_id = $1
                   AND ba.is_active = true
                 ORDER BY ba.account_name
@@ -183,7 +186,9 @@ async def list_accounts(
                         "id": str(row["id"]),
                         "name": row["name"],
                         "account_number": row["account_number"],
-                        "current_balance": row["current_balance"] or 0,
+                        "current_balance": float(row["ledger_balance"] or 0),  # nama lama (kompatibilitas) = saldo buku yang SAMA
+                        "ledger_balance": float(row["ledger_balance"] or 0),
+                        "saldo_text": uang_text(row["ledger_balance"]),
                         "last_reconciled_date": str(last_recon) if last_recon else None,
                         "last_reconciled_balance": row["last_reconciled_balance"],
                         "statement_balance": None,
@@ -435,16 +440,12 @@ async def get_session(request: Request, session_id: UUID):
             )
 
             # Compute ledger_balance from journal_lines (BankSync Rule 6)
-            ledger_balance = await conn.fetchval(
-                """
-                SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0)
-                FROM journal_lines jl
-                JOIN journal_entries je ON je.id = jl.journal_id
-                WHERE jl.account_id = (SELECT coa_id FROM bank_accounts WHERE id = $1)
-                AND je.status = 'POSTED'
-                """,
-                row["account_id"],
-            )
+            # Saldo buku = SATU definisi dgn /bank-accounts (jurnal efektif + tenant eksplisit, Law 16); Decimal sampai sen
+            ledger_balance = Decimal(str(await conn.fetchval(
+                f"""SELECT COALESCE(lb.ledger_balance, 0) FROM bank_accounts ba {SR.lateral_saldo_buku('$2')}
+                    WHERE ba.id = $1 AND ba.tenant_id = $2""",
+                row["account_id"], ctx["tenant_id"],
+            ) or 0))
 
             return {
                 "success": True,
@@ -460,7 +461,8 @@ async def get_session(request: Request, session_id: UUID):
                     "status": row["status"],
                     "cleared_balance": row["cleared_balance"],
                     "difference": row["difference"],
-                    "ledger_balance": int(ledger_balance) if ledger_balance else 0,
+                    "ledger_balance": float(ledger_balance),
+                    "ledger_balance_text": uang_text(ledger_balance),
                     "statistics": {
                         "total_statement_lines": stats["total_lines"] or 0,
                         "matched_count": stats["matched_count"] or 0,

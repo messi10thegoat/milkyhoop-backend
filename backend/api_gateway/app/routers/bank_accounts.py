@@ -25,6 +25,7 @@ import uuid as uuid_module
 from zoneinfo import ZoneInfo
 from datetime import datetime as _dt
 from ..services import kasbank_mutasi_ringkas as KMR
+from ..services import saldo_rekening as SR
 from ..services import kasbank_void_bisa as KVB
 from ..services.teks_giro_anggaran import uang_text
 from decimal import Decimal
@@ -188,14 +189,7 @@ async def list_bank_accounts(
                        COALESCE(lb.ledger_balance, 0) as ledger_balance  -- Law 21: journal-derived balance
                 FROM bank_accounts ba
                 LEFT JOIN chart_of_accounts coa ON ba.coa_id = coa.id
-                LEFT JOIN LATERAL (
-                    SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0) AS ledger_balance
-                    FROM journal_lines jl
-                    JOIN journal_entries je ON je.id = jl.journal_id
-                    WHERE jl.account_id = ba.coa_id
-                      AND is_effective_journal(je.id)
-                      AND je.tenant_id = $1
-                ) lb ON true
+                {SR.lateral_saldo_buku('$1')}
                 WHERE {where_clause}
                 ORDER BY {sort_field} {sort_dir}
                 LIMIT ${param_idx} OFFSET ${param_idx + 1}
@@ -258,20 +252,13 @@ async def get_bank_accounts_dropdown(request: Request):
         pool = await get_pool()
         async with pool.acquire() as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 SELECT ba.id, ba.account_name, ba.account_number, ba.bank_name,
                        ba.account_holder_name,
                        COALESCE(lb.ledger_balance, 0) as ledger_balance,
                        ba.currency
                 FROM bank_accounts ba
-                LEFT JOIN LATERAL (
-                    SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0) AS ledger_balance
-                    FROM journal_lines jl
-                    JOIN journal_entries je ON je.id = jl.journal_id
-                    WHERE jl.account_id = ba.coa_id
-                      AND is_effective_journal(je.id)
-                      AND je.tenant_id = $1
-                ) lb ON true
+                {SR.lateral_saldo_buku('$1')}
                 WHERE ba.tenant_id = $1 AND ba.is_active = true
                 ORDER BY ba.account_name ASC
             """,
@@ -360,19 +347,12 @@ async def get_bank_account(request: Request, bank_account_id: UUID):
         pool = await get_pool()
 
         async with pool.acquire() as conn:
-            query = """
+            query = f"""
                 SELECT ba.*, coa.account_code as coa_code, coa.name as coa_name,
                        COALESCE(lb.ledger_balance, 0) as ledger_balance
                 FROM bank_accounts ba
                 LEFT JOIN chart_of_accounts coa ON ba.coa_id = coa.id
-                LEFT JOIN LATERAL (
-                    SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0) AS ledger_balance
-                    FROM journal_lines jl
-                    JOIN journal_entries je ON je.id = jl.journal_id
-                    WHERE jl.account_id = ba.coa_id
-                      AND is_effective_journal(je.id)
-                      AND je.tenant_id = $2
-                ) lb ON true
+                {SR.lateral_saldo_buku('$2')}
                 WHERE ba.id = $1 AND ba.tenant_id = $2
             """
             row = await conn.fetchrow(query, bank_account_id, ctx["tenant_id"])
@@ -1240,19 +1220,11 @@ async def get_bank_balance(request: Request, bank_account_id: UUID,
         async with pool.acquire() as conn:
             # Get bank account
             ba = await conn.fetchrow(
-                """
+                f"""
                 SELECT ba.id, ba.account_name, ba.opening_balance,
                        COALESCE(lb.ledger_balance, 0) as ledger_balance  -- Law 21: journal-derived balance
                 FROM bank_accounts ba
-                LEFT JOIN LATERAL (
-                    SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0) AS ledger_balance
-                    FROM journal_lines jl
-                    JOIN journal_entries je ON je.id = jl.journal_id
-                    WHERE jl.account_id = ba.coa_id
-                      AND is_effective_journal(je.id)
-                      AND je.tenant_id = $2
-                      AND ($3::date IS NULL OR je.journal_date <= $3::date)
-                ) lb ON true
+                {SR.lateral_saldo_buku('$2', per_tanggal_param='$3')}
                 WHERE ba.id = $1 AND ba.tenant_id = $2
             """,
                 bank_account_id,

@@ -161,7 +161,9 @@ class AccountSummary(BaseModel):
     id: str
     name: str
     account_number: Optional[str] = None
-    current_balance: int
+    current_balance: float = 0  # cache DEPRECATED (kompatibilitas); pakai ledger_balance
+    ledger_balance: float = 0  # saldo buku jurnal efektif, SAMA dgn /bank-accounts
+    saldo_text: Optional[str] = None
     last_reconciled_date: Optional[str] = None
     last_reconciled_balance: Optional[int] = None
     statement_balance: Optional[int] = None
@@ -322,7 +324,8 @@ class SessionDetail(BaseModel):
     difference: Optional[int] = None
 
     # Ledger balance from journal_lines (BankSync Rule 6)
-    ledger_balance: Optional[int] = None
+    ledger_balance: Optional[float] = None  # saldo buku jurnal efektif sampai sen (= /bank-accounts)
+    ledger_balance_text: Optional[str] = None
 
     # Status
     status: Literal["in_progress", "completed", "cancelled"]
