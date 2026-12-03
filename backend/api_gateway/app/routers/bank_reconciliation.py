@@ -736,7 +736,7 @@ async def update_reconciliation_session_stats(conn, session_id: UUID):
         UPDATE reconciliation_sessions
         SET cleared_balance = $2,
             cleared_count = $3,
-            difference = ROUND($4::numeric)::bigint,  -- kolom masih BIGINT (migrasi menunggu GO); respons menghitung ulang sampai sen
+            difference = $4::numeric,  -- V523 NUMERIC(18,2): sampai sen (sebelum V523 kolom BIGINT membulatkan lewat cast penugasan)
             total_statement_lines = $5,
             updated_at = NOW()
         WHERE id = $1

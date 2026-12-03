@@ -109,6 +109,15 @@ def test_selisih_dihitung_ulang_dari_numeric_bukan_kolom_bigint():
     row = {"statement_ending_balance": Decimal("1000.75"), "cleared_balance": Decimal("1000.00"), "difference": 1}
     assert BR._selisih(row) == 0.75
     assert BR._selisih({"statement_ending_balance": None, "cleared_balance": 1}) is None
-    assert "ROUND($4::numeric)::bigint" in inspect.getsource(BR.update_reconciliation_session_stats)
+    assert "difference = $4::numeric" in inspect.getsource(BR.update_reconciliation_session_stats)
     d = SessionDetail.model_fields
     assert d["difference"].annotation.__args__[0] is float and "difference_text" in d and d["cleared_balance"].annotation.__args__[0] is float
+
+
+def test_v523_skema_saja_dan_rollback_menjaga_sen():
+    from pathlib import Path
+    mig = Path(__file__).resolve().parents[3] / "migrations"
+    s = (mig / "V523__rekon_difference_numeric.sql").read_text()
+    assert "ALTER COLUMN difference TYPE NUMERIC(18,2)" in s and "RAISE EXCEPTION 'V523" in s and "BEGIN;" not in s
+    r = (mig / "V523__rekon_difference_numeric_ROLLBACK.sql").read_text()
+    assert "difference <> trunc(difference)" in r and "TYPE BIGINT" in r
