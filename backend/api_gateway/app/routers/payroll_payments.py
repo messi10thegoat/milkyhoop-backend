@@ -176,6 +176,9 @@ async def post_payment(request: Request, payment_id: UUID):
             await BG.kunci(conn, payment["payroll_id"], payment["payment_type"])
             await BG.tolak_bila_run_tak_terbit(conn, ctx["tenant_id"], payment["payroll_id"])
             await BG.tolak_bila_ganda(conn, ctx["tenant_id"], payment["payroll_id"], payment["payment_type"], ("posted",), payment_id)
+            from ..services import payroll_pagar_periode as BG2  # BG-2 (flag gaji_pagar_periode_v1): periode tanggal bayar harus terbuka
+            if await BG2.aktif(conn, ctx["tenant_id"]):
+                await BG2.periode_terbuka(conn, ctx["tenant_id"], payment["payment_date"])
 
             ptype = payment["payment_type"]
             source_type = SOURCE_TYPE_MAP[ptype]

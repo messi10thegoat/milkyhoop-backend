@@ -203,12 +203,14 @@ async def create_payroll_run(request: Request, body: CreatePayrollRequest):
             # Generate payroll number
             year = body.period_start.year
             month = body.period_start.month
+            from ..services import payroll_pagar_periode as BG2  # BG-2: nomor di bawah kunci penasihat (dua permintaan serentak tak kembar)
+            await BG2.kunci_nomor(conn, ctx["tenant_id"], year)
             count = await conn.fetchval(
                 "SELECT COUNT(*) FROM payroll_runs WHERE tenant_id = $1 AND EXTRACT(YEAR FROM period_start) = $2",
                 ctx["tenant_id"],
                 year,
             )
-            payroll_number = f"PAY-{year}-{month:02d}-{count + 1:03d}"
+            payroll_number = await BG2.nomor_run(conn, ctx["tenant_id"], year, month, count)
 
             uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
 
@@ -706,6 +708,9 @@ async def calculate_payroll(request: Request, run_id: UUID):
         if not emp_ids:
             raise HTTPException(400, detail="No employees in this payroll run")
 
+        from ..services import payroll_pagar_periode as BG2  # BG-2 (flag gaji_pagar_periode_v1): Hitung menolak gaji bersih negatif
+        bg2 = await BG2.aktif(conn, ctx["tenant_id"])
+        negatif = []
         async with conn.transaction():
             # Clear existing slip lines
             await conn.execute(
@@ -860,9 +865,13 @@ async def calculate_payroll(request: Request, run_id: UUID):
                 total_gross += Decimal(str(slip["gross"]))
                 total_deductions += Decimal(str(slip["total_deductions"]))
                 total_net += Decimal(str(slip["net"]))
+                if Decimal(str(slip["net"])) < 0:
+                    negatif.append((employee["name"], slip["net"]))
                 emp_count += 1
                 results.append(slip)
 
+            if bg2:
+                BG2.tolak_bila_bersih_negatif(negatif)   # di dalam transaksi: seluruh Hitung dibatalkan
             if empty_employees:
                 raise HTTPException(
                     status_code=400,
@@ -1064,6 +1073,11 @@ async def post_payroll(request: Request, run_id: UUID):
                 raise HTTPException(404, detail="Payroll run not found")
             if run["status"] != "approved":
                 raise HTTPException(400, detail="Can only post approved payroll runs")
+
+            from ..services import payroll_pagar_periode as BG2  # BG-2 (flag gaji_pagar_periode_v1): periode terbuka + tolak run tumpang-tindih
+            if await BG2.aktif(conn, ctx["tenant_id"]):
+                await BG2.periode_terbuka(conn, ctx["tenant_id"], run["period_end"])
+                await BG2.tolak_bila_tumpang_tindih(conn, ctx["tenant_id"], run)
 
             # Aggregate slip lines for journal
             slip_agg = await conn.fetch(
