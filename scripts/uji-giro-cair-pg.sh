@@ -32,6 +32,7 @@ async def main():
         return await c.fetchval("""INSERT INTO chart_of_accounts(tenant_id,account_code,name,account_type,normal_balance,level,is_header,is_active)
                                    VALUES($1,$2,$3,$4,$5,2,false,true) RETURNING id""", T, code, name, typ, nb)
     await c.execute("INSERT INTO chart_of_accounts(tenant_id,account_code,name,account_type,normal_balance,level,is_header,is_active) VALUES($1,'1-10000','Aset Lancar','ASSET','DEBIT',1,true,true)", T)
+    await c.execute("INSERT INTO fiscal_periods(tenant_id,period_name,start_date,end_date) VALUES($1,'Des 2026',$2,$3)", T, date(2026,12,1), date(2026,12,31))
     bca = await coa("1-10201", "BCA", "ASSET", "DEBIT")
     giro = await c.fetchval("SELECT pastikan_akun_giro($1,'CHEQUE_RECEIVABLE')", T)
     ba = await c.fetchval("""INSERT INTO bank_accounts(tenant_id,account_name,coa_id,is_active,created_by) VALUES($1,'BCA',$2,true,$3) RETURNING id""", T, bca, UID)
