@@ -1634,6 +1634,83 @@ async def laporan_arus_per_bank_export(request: Request, date_from: date = Query
     return Response(content=isi, media_type=mt, headers={"Content-Disposition": f"attachment; filename=arus-per-bank-{arah}-{date_to}.{format}", "X-Ekspor-Jumlah": str(len(baris))})
 
 
+async def _ekspor_laporan(request: Request, format: str, nama: str, nama_berkas: str, kolom, baris, bawah):
+    """Pembangun respons ekspor L2/L3 (pola statement/export; X-Ekspor-Jumlah; 422 TERLALU_BANYAK)."""
+    from fastapi.responses import Response
+    from ..services import ekspor_kasbank as EK
+    if len(baris) > EK.MAKS_BARIS:
+        raise HTTPException(status_code=422, detail={"code": "TERLALU_BANYAK", "message": f"Maksimal {EK.MAKS_BARIS} baris per ekspor; persempit periode."})
+    if format == "csv":
+        isi, mt = EK.bangun_csv(kolom, baris, bawah), "text/csv; charset=utf-8"
+    else:
+        isi, mt = EK.bangun_xlsx(nama, kolom, baris, bawah), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(content=isi, media_type=mt, headers={"Content-Disposition": f"attachment; filename={nama_berkas}.{format}", "X-Ekspor-Jumlah": str(len(baris))})
+
+
+def _cek_format(format: str):
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv.", "field": "format"})
+
+
+@router.get("/laporan/arus-per-dokumen")
+async def laporan_arus_per_dokumen(request: Request, date_from: date = Query(...), date_to: date = Query(...), arah: str = Query("in"),
+                                   bank_account_id: Optional[UUID] = Query(None)):
+    """L2 (Accurate: Ringkasan Daftar Penerimaan/Pembayaran): rekap per jenis dokumen sumber; total == L1 ringkasan. Baca saja."""
+    from ..services import kasbank_laporan_arus as KLA
+    tid = get_user_context(request)["tenant_id"]
+    await _laporan_arus(request, arah, "ringkasan", "none", date_from, date_to, bank_account_id)  # validasi masukan SAMA dgn L1
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(KLA.SQL, tid, bank_account_id, date_from, date_to, KLA.ARGS_SALDO_AWAL)
+    lap = KLA.susun_per_sumber(arah, rows)
+    lap["periode"] = {"date_from": str(date_from), "date_to": str(date_to)}
+    return {"success": True, "data": lap}
+
+
+@router.get("/laporan/arus-per-dokumen/export")
+async def laporan_arus_per_dokumen_export(request: Request, date_from: date = Query(...), date_to: date = Query(...), arah: str = Query("in"),
+                                          format: str = Query("xlsx"), bank_account_id: Optional[UUID] = Query(None)):
+    from ..services import kasbank_laporan_arus as KLA
+    from ..services.uang_presisi import presisi_tenant
+    _cek_format(format)
+    lap = (await laporan_arus_per_dokumen(request, date_from, date_to, arah, bank_account_id))["data"]
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        presisi = await presisi_tenant(conn, get_user_context(request)["tenant_id"])
+    kolom, baris, bawah = KLA.tabel_per_sumber(lap, presisi)
+    return await _ekspor_laporan(request, format, "daftar-per-dokumen", f"daftar-per-dokumen-{arah}-{date_to}", kolom, baris, bawah)
+
+
+@router.get("/laporan/beban-pembayaran")
+async def laporan_beban_pembayaran(request: Request, date_from: date = Query(...), date_to: date = Query(...), mode: str = Query("ringkasan"),
+                                   bank_account_id: Optional[UUID] = Query(None)):
+    """L3 (Accurate: Rincian Beban Pembayaran): pembayaran keluar dari rekening per akun beban (EXPENSE/COGS/OTHER_EXPENSE). Baca saja, jurnal efektif."""
+    from ..services import kasbank_laporan_arus as KLA
+    if mode not in ("ringkasan", "rincian") or date_to < date_from:
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "mode: ringkasan|rincian; date_to tidak boleh sebelum date_from."})
+    tid = get_user_context(request)["tenant_id"]
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(KLA.SQL_BEBAN, tid, bank_account_id, date_from, date_to, KLA.ARGS_SALDO_AWAL, KLA.TIPE_BEBAN)
+    lap = KLA.susun_beban(mode, rows)
+    lap["periode"] = {"date_from": str(date_from), "date_to": str(date_to)}
+    return {"success": True, "data": lap}
+
+
+@router.get("/laporan/beban-pembayaran/export")
+async def laporan_beban_pembayaran_export(request: Request, date_from: date = Query(...), date_to: date = Query(...), mode: str = Query("ringkasan"),
+                                          format: str = Query("xlsx"), bank_account_id: Optional[UUID] = Query(None)):
+    from ..services import kasbank_laporan_arus as KLA
+    from ..services.uang_presisi import presisi_tenant
+    _cek_format(format)
+    lap = (await laporan_beban_pembayaran(request, date_from, date_to, mode, bank_account_id))["data"]
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        presisi = await presisi_tenant(conn, get_user_context(request)["tenant_id"])
+    kolom, baris, bawah = KLA.tabel_beban(lap, presisi)
+    return await _ekspor_laporan(request, format, "beban-pembayaran", f"beban-pembayaran-{date_to}", kolom, baris, bawah)
+
+
 # =============================================================================
 
 

@@ -56,3 +56,44 @@ def test_izin_baca_kas_bank_dan_rute_terdaftar():
     from app.routers import bank_accounts as B
     paths = {r.path for r in B.router.routes}
     assert {"/laporan/arus-per-bank", "/laporan/arus-per-bank/export"} <= paths
+
+
+def test_l2_rekap_per_jenis_dokumen_total_sama_dengan_l1():
+    rows = ROWS + [_r("b1", "BCA", 40, no="J6", src="RECEIVE_PAYMENT")]
+    l2 = K.susun_per_sumber("in", rows)
+    assert l2["total"] == K.susun("in", "ringkasan", rows)["total"] == 225 and l2["jumlah_transaksi"] == 4
+    assert [(s["sumber"], s["total"]) for s in l2["jenis"]] == [("BANK_TRANSACTION", 185), ("RECEIVE_PAYMENT", 40)]
+    assert l2["jenis"][0]["label"] == "Uang Masuk/Keluar" and K.susun_per_sumber("out", rows)["total"] == 40
+
+
+def test_l2_tabel_ekspor():
+    k, b, bawah = K.tabel_per_sumber(K.susun_per_sumber("in", ROWS), 0)
+    assert k == ["Jenis dokumen", "Jumlah transaksi", "Total"] and b[0][0] == "Uang Masuk/Keluar" and ["Total", "185"] in bawah
+
+
+def _b(akun, kode, nama, jml, no="J1", tgl=(2026, 11, 5)):
+    return {"akun_id": akun, "account_code": kode, "akun_nama": nama, "account_type": "EXPENSE", "journal_number": no, "journal_date": date(*tgl),
+            "source_type": "EXPENSE", "jumlah": Decimal(jml)}
+
+
+def test_l3_beban_per_akun_dan_rincian():
+    rows = [_b("a1", "6-1", "Listrik", 100), _b("a1", "6-1", "Listrik", 50, "J2"), _b("a2", "6-2", "Internet", 30, "J3")]
+    r = K.susun_beban("ringkasan", rows)
+    assert r["total"] == 180 and [(a["kode"], a["total"], a["jumlah_jurnal"]) for a in r["akun"]] == [("6-1", 150, 2), ("6-2", 30, 1)] and "baris" not in r["akun"][0]
+    d = K.susun_beban("rincian", rows)
+    assert [x["nomor"] for x in d["akun"][0]["baris"]] == ["J1", "J2"]
+    k, b, bawah = K.tabel_beban(d, 0)
+    assert k[0] == "Kode" and len(b) == 3 and ["Total", "180"] in bawah
+
+
+def test_l3_sql_hanya_keluar_beban_efektif_tersaring_tenant():
+    s = K.SQL_BEBAN
+    assert "HAVING SUM(jl.debit - jl.credit) < 0" in s and "is_effective_journal(je.id)" in s and "coa.tenant_id = $1" in s and "je.tenant_id = $1" in s
+    assert K.TIPE_BEBAN == ["EXPENSE", "COGS", "OTHER_EXPENSE"]
+
+
+def test_rute_l2_l3_terdaftar_dan_izin_baca():
+    from app.middleware.permission_middleware import izin_untuk_jalur as f
+    from app.routers import bank_accounts as B
+    for p in ("/laporan/arus-per-dokumen", "/laporan/arus-per-dokumen/export", "/laporan/beban-pembayaran", "/laporan/beban-pembayaran/export"):
+        assert p in {r.path for r in B.router.routes} and f("/api/bank-accounts" + p, "GET") == ("kas_bank", "R")
