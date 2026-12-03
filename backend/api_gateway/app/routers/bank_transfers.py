@@ -453,7 +453,9 @@ async def create_bank_transfer(request: Request, body: CreateBankTransferRequest
                 await KT.rencana_buat_transfer(conn, ctx["tenant_id"], body, pratinjau=False)
 
                 # BF-1c3: inti hasil ekstraksi (buat_transfer_core) -- nomor, INSERT draf, posting bila auto_post; SQL sama dgn handler lama
-                _t = await buat_transfer_core(conn, ctx, body)
+                from ..services import kasbank_persetujuan as KP  # C6a: di atas ambang workflow -> draf + pengajuan (tanpa posting)
+                _wf = await KP.butuh(conn, ctx["tenant_id"], body.amount) if body.auto_post else None
+                _t = await buat_transfer_core(conn, ctx, body.model_copy(update={"auto_post": False}) if _wf else body)
                 transfer_id, transfer_number = _t["transfer_id"], _t["transfer_number"]
 
                 logger.info(
@@ -470,8 +472,11 @@ async def create_bank_transfer(request: Request, body: CreateBankTransferRequest
                     },
                 }
 
+                if _wf:
+                    result["data"]["approval"] = await KP.ajukan(conn, ctx, transfer_id, transfer_number, body.amount, _wf)
+                    result["message"] = "Bank transfer created and submitted for approval"
                 # Auto-post if requested
-                if body.auto_post:
+                elif body.auto_post:
                     result["data"].update(_t["post"])
                     result["data"]["status"] = "posted"
                     result["message"] = "Bank transfer created and posted"
@@ -488,6 +493,37 @@ async def create_bank_transfer(request: Request, body: CreateBankTransferRequest
 # =============================================================================
 # UPDATE BANK TRANSFER
 # =============================================================================
+
+
+@router.post("/{transfer_id}/submit-approval")
+async def submit_bank_transfer_approval(request: Request, transfer_id: UUID):
+    """C6a: ajukan persetujuan utk transfer DRAF yang melewati ambang workflow (flag kasbank_persetujuan_v1)."""
+    try:
+        ctx = get_user_context(request)
+        if not ctx["user_id"]:
+            raise HTTPException(status_code=401, detail="ID pengguna wajib ada.")
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                from ..services import kasbank_persetujuan as KP
+                t = await conn.fetchrow(
+                    "SELECT id, transfer_number, amount, status FROM bank_transfers WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+                    transfer_id, ctx["tenant_id"])
+                if not t:
+                    raise HTTPException(status_code=404, detail="Transfer tidak ditemukan di usaha ini.")
+                if t["status"] != "draft":
+                    raise HTTPException(status_code=400, detail={"code": "TRANSFER_BUKAN_DRAF", "message": f"Transfer berstatus '{t['status']}' tidak bisa diajukan."})
+                wf = await KP.butuh(conn, ctx["tenant_id"], t["amount"])
+                if wf is None:
+                    KP._tolak("TIDAK_PERLU_PERSETUJUAN", 400)
+                return {"success": True, "message": "Pengajuan persetujuan dibuat",
+                        "data": {"id": str(transfer_id), "status": "draft",
+                                 "approval": await KP.ajukan(conn, ctx, transfer_id, t["transfer_number"], t["amount"], wf)}}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error submitting bank transfer approval {transfer_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to submit approval")
 
 
 @router.patch("/{transfer_id}", response_model=BankTransferResponse)
@@ -694,6 +730,10 @@ async def _post_transfer(conn, ctx: dict, transfer_id: UUID) -> dict:
         "SELECT pg_advisory_xact_lock(hashtext($1))",
         f"BANK_TRANSFER_CREATE:{transfer_id}",
     )
+
+    from ..services import kasbank_persetujuan as KP  # C6a: pagar persetujuan di SATU pintu posting (create+auto_post, /post, bankfeed)
+    await KP.pagar_posting(conn, ctx["tenant_id"], transfer_id, await conn.fetchval(
+        "SELECT amount FROM bank_transfers WHERE id = $1 AND tenant_id = $2", transfer_id, ctx["tenant_id"]))
 
     # Lock source bank account row to prevent TOCTOU race condition
     from_bank_id = await conn.fetchval(

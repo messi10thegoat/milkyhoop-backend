@@ -294,6 +294,8 @@ async def rencana_posting_transfer_id(conn, tid: str, transfer_id) -> dict:
     if not t:
         bl.galat("TRANSFER_TIDAK_DITEMUKAN", 404, "Transfer tidak ditemukan di usaha ini.")
         return {"blocks": bl.daftar, "baris": [], "saldo": []}
+    from . import kasbank_persetujuan as KP  # C6a: blok persetujuan di pratinjau posting
+    await KP.pagar_posting(conn, tid, transfer_id, t["amount"], bl)
     return {"blocks": bl.daftar, "peringatan": bl.peringatan, **await rencana_posting_transfer(conn, tid, t, bl)}
 
 

@@ -333,6 +333,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/receive-payments/preview-journal$", ["POST"], "receive_payment", "R"),
     # penulis jurnal terkonfirmasi
     (r"^/api/journals/[^/]+$", ["DELETE"], "journal", "D"),
+    (r"^/api/bank-transfers/[^/]+/submit-approval$", ["POST"], "kas_bank", "C"),  # C6a: ajukan persetujuan transfer draf; izin = buat transfer (salinan rute sejenis)
     (r"^/api/bank-transfers/[^/]+/post$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-transfers/[^/]+/post/preview$", ["POST"], "kas_bank", "P"),  # B8 pratinjau posting, izin = posting
     (r"^/api/bank-transfers/preview$", ["POST"], "kas_bank", "C"),  # B8 pratinjau buat transfer, izin = buat

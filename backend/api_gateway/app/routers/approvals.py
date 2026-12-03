@@ -1053,6 +1053,9 @@ async def approve_request(request: Request, request_id: UUID, body: ApproveReque
                         status_code=403, detail="Anda tidak berwenang menyetujui."
                     )
 
+                from ..services import kasbank_persetujuan as KP  # C6a: pembuat permintaan bank_transfer tak boleh menyetujui sendiri
+                KP.tolak_setuju_sendiri(ar, ctx)
+
                 # Record action
                 await conn.execute(
                     """
@@ -1112,11 +1115,13 @@ async def approve_request(request: Request, request_id: UUID, body: ApproveReque
                         request_id,
                     )
 
+                    posting = await KP.proses_setelah_setuju(conn, ctx, ar)  # C6a: bank_transfer -> posting otomatis (savepoint)
                     return {
                         "success": True,
                         "status": "approved",
                         "message": "Fully approved",
                         "next_level": None,
+                        "posting": posting if ar["document_type"] == KP.TIPE else None,
                     }
 
     except HTTPException:
