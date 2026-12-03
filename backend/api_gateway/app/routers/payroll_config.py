@@ -4,6 +4,8 @@ Payroll Config Router — BPJS rates + Monthly Recap
 
 from fastapi import APIRouter, HTTPException, Request, Query
 from datetime import date as date_type
+from typing import Optional
+from uuid import UUID
 import logging
 import asyncpg
 
@@ -161,3 +163,50 @@ async def monthly_recap(
                 "totals": dict(totals) if totals else {},
             },
         }
+
+
+@router.get("/reports/rekap-tahunan")
+async def rekap_tahunan(request: Request, year: int = Query(..., ge=2000, le=2100), employee_id: Optional[UUID] = Query(None)):
+    """BG-8: rekap tahunan per karyawan dari run TERBIT (pendapatan, potongan, PPh21, BPJS, bersih) + total, *_text."""
+    from ..services import payroll_laporan_tahunan as LT
+    from ..services.pay_group_access import accessible_pay_group_filter, employee_in_scope
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(f"SET LOCAL app.tenant_id = '{ctx['tenant_id']}'")
+        params = [ctx["tenant_id"], year]
+        saring = ""
+        isall, acc = await accessible_pay_group_filter(conn, ctx["tenant_id"], ctx["user_id"])
+        if employee_id is not None:      # per karyawan: pagar by-id (404 sama dengan tak ada)
+            if not await employee_in_scope(conn, ctx["tenant_id"], ctx["user_id"], employee_id):
+                raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan")
+            params.append(employee_id)
+            saring = LT.SARING_PEGAWAI.format(n=len(params))
+        if not isall:
+            params.append(acc or [])
+            saring += f" AND e.pay_group_id = ANY(${len(params)}::uuid[])"
+        rows = await conn.fetch(LT.SQL_REKAP.format(saring=saring), *params)
+        return {"success": True, "data": LT.susun_rekap(rows, year)}
+
+
+@router.get("/reports/pembayaran-gaji")
+async def pembayaran_gaji(request: Request, date_from: Optional[date_type] = Query(None), date_to: Optional[date_type] = Query(None),
+                          limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    """BG-8: daftar pembayaran gaji TERBIT lintas run + total (semua dalam filter). Non OWNER/ADMIN: hanya run yang seluruh karyawannya dalam cakupan."""
+    from ..services import payroll_laporan_tahunan as LT
+    from ..services.pay_group_access import accessible_pay_group_filter
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(f"SET LOCAL app.tenant_id = '{ctx['tenant_id']}'")
+        isall, acc = await accessible_pay_group_filter(conn, ctx["tenant_id"], ctx["user_id"])
+        p = [ctx["tenant_id"], date_from, date_to]
+        pt = list(p)
+        saring_t = ""
+        if not isall:
+            saring_t = LT.SARING_RUN.replace("$6", "$4")
+            pt.append(acc or [])
+        pl = p + [limit, offset] + ([acc or []] if not isall else [])
+        rows = await conn.fetch(LT.SQL_PEMBAYARAN.format(saring="" if isall else LT.SARING_RUN), *pl)
+        tot = await conn.fetchrow(LT.SQL_PEMBAYARAN_TOTAL.format(saring=saring_t), *pt)
+        return {"success": True, **LT.susun_pembayaran(rows, tot["jumlah"], tot["total"], limit, offset)}
