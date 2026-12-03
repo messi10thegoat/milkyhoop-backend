@@ -11,7 +11,7 @@ from app.schemas.bank_transfers import CreateBankTransferRequest
 from app.services import kasbank_kunci_rekon as KK
 from app.services import kasbank_tulis as KT
 from app.services.galat_berkode import GalatBerkode
-from tests.unit.test_kasbank_b8 import T, _akun, _C, _trf, run
+from tests.unit.test_kasbank_b8 import LAWAN, T, _akun, _C, _trf, run
 
 KUNCI = date(2026, 10, 31)
 
@@ -34,7 +34,7 @@ class _CK(_C):
 
 
 def _tx(tgl, arah="in"):
-    return CreateManualTransactionRequest(direction=arah, amount=1000, transaction_date=tgl, description="x", contra_account_id=str(uuid4()))
+    return CreateManualTransactionRequest(direction=arah, amount=1000, transaction_date=tgl, description="x", contra_account_id=str(LAWAN))
 
 
 def _kode(r):
@@ -71,19 +71,13 @@ def test_flag_tak_boolean_true_dianggap_mati():
 
 
 def test_jalur_multibaris_ikut_terkunci():
-    a = _akun("bank", 10 ** 6)
-    body = _tx(KUNCI)
-    body = body.model_copy(update={"baris": [object()]})  # cabang C1 diambil SETELAH pagar C3
+    import inspect
     from app.services import kasbank_multibaris as KM
-    async def stub(*args, **k):
-        return {"blocks": [], "stub": True}
-    KM_rencana, KM.rencana = KM.rencana, stub
-    try:
-        c = _CK([a], sesi={a["id"]: KUNCI})
-        bl_hasil = run(KT.rencana_tx_manual(c, T, a["id"], body, True))
-    finally:
-        KM.rencana = KM_rencana
-    assert bl_hasil.get("stub") is True and c.kueri_sesi == [a["id"]]  # kunci diperiksa SEBELUM cabang multi-baris
+    src = inspect.getsource(KM.rencana)
+    # pagar C3 ada di rencana multi-baris, SESUDAH akun lawan + periode (urutan galat lama tak bergeser)
+    assert src.index("periode_terbuka(") < src.index("KK.tolak_bila_terkunci(") and "cek_akun_lawan" in src[: src.index("KK.tolak_bila_terkunci(")]
+    src1 = inspect.getsource(KT.rencana_tx_manual)
+    assert src1.index("cek_akun_lawan(") < src1.index("periode_terbuka(") < src1.index("KK.tolak_bila_terkunci(")
 
 
 def test_posting_transfer_memeriksa_asal_dan_tujuan():

@@ -22,4 +22,5 @@ sab s7-tx-manual-tak-diperiksa $X 'await KK.tolak_bila_terkunci(conn, tid, a, bo
 sab s8-posting-transfer-hanya-asal $X '(t["to_bank_id"], t["to_name"])):' '(t["from_bank_id"], t["from_name"])):'
 sab s9-posting-transfer-tak-diperiksa $X 'await KK.tolak_bila_terkunci(conn, tid, {"id": _id, "account_name": _nm}, t["transfer_date"], bl)' 'pass'
 sab s10-kode-galat-berubah $K 'KODE = "REKON_TERKUNCI"' 'KODE = "PERIODE_TERKUNCI"'
+sab s11-multibaris-tak-diperiksa app/services/kasbank_multibaris.py "await KK.tolak_bila_terkunci(conn, tid, a, body.transaction_date, bl)" "pass"
 printf "%-52s %s\n" "pulih:" "$(run)"

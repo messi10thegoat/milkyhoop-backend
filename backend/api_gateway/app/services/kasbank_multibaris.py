@@ -100,6 +100,8 @@ async def rencana(conn, tid: str, ba_id, body, pratinjau: bool, bl, hasil: dict,
         baris.append({"account_id": lawan, "amount": b.amount, "memo": b.memo, "tax_code_id": UUID(str(b.tax_code_id)) if b.tax_code_id else None,
                       "tax_amount": t_amt, "tax_coa_id": t_coa, "tax_kode": t_kode})
     await periode_terbuka(conn, tid, body.transaction_date, bl)
+    from . import kasbank_kunci_rekon as KK  # C3: sesudah pagar lama (urutan galat tak bergeser)
+    await KK.tolak_bila_terkunci(conn, tid, a, body.transaction_date, bl)
     s = susun(arah, a["coa_id"], baris, body.description)
     jumlah = Decimal(s["jumlah"])
     if arah == "out":

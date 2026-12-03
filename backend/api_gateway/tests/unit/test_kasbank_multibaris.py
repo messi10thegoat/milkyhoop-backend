@@ -66,6 +66,8 @@ class _Conn:
         self.flag = flag
 
     async def fetchval(self, sql, *a):
+        if len(a) == 2 and a[1] == "kasbank_kunci_rekon_v1":  # C3: flag kunci rekon MATI di tes C1 (perilaku lama)
+            return False
         return self.flag
 
     async def fetch(self, sql, *a):

@@ -171,13 +171,13 @@ async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dic
         bl.galat("REKENING_NONAKTIF", 400, "Rekening ini nonaktif.")
     if body.direction not in ("in", "out"):
         bl.galat("ARAH_TIDAK_SAH", 400, "Arah harus 'in' (uang masuk) atau 'out' (uang keluar).")
-    from . import kasbank_kunci_rekon as KK  # C3 (flag kasbank_kunci_rekon_v1): tanggal <= rekon selesai terakhir = blok REKON_TERKUNCI
-    await KK.tolak_bila_terkunci(conn, tid, a, body.transaction_date, bl)
     if getattr(body, "baris", None):     # C1 (flag kasbank_multibaris_v1): beberapa baris akun + pajak -- jalur tunggal di bawah tak berubah
         from . import kasbank_multibaris as KM
         return await KM.rencana(conn, tid, ba_id, body, pratinjau, bl, hasil, a)
     lawan = await cek_akun_lawan(conn, tid, bl, a, body.contra_account_id)
     await periode_terbuka(conn, tid, body.transaction_date, bl)
+    from . import kasbank_kunci_rekon as KK  # C3 (flag kasbank_kunci_rekon_v1): tanggal <= rekon selesai terakhir = blok REKON_TERKUNCI (SESUDAH pagar lama: urutan galat tak bergeser)
+    await KK.tolak_bila_terkunci(conn, tid, a, body.transaction_date, bl)
     jumlah = _d(body.amount)
     if body.direction == "out":
         if not pratinjau:  # K1: kunci per CoA lalu saldo dibaca ULANG (dibaca di atas tanpa kunci)
