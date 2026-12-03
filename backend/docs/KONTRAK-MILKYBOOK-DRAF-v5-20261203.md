@@ -1,6 +1,6 @@
 # KONTRAK MILKYBOOK-DRAF-v5 — draf terstruktur Tinjau (pembelian dari nota)
 
-Status: RANCANGAN v1 (MILKYBOOK, 3 Des 2026). Putusan pemilik LANGSUNG 3 Des ±22:1x ("ok, ikut saranmu saja") atas prototipe v5
+Status: v1 DISAHKAN MASTER 3 Des 22:5x (butir §7 Setuju-sekali + §8 Urungkan dengan syarat di bawah) (MILKYBOOK, 3 Des 2026). Putusan pemilik LANGSUNG 3 Des ±22:1x ("ok, ikut saranmu saja") atas prototipe v5
 (artefak https://claude.ai/artifact/5dKUmY6BwBYdccGe9rDmGK). Pembagian MASTER 3 Des 22:2x: MILKYBOOK pegang kontrak + BE;
 FE tahap 1 = KEPALA FE, stub WAJIB dari kontrak ini (STUB-DARI-BE).
 
@@ -130,10 +130,17 @@ Gagal di tengah = berhenti; langkah sukses TIDAK dibatalkan diam-diam (master ya
 balasan `{"status": "sebagian", "selesai": [...], "gagal": {...}}`; ulangi Setuju melanjutkan dari langkah gagal (idempoten).
 200 → `{"status": "selesai", "faktur": {"id", "nomor", "teks": "Draf faktur tersimpan · FB-2612-0031"}, "urungkan_sampai": "<ISO +8 dtk>"}`.
 
+**Syarat MASTER 3 Des (Setuju sekali):** hanya di balik `milkybook_draf_v5`; jalur flag MATI tetap gold reference 30 Nov (kartu vendor/barang sendiri).
+Amplop WAJIB `akan_dibuat: {"teks": "Akan dibuat: Pemasok baru Knitto Cabang Holis · Barang baru CVC Pique Hexagon 24s Navy, Krah CVC Pique 24s Navy", "pemasok": [...], "barang": [...]}`
+(teks server; panel menampilkannya sebelum Setuju; null bila tak ada yang baru). Idempoten per kunci draf (bukan per kartu): ulang Setuju 2× = 1 pemasok, 1 barang, 1 faktur
+(uji PG) + sabotase duplikat (kunci per kartu/acak) → uji MERAH.
+
 ## 8. Urungkan — `POST /api/milkybook/v2/draf-tinjau/{kartu_id}/urungkan`
 
 Hanya sebelum `urungkan_sampai` dan hanya bila faktur masih DRAF tanpa turunan: hapus draf faktur lewat endpoint hapus draf yang ada
 (draf boleh dihapus). Master pemasok/barang baru TIDAK dihapus (ikut Accurate: master tetap). Lewat batas → 409 `URUNGKAN_LEWAT`.
+**Syarat MASTER 3 Des:** aksi PENGGUNA atas drafnya; hanya status DRAF tanpa jurnal (selain itu 409 `URUNGKAN_BUKAN_DRAF`); hanya pembuat draf ATAU peran
+berizin hapus faktur (permission yang sama dengan hapus draf faktur; selain itu 403); jejak audit (milkybook audit + riwayat dokumen) tercatat.
 
 ## 9. Pengingat (TAHAP 3, bukan v1)
 
