@@ -77,7 +77,7 @@ async def main():
 
     tx = c.transaction(); await tx.start()
     try:
-        for f in ("kasbank_berulang_v1", "kasbank_setor_v1"):
+        for f in ("kasbank_berulang_v1", "kasbank_setor_v1", "kasbank_multibaris_v1"):
             await c.execute("INSERT INTO tenant_features (tenant_id, feature, enabled) VALUES ($1, $2, true) ON CONFLICT (tenant_id, feature) DO UPDATE SET enabled = true", T, f)
         await jurnal(A["coa_id"], modal, 50_000_000, "UJI-E-MODAL", "MANUAL")
 
@@ -121,7 +121,8 @@ async def main():
                 "E2: baris setoran uji: bank, penampung, 2 item, 500000, Disetor", str(baru))
         else:
             cek(False, "E2: ekspor/daftar setoran", f"{re_} {rl}")
-        await coba(BD.batal(req(adm), uuid.UUID(hb["data"]["id"]), BD.BatalSetor(reason="UJI")))
+        if rb == "OK":
+            await coba(BD.batal(req(adm), uuid.UUID(hb["data"]["id"]), BD.BatalSetor(reason="UJI")))
         re2, he2 = await coba(BD.ekspor(req(adm), format="csv"))
         dibatal = next((row for row in baca_csv(he2)[1:] if row[7] == "UJI setoran ekspor"), None) if re2 == "OK" else None
         cek(dibatal is not None and dibatal[6] == "Dibatalkan", "E2: setoran di-void tampil 'Dibatalkan' (tetap di daftar)", str(dibatal))
