@@ -62,7 +62,7 @@ async def main():
     from app.schemas.receive_payments import GiroPenerimaanInput
     body = NS(giro=GiroPenerimaanInput(nomor="UJI-GR-003", tanggal_jatuh_tempo=date(2026,12,20), bank="BCA"), total_amount=Decimal("5000"),
               customer_id=None, customer_name="Toko", payment_date=date(2026,12,3), notes=None)
-    cid = await catat_lembar_giro(c, ctx, body, rp, "RCV-U1", jr)
+    cid = await catat_lembar_giro(c, ctx, body, rp, "RCV-U1", st["clear_journal_id"])  # jurnal nyata apa pun (FK)
     lembar = await c.fetchrow("SELECT * FROM cheques WHERE id=$1", uuid.UUID(cid))
     async with c.transaction():
         await GA.tandai_tolak(c, lembar, "Dana kurang", date(2026,12,4), None)
