@@ -95,6 +95,8 @@ class _C:
         raise AssertionError(q[:60])
 
     async def fetchval(self, q, *a):
+        if "tenant_features" in q:  # butir 26: flag saldo-minus (kueri baca); MATI = perilaku lama
+            return False
         if "employee_advance_balance" in q:
             return Decimal("500000.00")
         if "SUM(amount)" in q and "employee_advance_movements" in q:

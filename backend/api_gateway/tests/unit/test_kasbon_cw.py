@@ -83,6 +83,8 @@ class _C:
             self.tulis.append(s[:40])
 
     async def fetchval(self, q, *a):
+        if "tenant_features" in q:  # butir 26: flag saldo-minus (kueri baca); MATI = perilaku lama
+            return False
         s = " ".join(q.split())
         self.q.append(s)
         if "generate_employee_advance_number" in s:
