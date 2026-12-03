@@ -83,7 +83,7 @@ def test_tulis_cair_jurnal_mutasi_bank_dan_status():
 
 @pytest.mark.parametrize("lembar,alasan,kode", [
     (LEMBAR, " ", "GIRO_ALASAN_WAJIB"),
-    ({**LEMBAR, "status": "cleared"}, "kosong", "GIRO_SUDAH_CAIR"),
+    ({**LEMBAR, "status": "cleared", "bank_account_id": None, "clear_journal_id": None}, "kosong", "GIRO_CAIR_TIDAK_LENGKAP"),
     ({**LEMBAR, "status": "bounced"}, "kosong", "GIRO_STATUS_TIDAK_SAH"),
 ])
 def test_rencana_tolak_blok(lembar, alasan, kode):
@@ -95,13 +95,15 @@ def test_tolak_lewat_penulis_void_yang_ada_tanpa_jurnal_piutang_baru():
     t = inspect.getsource(CH.tolak_giro)
     assert "RP._tulis_void_pembayaran(" in t and 'f"RECEIVE_PAYMENT_VOID:{ref}"' in t
     assert t.index("RECEIVE_PAYMENT_VOID") < t.index("_rencana_tolak_lengkap(")
-    assert "INSERT INTO journal" not in inspect.getsource(GA) and "create_journal_entry" not in t
+    assert "INSERT INTO journal" not in inspect.getsource(GA)
+    # B1d-a: satu-satunya jurnal baru di jalur tolak = pengembalian bank (Giro/Bank), tanpa baris piutang
+    assert t.count("create_journal_entry") == 1 and "GA.tulis_balik_cair(" in t
     assert "_rencana_void_pembayaran(" in inspect.getsource(CH._rencana_tolak_lengkap)
 
 
 def test_void_penerimaan_giro_cair_diblok_dan_lembar_ikut_batal():
     k = inspect.getsource(RP._rencana_void_pembayaran)
-    assert 'if payment.get("payment_method") == "giro":' in k and "blok_void_penerimaan_giro(" in k
+    assert 'if payment.get("payment_method") == "giro" and not giro_cair_dibalik:' in k and "blok_void_penerimaan_giro(" in k
     assert "batalkan_lembar_bila_void(" in inspect.getsource(RP._tulis_void_pembayaran)
 
     class C:

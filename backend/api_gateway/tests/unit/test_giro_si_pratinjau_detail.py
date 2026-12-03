@@ -47,7 +47,7 @@ def test_kode_giro_diteruskan_ke_blok_pratinjau():
     (B1A, "giro", True, {"cairkan": True, "tolak": True}),
     (B1A, "giro", False, {}),
     ({**B1A, "reference_type": None}, "giro", True, {}),  # giro lama
-    ({**B1A, "status": "cleared"}, "giro", True, {"cairkan": False, "tolak": False}),
+    ({**B1A, "status": "cleared"}, "giro", True, {"cairkan": False, "tolak": True}),  # B1d-a: cair boleh ditolak
     ({**B1A, "status": "bounced"}, "giro", True, {"cairkan": False, "tolak": False}),
     (B1A, "bank_transfer", True, {}),
     ({**B1A, "cheque_type": "issued"}, "giro", True, {}),
