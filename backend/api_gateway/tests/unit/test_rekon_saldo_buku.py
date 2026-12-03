@@ -18,8 +18,7 @@ class _Conn:
 
     async def fetch(self, sql, *a):
         self.sql.append(sql)
-        return [{"id": "r1", "name": "BCA", "account_number": "1", "current_balance": Decimal("-108861122"),
-                 "ledger_balance": Decimal("-108912970.50"), "last_reconciled_date": None, "last_reconciled_balance": None,
+        return [{"id": "r1", "name": "BCA", "account_number": "1", "ledger_balance": Decimal("-108912970.50"), "last_reconciled_date": None, "last_reconciled_balance": None,
                  "active_session_id": None, "active_session_status": None}]
 
 
@@ -48,7 +47,7 @@ def test_daftar_rekon_kirim_saldo_buku(monkeypatch):
     monkeypatch.setattr(BR, "get_user_context", lambda r: {"tenant_id": "t"})
     out = asyncio.run(BR.list_accounts(object(), needs_reconciliation=None))
     a = out["data"][0]
-    assert a["ledger_balance"] == -108912970.5 and a["saldo_text"] and a["current_balance"] == -108861122
+    assert a["ledger_balance"] == -108912970.5 and a["saldo_text"] and a["current_balance"] == a["ledger_balance"]
     assert SR.lateral_saldo_buku("$1") in c.sql[0] and "is_effective_journal(je.id)" in c.sql[0]
     AccountSummary(**a)
 
@@ -57,5 +56,5 @@ def test_satu_definisi_dipakai_kedua_rute():
     assert inspect.getsource(BA).count("SR.lateral_saldo_buku(") == 4
     assert "COALESCE(SUM(jl.debit) - SUM(jl.credit), 0) AS ledger_balance" not in inspect.getsource(BA)
     src = inspect.getsource(BR.list_accounts)
-    assert "SR.lateral_saldo_buku('$1')" in src and "je.status='POSTED') as current_balance" not in src
+    assert "ba.current_balance" not in src and "SR.lateral_saldo_buku('$1')" in src and "je.status='POSTED') as current_balance" not in src
     assert '"ledger_balance": float(row["ledger_balance"] or 0)' in src

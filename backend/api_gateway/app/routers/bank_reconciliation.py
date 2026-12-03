@@ -123,7 +123,6 @@ async def list_accounts(
                     ba.id,
                     ba.account_name as name,
                     ba.account_number,
-                    ba.current_balance AS current_balance,  -- cache DEPRECATED, dikirim hanya untuk kompatibilitas
                     COALESCE(lb.ledger_balance, 0) AS ledger_balance,  -- SATU definisi dgn /bank-accounts (saldo_rekening)
                     (
                         SELECT rs.statement_date
@@ -187,7 +186,7 @@ async def list_accounts(
                         "id": str(row["id"]),
                         "name": row["name"],
                         "account_number": row["account_number"],
-                        "current_balance": float(row["current_balance"] or 0),
+                        "current_balance": float(row["ledger_balance"] or 0),  # nama lama (kompatibilitas) = saldo buku yang SAMA
                         "ledger_balance": float(row["ledger_balance"] or 0),
                         "saldo_text": uang_text(row["ledger_balance"]),
                         "last_reconciled_date": str(last_recon) if last_recon else None,
