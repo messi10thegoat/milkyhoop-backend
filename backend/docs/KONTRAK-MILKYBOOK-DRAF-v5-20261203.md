@@ -1,0 +1,156 @@
+# KONTRAK MILKYBOOK-DRAF-v5 — draf terstruktur Tinjau (pembelian dari nota)
+
+Status: RANCANGAN v1 (MILKYBOOK, 3 Des 2026). Putusan pemilik LANGSUNG 3 Des ±22:1x ("ok, ikut saranmu saja") atas prototipe v5
+(artefak https://claude.ai/artifact/5dKUmY6BwBYdccGe9rDmGK). Pembagian MASTER 3 Des 22:2x: MILKYBOOK pegang kontrak + BE;
+FE tahap 1 = KEPALA FE, stub WAJIB dari kontrak ini (STUB-DARI-BE).
+
+Flag tenant: `milkybook_draf_v5` (BARU, gelap). Absen = alur kartu lama persis (`dokumen-kartu/1` + kartu vendor/barang baru terpisah).
+
+## 0. Prinsip (tidak boleh dilanggar)
+
+1. **Satu sumber**: panel Tinjau dan obrolan membaca/menulis DRAF YANG SAMA di server. FE tak menyimpan salinan yang dihitung sendiri.
+2. **Angka dari server**: total, subtotal, pajak, selisih terhadap total nota, saran harga, dan jurnal rencana dihitung server
+   (penentu uang = `POST /api/bills/calculate` yang sama dengan form FE + pemetaan akun yang sama dengan posting). FE NOL rumus uang.
+3. **Hasil baca nota = USULAN**, bukan angka buku. Isian yang tak terbaca = `null` + masuk `perlu_diisi[]` — TIDAK ditebak diam-diam.
+4. **Pagar (a) saran harga**: hanya `saran[]` yang harus DIKLIK pengguna (aksi `pakai_saran`); server tak pernah mengisi harga dari saran sendiri.
+5. **Pagar (b) jenis barang lama**: `dicatat_sebagai` untuk barang yang SUDAH ADA di master = `terkunci: true`; ubah → galat
+   `JENIS_BARANG_LAMA` (409), nol tulis. Pilihan bebas HANYA untuk barang baru. Uji + sabotase WAJIB (MASTER).
+6. **Hanya DRAF faktur** (sama dengan paket pembelian kini): nol jurnal/stok sampai faktur diposting lewat alur yang ada.
+7. Ikut Accurate/QuickBooks bila ragu (putusan pemilik 2 Des 20:15).
+
+## 1. Amplop `draf-tinjau/1`
+
+Dikirim di kartu Tinjau (`Kartu.amplop`, ADITIF di samping `dokumen-kartu/1`) dan di `GET /api/milkybook/v2/draf-tinjau/{kartu_id}`.
+
+```jsonc
+{
+  "skema": "draf-tinjau/1",
+  "jenis": "faktur_pembelian",
+  "kartu_id": "hex",                 // berubah tiap ubah (kartu lama BASI, aturan kartu.py)
+  "versi": 3,                        // konkurensi optimistis; ubah membawa versi yang dibaca → basi = 409 VERSI_BASI
+  "judul": "Faktur pembelian",
+  "sub": "Knitto Cabang Holis · 3 Des 2026",          // teks server
+  "lampiran": [{"id": "lmp_1", "nama": "nota-knitto.jpg", "jenis": "gambar", "url": "/api/milkybook/v2/lampiran/lmp_1"}],
+  "dokumen": {                                         // isian dokumen; tiap isian = Isian (§2)
+    "pemasok":     {"nilai": {"id": "uuid|null", "nama": "Knitto Cabang Holis", "baru": false}, ...},
+    "no_nota":     {"nilai": "OH031226189", ...},
+    "tanggal":     {"nilai": "2026-12-03", "teks": "3 Des 2026", ...},
+    "jatuh_tempo": {"nilai": "2026-12-03", "teks": "3 Des 2026", ...},
+    "pajak":       {"nilai": "tanpa", "pilihan": [{"nilai": "tanpa", "label": "Tanpa faktur pajak"}, {"nilai": "ppn11", "label": "PPN 11%"}], ...}
+  },
+  "baris": [ /* Baris (§3) */ ],
+  "perlu_diisi": [{"path": "baris[2].harga", "tanya": "Berapa harga Krah per kg?", "saran": [ /* Saran (§4) */ ]}],
+  "angka": {                                           // SEMUA dari server
+    "subtotal": {"nilai": 2667000, "teks": "Rp 2.667.000"},
+    "pajak":    {"nilai": 0, "teks": "Rp 0"},
+    "total":    {"nilai": 2667000, "teks": "Rp 2.667.000"},
+    "total_nota": {"nilai": 2821980, "teks": "Rp 2.821.980"},   // hasil baca; null bila tak terbaca
+    "selisih_nota": {"nilai": -154980, "teks": "Rp 154.980", "keterangan": "Belum termasuk Krah"}  // null bila total_nota null
+  },
+  "jurnal_rencana": {                                  // §5
+    "seimbang": false,
+    "keterangan": "Baris Krah masuk setelah harganya diisi.",
+    "baris": [{"akun": {"kode": "1-1400", "nama": "Persediaan barang"}, "debit": {"nilai": 2667000, "teks": "Rp 2.667.000"}, "kredit": null},
+              {"akun": {"kode": "2-1100", "nama": "Utang usaha · Knitto Cabang Holis"}, "debit": null, "kredit": {"nilai": 2667000, "teks": "Rp 2.667.000"}}]
+  },
+  "siap_simpan": false,                                // = perlu_diisi kosong ∧ tak ada galat blok
+  "blok": [{"kode": "HARGA_KOSONG", "pesan": "Isi harga Krah dulu", "path": "baris[2].harga"}],
+  "peringatan": [{"kode": "NOTA_GANDA", "pesan": "...", "tingkat": "blok|peringatan|info"}]   // pagar BUG-492 tetap
+}
+```
+
+## 2. Isian
+
+```jsonc
+{ "nilai": <tipe>, "teks": "teks tampil server", "asal": "nota|master|pengguna|bawaan",
+  "yakin": "tinggi|rendah",          // rendah → FE boleh menandai; bukan angka buku
+  "sorot": {"lampiran_id": "lmp_1", "kotak": [x, y, w, h]} | null,   // posisi di gambar nota (0..1). Tahap 3; null boleh
+  "diubah": false }                  // true sesudah pengguna menimpa (panel atau obrolan)
+```
+
+## 3. Baris
+
+```jsonc
+{ "path": "baris[1]",
+  "barang": {"nilai": {"id": "uuid|null", "nama": "CVC Pique Hexagon 24s Navy", "baru": true}, "asal": "nota", ...},
+  "pendek": "CVC Pique",                               // label ringkas server (kartu "Satu hal lagi")
+  "qty":   {"nilai": 13, "teks": "13", ...}, "satuan": "kg",
+  "harga": {"nilai": 120000 | null, "teks": "Rp 120.000" | "—", ...},
+  "jumlah": {"nilai": 1560000 | null, "teks": "Rp 1.560.000" | "—"},   // server
+  "dicatat_sebagai": {
+     "nilai": "persediaan|non_inventory_kirim|non_inventory|biaya",
+     "pilihan": [{"nilai": "persediaan", "label": "Barang persediaan (stok & HPP)"}, {"nilai": "non_inventory_kirim", "label": "Non-inventory · bisa dikirim"},
+                 {"nilai": "non_inventory", "label": "Non-inventory · tidak dikirim"}, {"nilai": "biaya", "label": "Langsung biaya (bahan habis pakai)"}],
+     "terkunci": false,              // true ⇔ barang.baru == false (PAGAR b)
+     "alasan": "Kain dibeli untuk produksi → lazimnya persediaan (pola Accurate)."   // dari agen; teks pendek
+  } }
+```
+
+Pemetaan `dicatat_sebagai` → master barang baru (ikut aturan Items yang ada; "Bisa dikirim" non-inventory DIPERTAHANKAN, putusan 29 Nov BUG-460):
+`persediaan` → item_type inventory · `non_inventory_kirim` → non_inventory + bisa dikirim · `non_inventory` → non_inventory tanpa kirim ·
+`biaya` → non_inventory + akun beban kategori (akun dari resolve akun yang sama dengan posting; bukan pilihan bebas FE).
+
+## 4. Saran (pagar a)
+
+```jsonc
+{ "id": "sar_1", "path": "baris[2].harga", "nilai": 126000, "teks": "Pakai Rp 126.000",
+  "dasar": "dihitung dari sisa total nota" }
+```
+Hanya dibuat bila TEPAT satu harga kosong dan `total_nota` terbaca: `(total_nota − Σ jumlah lain − pajak) / qty`, dibulatkan rupiah (pembulatan ikut Accurate, putusan 4 Nov).
+Diterapkan HANYA lewat aksi `pakai_saran` (§6). Tak pernah otomatis.
+
+## 5. Jurnal rencana
+
+Dibentuk server dari: akun per baris = akun yang AKAN dipakai posting faktur (barang lama: akun barang di master; barang baru: dari `dicatat_sebagai`
+→ resolve akun kategori), PPN masukan bila pajak, kredit Utang usaha pemasok. Baris tanpa harga tidak dijurnal + `keterangan`. Sifat: PRATINJAU
+(tak ditulis); jurnal sungguhan tetap lahir saat posting lewat alur yang ada (Iron Law: angka journal-derived dari posting, bukan dari draf).
+
+## 6. Aksi ubah — `POST /api/milkybook/v2/draf-tinjau/{kartu_id}/ubah`
+
+Badan: `{"versi": 3, "ubah": [Ubah, ...], "sumber": "panel|obrolan"}` → 200 amplop BARU (kartu_id baru, versi+1) | 409 `VERSI_BASI` | 409 `JENIS_BARANG_LAMA` | 422 galat kolom `[{path, pesan}]`.
+
+```jsonc
+{"op": "set", "path": "baris[2].harga", "nilai": 126000}
+{"op": "set", "path": "baris[1].dicatat_sebagai", "nilai": "biaya"}      // barang lama → 409 JENIS_BARANG_LAMA (pagar b)
+{"op": "set", "path": "dokumen.jatuh_tempo", "nilai": "2027-01-02"}
+{"op": "pakai_saran", "saran_id": "sar_1"}                                // pagar a
+```
+Obrolan ("harga krah 126 ribu", "jatuh tempo 30 hari", "pakai PPN") → agen memanggil tool `ubah_draf` dengan Ubah[] yang SAMA → endpoint yang sama.
+Balasan agen ringkas (≤2 kalimat) + panel menerima amplop baru (event `draf_diubah` di aliran percakapan).
+Setiap ubah = pratinjau ulang `/bills/calculate` (angka §1 dihitung ulang).
+
+## 7. Setuju — `POST /api/milkybook/v2/draf-tinjau/{kartu_id}/setuju`
+
+Badan `{"versi": n}`. Syarat `siap_simpan`. Urutan server (masing-masing idempoten, kunci dari kartu):
+1. pemasok baru → `POST /api/vendors` (pratinjau + idem) ;
+2. tiap barang baru → buat barang (item_type dari `dicatat_sebagai`, idem) ;
+3. faktur → `POST /api/bills/v2` status `draft` (pagar nota ganda BUG-492 di bawah kunci tulis) ;
+4. lampirkan nota (`POST /api/bills/{id}/attachments`).
+Gagal di tengah = berhenti; langkah sukses TIDAK dibatalkan diam-diam (master yang sudah dibuat tetap ada, sama dengan alur kini);
+balasan `{"status": "sebagian", "selesai": [...], "gagal": {...}}`; ulangi Setuju melanjutkan dari langkah gagal (idempoten).
+200 → `{"status": "selesai", "faktur": {"id", "nomor", "teks": "Draf faktur tersimpan · FB-2612-0031"}, "urungkan_sampai": "<ISO +8 dtk>"}`.
+
+## 8. Urungkan — `POST /api/milkybook/v2/draf-tinjau/{kartu_id}/urungkan`
+
+Hanya sebelum `urungkan_sampai` dan hanya bila faktur masih DRAF tanpa turunan: hapus draf faktur lewat endpoint hapus draf yang ada
+(draf boleh dihapus). Master pemasok/barang baru TIDAK dihapus (ikut Accurate: master tetap). Lewat batas → 409 `URUNGKAN_LEWAT`.
+
+## 9. Pengingat (TAHAP 3, bukan v1)
+
+`tawaran_pengingat` di respons Setuju: `{"teks": "Jatuh tempo hari ini. Mau diingatkan?", "pilihan": [{"id": "rem_besok", "label": "Ingatkan besok 09.00 bila belum lunas"}]}`.
+Penjadwal notifikasi BE = unit sendiri.
+
+## 10. Uji wajib (BE)
+
+- Pagar b: ubah `dicatat_sebagai` barang lama → 409 + nol tulis (uji PG) · sabotase: hapus cek `terkunci` → uji MERAH.
+- Pagar a: amplop tak pernah mengisi `harga` dari saran tanpa aksi `pakai_saran` · sabotase: auto-isi saran → MERAH.
+- Angka: total/selisih/jurnal = keluaran `/bills/calculate` + resolve akun (bukan rumus paket) · sabotase: jumlah dihitung paket → MERAH.
+- Versi basi → 409; ubah dari obrolan dan panel menghasilkan amplop identik untuk Ubah[] yang sama.
+- Setuju sebagian + ulang = idempoten (tak ada vendor/barang/faktur ganda).
+- Eval agen (langganan): kacau-12 + penawaran-25 tanpa regresi; kasus baru: "harga krah 126 ribu", "jumlah cotton 10", "jatuh tempo 30 hari",
+  "pakai PPN", "catat kain sebagai biaya" (barang lama → agen menjelaskan terkunci, tanpa tulis).
+
+## 11. Untuk FE (tahap 1)
+
+Stub WAJIB dari amplop §1–§4 apa adanya (STUB-DARI-BE: berkas kontrak ini @sha + kode BE sesudah LIVE). Sebelum BE LIVE, FE tahap 1 boleh memakai
+`dokumen-kartu/1` + pratinjau yang ada untuk tata letak (panel kanan, chatbox thumbnail, lembar bawah HP); medan v5 di balik flag `milkybook_draf_v5`.
