@@ -40,6 +40,7 @@ import io
 from decimal import Decimal
 
 from ..services import teks_galat as tg
+from ..services import kasbank_rekon_laporan as KRL
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.bank_reconciliation import (
     CreateSessionRequest,
@@ -2255,6 +2256,34 @@ async def get_session_summary(request: Request, session_id: UUID):
     except Exception as e:
         logger.error(f"Error getting session summary: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to get session summary")
+
+
+@router.get("/sessions/{session_id}/report")
+async def get_session_report(request: Request, session_id: UUID, format: Literal["json", "csv"] = Query("json")):
+    """C3-laporan: Laporan Rekonsiliasi Bank (saldo koran + dalam perjalanan - belum cair = disesuaikan vs buku). READ ONLY."""
+    from fastapi.responses import Response
+
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(f"SET app.tenant_id = '{ctx['tenant_id']}'")
+        tid = ctx["tenant_id"]
+        s = await conn.fetchrow(
+            """SELECT rs.account_id, rs.status, rs.statement_date, rs.statement_end_date, rs.statement_ending_balance, ba.account_name, ba.coa_id
+               FROM reconciliation_sessions rs JOIN bank_accounts ba ON ba.id = rs.account_id WHERE rs.id = $1 AND rs.tenant_id = $2""",
+            session_id, tid)
+        if not s:
+            raise HTTPException(status_code=404, detail="Session not found")
+        akhir = s["statement_end_date"]
+        buku = await conn.fetchval(KRL.SQL_BUKU, s["coa_id"], tid, akhir)
+        belum = await conn.fetch(KRL.SQL_BELUM_CAIR, s["coa_id"], s["account_id"], tid, akhir)
+        cocok = await conn.fetch(KRL.SQL_TERCOCOK, session_id, tid)
+        tak = await conn.fetch(KRL.SQL_TAK_COCOK, session_id, tid)
+    lap = KRL.susun(dict(s), buku, belum, cocok, tak)
+    if format == "csv":
+        return Response(KRL.csv_dari(lap), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="rekonsiliasi-{akhir}.csv"'})
+    return {"success": True, "data": lap}
 
 
 @router.post("/sessions/{session_id}/agentic-reconcile")
