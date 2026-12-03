@@ -36,6 +36,22 @@ ATTACHMENT_ALLOWED_TYPES = frozenset(
 )
 
 
+# Foto HEIC/HEIF: lampiran (simpan/unduh) tetap diterima, tetapi pembaca dokumen
+# (chat dokumen/OCR) tak bisa memprosesnya: pillow-heif tak ada di image prod dan
+# vendor vision menolak byte HEIC mentah. Pembaca menolak ramah (415) memakai
+# pesan ini; daftar tipe yang DIIKLANKAN ke pengguna tidak lagi menyebut HEIC.
+PESAN_HEIC_TOLAK = "Foto HEIC belum bisa dibaca di sini. Gunakan PDF, JPG, PNG, atau WebP."
+_HEIC_EKSTENSI = (".heic", ".heif")
+_HEIC_TIPE = frozenset({"image/heic", "image/heif"})
+
+
+def adalah_heic(nama: str | None, content_type: str | None) -> bool:
+    """True bila berkas HEIC/HEIF menurut ekstensi ATAU content_type klien."""
+    return (nama or "").lower().endswith(_HEIC_EKSTENSI) or (
+        (content_type or "").lower() in _HEIC_TIPE
+    )
+
+
 def enforce_attachment_limits(content_length: int, content_type: str | None) -> None:
     """Tolak 400 bila tipe tak sah atau ukuran > batas. Pesan seragam di semua jalur.
 
@@ -46,7 +62,7 @@ def enforce_attachment_limits(content_length: int, content_type: str | None) -> 
             status_code=400,
             detail=(
                 f"Jenis berkas {content_type} tidak didukung. Gunakan gambar "
-                "(JPEG/PNG/GIF/WebP/HEIC), PDF, Word, Excel, atau teks/CSV."
+                "(JPEG/PNG/GIF/WebP), PDF, Word, Excel, atau teks/CSV."
             ),
         )
     if content_length > ATTACHMENT_MAX_BYTES:
@@ -186,7 +202,7 @@ async def hitung_lampiran_tersedia(conn, tenant_id: str, entity_type: str, entit
 # --------------------------------------------------------------------------
 PESAN_GALAT_LAMPIRAN = {
     "tipe_ditolak": (
-        "Jenis berkas tidak didukung. Gunakan gambar (JPG/PNG/WebP/GIF/HEIC), "
+        "Jenis berkas tidak didukung. Gunakan gambar (JPG/PNG/WebP/GIF), "
         "PDF, Word, Excel, atau teks/CSV."
     ),
     "kosong": "Berkas kosong.",

@@ -26,7 +26,7 @@ FINANCIAL_SIGNAL_WORDS = {
     "proses", "input", "catat", "record", "posting", "post",
 }
 
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 DOCUMENT_EXTENSIONS = {".pdf"}
 DATA_EXTENSIONS = {".csv", ".xlsx", ".xls", ".ofx"}
 
@@ -34,7 +34,7 @@ RECON_KEYWORDS = {"rekon", "rekonsiliasi", "reconciliation", "reconcile"}
 
 # Allowed MIME types for pipeline (same as document_intake.py)
 PIPELINE_MIME_TYPES = {
-    "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
+    "image/jpeg", "image/png", "image/webp",
     "application/pdf",
 }
 

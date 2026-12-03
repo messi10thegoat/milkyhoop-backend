@@ -339,12 +339,11 @@ UPLOAD_ALLOWED_EXTENSIONS = {
     ".jpeg",
     ".png",
     ".webp",
-    ".heic",
-    ".heif",
 }
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 VISION_MAX_DIMENSION = 1024  # Max px on longest side for vision API
 
+from ..attachment_limits import PESAN_HEIC_TOLAK, adalah_heic  # noqa: E402
 from ..utils.chat_file_path import (  # noqa: E402
     ambil_objek_unggahan,
     isi_atau_none,
@@ -444,6 +443,9 @@ async def _validate_upload_files(files: List[UploadFile]) -> List[str]:
 
     for f in files:
         ext = os.path.splitext(f.filename or "")[1].lower()
+        if adalah_heic(f.filename, f.content_type):
+            errors.append(f"'{f.filename}': {PESAN_HEIC_TOLAK}")
+            continue
         if ext not in UPLOAD_ALLOWED_EXTENSIONS:
             allowed = ", ".join(sorted(UPLOAD_ALLOWED_EXTENSIONS))
             errors.append(
