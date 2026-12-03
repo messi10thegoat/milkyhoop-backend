@@ -42,6 +42,8 @@ from decimal import Decimal
 from ..services import teks_galat as tg
 from ..services import kasbank_rekon_laporan as KRL
 from ..utils.tanggal_tenant import tanggal_dokumen
+from ..services import saldo_rekening as SR
+from ..services.teks_giro_anggaran import uang_text
 from ..schemas.bank_reconciliation import (
     CreateSessionRequest,
     AccountsListResponse,
@@ -116,12 +118,13 @@ async def list_accounts(
             await conn.execute(f"SET app.tenant_id = '{ctx['tenant_id']}'")
 
             rows = await conn.fetch(
-                """
+                f"""
                 SELECT
                     ba.id,
                     ba.account_name as name,
                     ba.account_number,
-                    (SELECT COALESCE(SUM(jl.debit)-SUM(jl.credit),0) FROM journal_lines jl JOIN journal_entries je ON je.id=jl.journal_id WHERE jl.account_id=ba.coa_id AND je.status='POSTED') as current_balance,
+                    ba.current_balance AS current_balance,  -- cache DEPRECATED, dikirim hanya untuk kompatibilitas
+                    COALESCE(lb.ledger_balance, 0) AS ledger_balance,  -- SATU definisi dgn /bank-accounts (saldo_rekening)
                     (
                         SELECT rs.statement_date
                         FROM reconciliation_sessions rs
@@ -157,6 +160,7 @@ async def list_accounts(
                         LIMIT 1
                     ) as active_session_status
                 FROM bank_accounts ba
+                {SR.lateral_saldo_buku('$1')}
                 WHERE ba.tenant_id = $1
                   AND ba.is_active = true
                 ORDER BY ba.account_name
@@ -183,7 +187,9 @@ async def list_accounts(
                         "id": str(row["id"]),
                         "name": row["name"],
                         "account_number": row["account_number"],
-                        "current_balance": row["current_balance"] or 0,
+                        "current_balance": float(row["current_balance"] or 0),
+                        "ledger_balance": float(row["ledger_balance"] or 0),
+                        "saldo_text": uang_text(row["ledger_balance"]),
                         "last_reconciled_date": str(last_recon) if last_recon else None,
                         "last_reconciled_balance": row["last_reconciled_balance"],
                         "statement_balance": None,

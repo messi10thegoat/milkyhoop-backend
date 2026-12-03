@@ -161,7 +161,9 @@ class AccountSummary(BaseModel):
     id: str
     name: str
     account_number: Optional[str] = None
-    current_balance: int
+    current_balance: float = 0  # cache DEPRECATED (kompatibilitas); pakai ledger_balance
+    ledger_balance: float = 0  # saldo buku jurnal efektif, SAMA dgn /bank-accounts
+    saldo_text: Optional[str] = None
     last_reconciled_date: Optional[str] = None
     last_reconciled_balance: Optional[int] = None
     statement_balance: Optional[int] = None
