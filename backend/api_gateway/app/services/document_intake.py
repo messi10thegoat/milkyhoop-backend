@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import asyncpg
 from fastapi import UploadFile
 
+from ..attachment_limits import PESAN_HEIC_TOLAK, adalah_heic
 from ..utils.chat_file_path import kunci_unggahan, simpan_objek_unggahan
 from .storage_service import get_storage_service
 
@@ -29,13 +30,15 @@ ALLOWED_MIME_TYPES = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
-    "image/heic": ".heic",
-    "image/heif": ".heif",
     "application/pdf": ".pdf",
 }
 
 MAX_FILE_SIZE = 15 * 1024 * 1024  # 15 MB per file
 MAX_FILES_PER_BATCH = 20
+
+
+class TipeBerkasDitolak(ValueError):
+    """Berkas HEIC/HEIF: router memetakan ke 415 dengan pesan ramah."""
 
 
 class DocumentIntakeService:
@@ -82,6 +85,8 @@ class DocumentIntakeService:
                 )
 
             mime = f.content_type or "application/octet-stream"
+            if adalah_heic(f.filename, mime):
+                raise TipeBerkasDitolak(PESAN_HEIC_TOLAK)
             if mime not in ALLOWED_MIME_TYPES:
                 allowed = ", ".join(ALLOWED_MIME_TYPES.keys())
                 raise ValueError(

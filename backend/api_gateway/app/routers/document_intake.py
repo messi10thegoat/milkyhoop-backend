@@ -25,7 +25,7 @@ from ..schemas.document_intake import (
     ReviewQueueResponse,
     UploadDocumentIntakeResponse,
 )
-from ..services.document_intake import DocumentIntakeService
+from ..services.document_intake import DocumentIntakeService, TipeBerkasDitolak
 from ..services.policy_engine_client import anggota_aktif
 
 logger = logging.getLogger(__name__)
@@ -262,7 +262,7 @@ async def upload_documents(
     """
     Upload one or more financial documents for AI processing.
 
-    Accepts images (JPEG, PNG, WebP, HEIC) and PDFs.
+    Accepts images (JPEG, PNG, WebP) and PDFs. HEIC/HEIF -> 415 ramah.
     Files are deduplicated by SHA-256 hash.
     Returns batch ID for tracking processing status.
     """
@@ -285,6 +285,8 @@ async def upload_documents(
             documents=[_doc_data(r) for r in doc_rows],
             message=f"{len(doc_rows)} document(s) queued for processing",
         )
+    except TipeBerkasDitolak as e:
+        raise HTTPException(status_code=415, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
