@@ -86,15 +86,75 @@ async def test_kartu_v5_amplop_angka_server_pagar_b_dan_akan_dibuat():
     assert a["perlu_diisi"][0]["saran"] and b1["harga"]["nilai"] is None
 
 
-async def test_setuju_v5_belum_tersedia_nol_tulis():
-    p, s, be, kartu = await _kartu()
+async def _setuju(p, s, be, kartu_id):
     tok = aliran.pasang(aliran.Aliran())
     try:
-        ev = await p.setujui(s, kartu[0]["kartu_id"], be, NYALA)
+        return await p.setujui(s, kartu_id, be, NYALA)
     finally:
         aliran.lepas(tok)
-    assert not [c for c in be.panggilan if c["jalur"] == "/api/bills/v2"]
-    assert "SETUJU_V5_BELUM" in json.dumps(ev)
+
+
+def _tulis(be, jalur):
+    return [c for c in be.panggilan if c["metode"] == "POST" and c["jalur"] == jalur]
+
+
+async def test_setuju_v5_belum_siap_harga_kosong_nol_tulis():
+    p, s, be, kartu = await _kartu()
+    ev = await _setuju(p, s, be, kartu[0]["kartu_id"])
+    assert ev[0]["kode"] == "BELUM_SIAP" and not _tulis(be, "/api/items") and not _tulis(be, "/api/bills/v2")
+    assert s.kartu[kartu[0]["kartu_id"]].status.value == "menunggu"
+
+
+async def _siap(baru_pemasok=False, be=None):
+    draf = {**DRAF, "pemasok": {"nama": "Knitto Cabang Holis"}} if baru_pemasok else DRAF
+    be = be or be_v5()
+    be.rute[("POST", "/api/items")] = JawabanBE(201, {"success": True, "data": {"id": "brg-baru"}})
+    be.rute[("POST", "/api/vendors")] = JawabanBE(201, {"success": True, "data": {"id": "vnd-baru"}})
+    p, s, be, kartu = await _kartu(draf, be)
+    ev = await _ubah(p, s, be, kartu[0]["kartu_id"], {"versi": 1, "ubah": [{"op": "set", "path": "baris[1].harga", "nilai": 126000}]})
+    return p, s, be, next(e for e in ev if e.get("jenis") == "kartu")["kartu_id"]
+
+
+async def test_setuju_berlangkah_barang_baru_lalu_faktur_kunci_per_draf():
+    p, s, be, kid = await _siap()
+    k = s.kartu[kid]
+    await _setuju(p, s, be, kid)
+    it, bill = _tulis(be, "/api/items"), _tulis(be, "/api/bills/v2")
+    assert len(it) == 1 and len(bill) == 1 and not _tulis(be, "/api/vendors")
+    assert json.loads(it[0]["badan"]) == {"name": "Krah CVC Pique 24s Navy", "base_unit": "kg", "item_type": "goods", "track_inventory": True}
+    assert it[0]["header"]["X-Idempotency-Key"] == V5.kunci_langkah(k.kunci_draf, "barang", "1")
+    assert bill[0]["header"]["X-Idempotency-Key"] == V5.kunci_langkah(k.kunci_draf, "faktur")
+    b = json.loads(bill[0]["badan"])
+    assert [i.get("product_id") for i in b["items"]] == [PID, "brg-baru"] and b["vendor_id"] == VID and b["status"] == "draft"
+    assert k.status.value == "selesai" and k.langkah_selesai == {"barang:1": "brg-baru"}
+    assert be.panggilan.index(it[0]) < be.panggilan.index(bill[0])
+
+
+async def test_setuju_sebagian_lalu_ulang_tak_menggandakan():
+    p, s, be, kid = await _siap(baru_pemasok=True)
+    be.rute[("POST", "/api/items")] = JawabanBE(422, {"detail": "Satuan tidak dikenal"})
+    ev = await _setuju(p, s, be, kid)
+    assert ev[0]["jenis"] == "setuju_sebagian" and ev[0]["gagal"]["langkah"] == "barang:1"
+    assert ev[0]["selesai"] == {"pemasok": "vnd-baru"} and "Satuan tidak dikenal" in ev[0]["gagal"]["pesan"]
+    assert s.kartu[kid].status.value == "menunggu" and not _tulis(be, "/api/bills/v2")
+    be.rute[("POST", "/api/items")] = JawabanBE(201, {"success": True, "data": {"id": "brg-baru"}})
+    await _setuju(p, s, be, kid)
+    assert len(_tulis(be, "/api/vendors")) == 1 and len(_tulis(be, "/api/bills/v2")) == 1
+    assert json.loads(_tulis(be, "/api/bills/v2")[0]["badan"])["vendor_id"] == "vnd-baru"
+    kunci_item = {c["header"]["X-Idempotency-Key"] for c in _tulis(be, "/api/items")}
+    assert len(kunci_item) == 1  # ulang langkah gagal = kunci SAMA
+
+
+async def test_ubah_sesudah_sebagian_mewarisi_langkah_selesai():
+    p, s, be, kid = await _siap(baru_pemasok=True)
+    be.rute[("POST", "/api/items")] = JawabanBE(422, {"detail": "x"})
+    await _setuju(p, s, be, kid)
+    ev = await _ubah(p, s, be, kid, {"versi": 2, "ubah": [{"op": "set", "path": "dokumen.no_nota", "nilai": "OH-BARU"}]})
+    kid2 = next(e for e in ev if e.get("jenis") == "kartu")["kartu_id"]
+    be.rute[("POST", "/api/items")] = JawabanBE(201, {"success": True, "data": {"id": "brg-baru"}})
+    await _setuju(p, s, be, kid2)
+    assert len(_tulis(be, "/api/vendors")) == 1 and len(_tulis(be, "/api/bills/v2")) == 1
+    assert s.kartu[kid2].kunci_draf == s.kartu[kid].kunci_draf
 
 
 async def test_periksa_v5_barang_baru_tanpa_jenis_atau_ppn_tanpa_kode_tanpa_kartu():

@@ -93,6 +93,13 @@ class Tool:
     # diubah ke dokumen hasil pratinjau ulang. Panel (POST /kartu/{id}/ubah) DAN obrolan (tool inti ubah_draf) memakai jalur yang SAMA.
     ubah_draf: Optional[Callable] = None
     warisi_draf: Optional[Callable] = None
+    # v5 langkah 4 (Setuju berlangkah): async fn(kartu, pelaksana, kirim_idem) -> ("faktur", payload_tulis) | ("sebagian", {selesai, gagal})
+    # | ("blok", {kode, pesan}). Paket membuat master baru (pemasok/barang) lewat kirim_idem(metode, jalur, badan, kunci) dengan kunci per
+    # KUNCI DRAF, mencatat id di kartu.langkah_selesai, lalu mengembalikan payload tulis final (id master terisi). Tulis dokumen + pagar
+    # (kunci_tulis/cek_tulis atas payload final) + lampiran tetap di inti.
+    siapkan_setuju: Optional[Callable] = None
+    # kunci idempotensi tulis DOKUMEN dari kartu (v5: per kunci draf, stabil lintas versi). None = Kartu.kunci.
+    kunci_dokumen: Optional[Callable] = None
 
     def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
         f = set(fitur or ())

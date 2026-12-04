@@ -406,9 +406,61 @@ def warisi_v5(dokumen: dict, warisan: dict) -> None:
             b["diubah"] = list(w["diubah"])
 
 
-async def cek_tulis_v5(payload: dict, pelaksana) -> Optional[dict]:
-    """Langkah 2: Setuju v5 BELUM ada (langkah 4: pemasok -> barang -> faktur -> lampiran, idempoten per kunci draf). NOL tulis."""
-    return {"kode": "SETUJU_V5_BELUM", "pesan": "Menyimpan dari draf ini belum tersedia; tidak ada yang disimpan."}
+# Langkah 4 (Setuju berlangkah): pemasok baru -> barang baru -> faktur DRAF (inti) -> lampiran (inti). Kunci per KUNCI DRAF.
+_ITEM_V5 = {"persediaan": {"item_type": "goods", "track_inventory": True},
+            "non_inventory_kirim": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": True},
+            "non_inventory": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": False},
+            # GAP (kontrak §3): 'biaya' = non_inventory + akun beban KATEGORI; resolve kategori belum ada -> akun bawaan non-inventory.
+            "biaya": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": False}}
+
+
+def _id_dari(jb) -> Optional[str]:
+    if jb is None or jb.status >= 400:
+        return None
+    d = _data(jb.isi)
+    return str(d.get("id")) if isinstance(d, dict) and d.get("id") else None
+
+
+def _pesan_galat(jb) -> str:
+    if jb is None:
+        return "server tidak menjawab; status tak diketahui (Setuju lagi memakai kunci yang sama, tidak menggandakan)"
+    isi = jb.isi if isinstance(jb.isi, dict) else {}
+    det = isi.get("detail")
+    if isinstance(det, dict):
+        det = det.get("detail") or det.get("message") or det.get("kode")
+    return str(det or isi.get("message") or f"ditolak server ({jb.status})")
+
+
+async def siapkan_setuju_v5(k, pelaksana, kirim) -> tuple:
+    p = json.loads(json.dumps(k.payload))
+    sel, kd = k.langkah_selesai, k.kunci_draf
+    selesai = lambda: dict(sel)  # noqa: E731
+    pem = p.get("pemasok") or {}
+    if not pem.get("vendor_id"):
+        if not sel.get("pemasok"):
+            jb = await kirim("POST", "/api/vendors", {"name": pem.get("nama")}, V5.kunci_langkah(kd, "pemasok"))
+            vid = _id_dari(jb)
+            if not vid:
+                return "sebagian", {"selesai": selesai(), "gagal": {"langkah": "pemasok", "nama": pem.get("nama"), "pesan": _pesan_galat(jb)}}
+            sel["pemasok"] = vid
+        pem["vendor_id"] = sel["pemasok"]
+    for i, b in enumerate(p.get("baris") or []):
+        if b.get("product_id"):
+            continue
+        kunci = f"barang:{i}"
+        if not sel.get(kunci):
+            badan = {"name": b.get("nama"), "base_unit": b.get("satuan") or "pcs", **_ITEM_V5[b.get("dicatat_sebagai")]}
+            jb = await kirim("POST", "/api/items", badan, V5.kunci_langkah(kd, "barang", str(i)))
+            pid = _id_dari(jb)
+            if not pid:
+                return "sebagian", {"selesai": selesai(), "gagal": {"langkah": kunci, "nama": b.get("nama"), "pesan": _pesan_galat(jb)}}
+            sel[kunci] = pid
+        b["product_id"] = sel[kunci]
+    return "faktur", badan_v5(p)
+
+
+def kunci_dokumen_v5(k) -> str:
+    return V5.kunci_langkah(k.kunci_draf, "faktur")
 
 
 TOOLS = [
@@ -432,8 +484,8 @@ TOOLS = [
          SKEMA_V5, "POST", "/api/bills/v2", pratinjau="pratinjau_faktur_v5",
          halaman="/pembelian/faktur", judul_kartu="Faktur pembelian",
          periksa=periksa_v5, dokumen_pratinjau=dokumen_v5, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
-         amplop=amplop_v5, cek_tulis=cek_tulis_v5, flag=V5.FLAG, badan_pratinjau=badan_v5,
-         ubah_draf=ubah_draf_v5, warisi_draf=warisi_v5),
+         amplop=amplop_v5, kunci_tulis=kunci_tulis_faktur, cek_tulis=cek_tulis_faktur, flag=V5.FLAG, badan_pratinjau=badan_v5,
+         ubah_draf=ubah_draf_v5, warisi_draf=warisi_v5, siapkan_setuju=siapkan_setuju_v5, kunci_dokumen=kunci_dokumen_v5),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",
