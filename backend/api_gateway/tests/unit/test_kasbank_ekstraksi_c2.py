@@ -24,6 +24,9 @@ class _K:
     async def execute(self, sql, *a):
         self.sql.append((" ".join(sql.split()), a))
 
+    async def fetchval(self, sql, *a):      # C6b: pagar satu pintu di tulis_tx_manual membaca flag persetujuan (None = flag mati, tanpa SQL tulis)
+        return None
+
 
 def _jenis(sql):
     return sql.split("(")[0].strip()[:60]
