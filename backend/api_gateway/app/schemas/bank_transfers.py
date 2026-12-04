@@ -99,6 +99,12 @@ class BankTransferListItem(BaseModel):
     aksi_semua: List[str] = []
     documents: List[Dict[str, Any]] = []
     doc_count: int = 0
+    # Daftar Transfer (4 Des 2026): teks tampil server (services/kasbank_daftar.teks_baris_transfer)
+    status_text: Optional[str] = None
+    amount_text: Optional[str] = None
+    fee_amount_text: Optional[str] = None
+    total_amount_text: Optional[str] = None
+    rute_text: Optional[str] = None
 
 
 class BankTransferDetail(BaseModel):
@@ -174,6 +180,8 @@ class BankTransferListResponse(BaseModel):
     has_more: bool = False
     sum_total: Optional[str] = None   # with_totals: Σ amount tanpa void
     sum_biaya: Optional[str] = None   # with_totals: Σ fee_amount tanpa void
+    sum_total_text: Optional[str] = None
+    sum_biaya_text: Optional[str] = None
 
 
 class BankTransferSummaryResponse(BaseModel):

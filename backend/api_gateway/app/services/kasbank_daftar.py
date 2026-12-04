@@ -132,6 +132,16 @@ def position_text_transfer(status: Optional[str], asal: Optional[str], tujuan: O
     return f"Diposting · {asal} → {tujuan}"
 
 
+STATUS_TEKS_TRANSFER = {"draft": "Draf", "posted": "Diposting", "void": "Dibatalkan"}
+
+
+def teks_baris_transfer(status: Optional[str], amount, fee, total, asal: Optional[str], tujuan: Optional[str]) -> dict:
+    """Daftar Transfer (4 Des 2026): teks tampil dari SERVER (FE tak memformat/menjumlah uang); biaya 0 = null (kolom kosong)."""
+    return {"status_text": STATUS_TEKS_TRANSFER.get(status, status), "amount_text": tg.rp(amount or 0),
+            "fee_amount_text": tg.rp(fee) if fee else None, "total_amount_text": tg.rp(total or 0),
+            "rute_text": f"{asal or '—'} → {tujuan or '—'}"}
+
+
 def documents_baris_transfer(status: Optional[str], journal_id) -> list:
     """transfer · jurnal (+pembalik bila batal) · mutasi bank keluar+masuk (+cerminnya bila batal)."""
     if not journal_id:

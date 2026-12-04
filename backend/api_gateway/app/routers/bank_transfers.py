@@ -30,6 +30,7 @@ import uuid as uuid_module
 from ..services.bayar_keluar_rencana import Blok
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services import kasbank_daftar as KD
+from ..services import teks_galat as tg
 from ..services import kasbank_riwayat as KRW
 from ..services import kasbank_tulis as KT
 from ..services import nomor_jurnal as NJ
@@ -204,7 +205,7 @@ async def list_bank_transfers(
             if with_totals is True:  # Query() default = objek truthy saat dipanggil langsung -> `is True`
                 r = await conn.fetchrow(f"SELECT COALESCE(SUM(bt.amount), 0) AS s, COALESCE(SUM(bt.fee_amount), 0) AS f "
                                         f"FROM bank_transfers bt WHERE {where_clause} AND bt.status <> 'void'", *params)
-                jumlah = {"sum_total": KD.rp(r["s"]), "sum_biaya": KD.rp(r["f"])}
+                jumlah = {"sum_total": KD.rp(r["s"]), "sum_biaya": KD.rp(r["f"]), "sum_total_text": tg.rp(r["s"]), "sum_biaya_text": tg.rp(r["f"])}
 
             # Get items with bank info
             query = f"""
@@ -240,6 +241,7 @@ async def list_bank_transfers(
                     "ref_no": row["ref_no"],
                     "created_at": row["created_at"].isoformat(),
                     "position_text": KD.position_text_transfer(row["status"], row["from_bank_name"], row["to_bank_name"]),
+                    **KD.teks_baris_transfer(row["status"], row["amount"], row["fee_amount"], row["total_amount"], row["from_bank_name"], row["to_bank_name"]),
                     "aksi": (KD.aksi_semua_transfer(row["status"]) or [None])[0],
                     "aksi_semua": KD.aksi_semua_transfer(row["status"]),
                     "documents": KD.documents_baris_transfer(row["status"], row["journal_id"]),
@@ -304,6 +306,9 @@ async def get_bank_transfers_summary(request: Request, search: Optional[str] = Q
                     "void_count": row["void_count"] or 0,
                     "total_transferred": int(row["total_transferred"] or 0),
                     "total_fees": int(row["total_fees"] or 0),
+                    "total_transferred_text": tg.rp(row["total_transferred"] or 0),
+                    "total_fees_text": tg.rp(row["total_fees"] or 0),
+                    **{f"{k}_value_text": tg.rp(k_aksi[f"{k}_value"]) for k in KD.SEMUA_KUNCI_TRANSFER},
                     **{f"{k}_count": int(k_aksi[f"{k}_count"]) for k in KD.SEMUA_KUNCI_TRANSFER},
                     **{f"{k}_value": KD.rp(k_aksi[f"{k}_value"]) for k in KD.SEMUA_KUNCI_TRANSFER},
                 },
