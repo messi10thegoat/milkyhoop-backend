@@ -25,7 +25,8 @@ JENIS = [("persediaan", "Barang persediaan (stok & HPP)"), ("non_inventory_kirim
 KODE_JENIS = {k for k, _ in JENIS}
 PAJAK = [("tanpa", "Tanpa faktur pajak"), ("ppn11", "PPN 11%")]
 MEDAN_DOK = ("pemasok", "no_nota", "tanggal", "jatuh_tempo", "pajak")
-_PATH_BARIS = re.compile(r"^baris\[(\d+)\]\.(qty|harga|dicatat_sebagai)$")
+_PATH_BARIS = re.compile(r"^baris\[(\d+)\]\.(qty|harga|dicatat_sebagai|akun)$")
+BERAKUN = {"biaya", "non_inventory", "non_inventory_kirim"}  # barang BARU non-persediaan: akun beban dipilih di Tinjau (putusan MASTER 4 Des)
 _PATH_DOK = re.compile(r"^dokumen\.(no_nota|tanggal|jatuh_tempo|pajak)$")
 _TGL = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -103,7 +104,17 @@ def terapkan_ubah(draf: dict, ubah: list, versi: Optional[int] = None) -> dict:
             if i >= len(d["baris"]):
                 raise GalatUbah("PATH_TAK_ADA", 422, "Baris tidak ada.", path)
             b = d["baris"][i]
-            if medan == "dicatat_sebagai":
+            if medan == "akun":
+                if jenis_terkunci(b):
+                    raise GalatUbah("AKUN_BARANG_LAMA", 409, f"{(b.get('barang') or {}).get('nama') or 'Barang ini'} sudah ada di master; "
+                                    "akunnya mengikuti master. Ubah lewat halaman Barang bila perlu.", path)
+                if b.get("dicatat_sebagai") not in BERAKUN:
+                    raise GalatUbah("AKUN_TAK_BERLAKU", 422, "Barang persediaan memakai akun persediaan; ubah 'Dicatat sebagai' dulu.", path)
+                pil = next((a for a in d.get("akun_pilihan") or [] if a.get("id") == nilai), None)
+                if pil is None:
+                    raise GalatUbah("NILAI_TAK_SAH", 422, "Akun tidak ada di pilihan.", path)
+                b["akun"] = dict(pil)
+            elif medan == "dicatat_sebagai":
                 if nilai not in KODE_JENIS:
                     raise GalatUbah("NILAI_TAK_SAH", 422, "Pilihan jenis tidak dikenal.", path)
                 if jenis_terkunci(b):
@@ -153,6 +164,16 @@ def _isian(nilai, teks=None, asal="nota", diubah=False) -> dict:
             "yakin": "tinggi", "sorot": None, "diubah": diubah}
 
 
+def _isian_akun(b: dict, pilihan: list) -> Optional[dict]:
+    """Barang BARU non-persediaan: akun beban dari server (bawaan / pilihan pengguna), bisa diganti sebelum Setuju. Lainnya None."""
+    if jenis_terkunci(b) or b.get("dicatat_sebagai") not in BERAKUN:
+        return None
+    a = b.get("akun")
+    return {"nilai": a, "teks": f"{a.get('kode')} · {a.get('nama')}" if a else "—", "terkunci": False,
+            "diubah": "akun" in set(b.get("diubah") or []),
+            "pilihan": [{"nilai": x.get("id"), "label": f"{x.get('kode')} · {x.get('nama')}"} for x in pilihan]}
+
+
 def jurnal_dari_server(lines: list) -> list:
     """journal_lines POST /api/bills/preview-journal (pemetaan akun SAMA dengan posting) -> baris jurnal_rencana apa adanya; 0 = null."""
     out = []
@@ -185,6 +206,7 @@ def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
             "qty": _isian(b.get("qty"), F.qty(b.get("qty")) or "—", diubah="qty" in dub), "satuan": b.get("satuan"),
             "harga": _isian(b.get("harga"), F.rupiah(b.get("harga")) or "—", diubah="harga" in dub),
             "jumlah": F.nilai_teks(jml, "uang"),
+            "akun": _isian_akun(b, draf.get("akun_pilihan") or []),
             "dicatat_sebagai": {"nilai": b.get("dicatat_sebagai"), "pilihan": [{"nilai": k, "label": l} for k, l in JENIS],
                                 "terkunci": jenis_terkunci(b), "alasan": b.get("alasan") or ""}})
         if i not in hi:
@@ -205,6 +227,9 @@ def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
             jb.append({"akun": akun.get("ppn"), "debit": F.nilai_teks(hitung.get("tax_amount"), "uang"), "kredit": None})
         jb.append({"akun": akun.get("utang"), "debit": None, "kredit": F.nilai_teks(total, "uang")})
     blok = [{"kode": "HARGA_KOSONG", "pesan": f"Isi harga {baris[int(_PATH_BARIS.match(p_['path']).group(1))].get('pendek')} dulu", "path": p_["path"]} for p_ in perlu]
+    for i, b in enumerate(baris):
+        if not jenis_terkunci(b) and b.get("dicatat_sebagai") in BERAKUN and not b.get("akun"):
+            blok.append({"kode": "AKUN_KOSONG", "pesan": f"Pilih akun {b.get('pendek') or ''} dulu".strip(), "path": f"baris[{i}].akun"})
     pem = dok.get("pemasok") or {}
     return {
         "skema": SKEMA, "jenis": "faktur_pembelian", "kartu_id": kartu_id, "versi": draf.get("versi") or 1, "judul": "Faktur pembelian",
@@ -221,5 +246,7 @@ def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
         "angka": {"subtotal": F.nilai_teks(hitung.get("subtotal"), "uang"), "pajak": F.nilai_teks(hitung.get("tax_amount"), "uang"),
                   "total": F.nilai_teks(total, "uang"), "total_nota": F.nilai_teks(tn, "uang") if tn is not None else None, "selisih_nota": selisih},
         "jurnal_rencana": {"seimbang": not perlu, "keterangan": (f"{len(perlu)} baris masuk setelah harganya diisi." if perlu
-                                                                  else "Dibuat dari jenis barang. Ubah 'Dicatat sebagai' untuk barang baru."), "baris": jb},
+                                                                  else "Dibuat dari jenis barang. Ubah 'Dicatat sebagai' untuk barang baru.")
+                           + (" Barang baru non-persediaan dijurnal ke akun pilihannya saat posting; pratinjau ini belum membacanya."
+                              if any(_isian_akun(b, []) for b in baris) else ""), "baris": jb},
         "akan_dibuat": akan_dibuat(draf), "siap_simpan": not blok, "blok": blok, "peringatan": draf.get("peringatan") or []}

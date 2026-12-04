@@ -238,6 +238,7 @@ _BARIS_V5 = _obj({
     "satuan": S("Satuan, mis. kg / pcs"),
     "harga": N("Harga satuan rupiah PERSIS dari nota; KOSONGKAN bila tak terbaca (jangan menebak)"),
     "dicatat_sebagai": _JENIS_ENUM,
+    "akun_id": S("KOSONGKAN (akun beban barang baru dipilih pengguna di Tinjau; bawaan dari server)"),
     "alasan": S("Alasan pendek pilihan jenis barang baru"),
 }, ["nama", "qty"])
 
@@ -342,6 +343,19 @@ async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
             barang, jenis, alasan = {"id": None, "nama": b.get("nama"), "baru": True}, b.get("dicatat_sebagai"), b.get("alasan") or ""
         baris.append({"barang": barang, "pendek": b.get("pendek") or barang["nama"], "qty": b.get("qty"), "satuan": b.get("satuan"),
                       "harga": b.get("harga"), "dicatat_sebagai": jenis, "alasan": alasan})
+    pilihan = []
+    if any(not b["barang"]["id"] and b["dicatat_sebagai"] in V5.BERAKUN for b in baris):  # akun beban barang baru (putusan MASTER 4 Des)
+        ja = await pelaksana.kirim("GET", "/api/items/accounts/purchase")
+        akun_isi = ja.isi if isinstance(ja.isi, dict) else {}
+        pilihan = [{"id": str(x.get("id")), "kode": x.get("code"), "nama": x.get("name")}
+                   for x in (akun_isi.get("accounts") or []) if isinstance(x, dict) and x.get("id")] if ja.status < 400 else []
+        jd = await pelaksana.kirim("GET", "/api/items/default-accounts")
+        bawaan = str((_data(jd.isi) or {}).get("default_purchase_account_id") or "") if jd.status < 400 else ""
+        for i, b in enumerate(baris):
+            if b["barang"]["id"] or b["dicatat_sebagai"] not in V5.BERAKUN:
+                continue
+            mau = str((payload.get("baris") or [])[i].get("akun_id") or "") or bawaan
+            b["akun"] = next((dict(a) for a in pilihan if a["id"] == mau), None)  # di luar pilihan sah = kosong (blok AKUN_KOSONG)
     jj = await pelaksana.kirim("POST", "/api/bills/preview-journal", badan=badan_kanonik_v5(payload))
     if jj.status >= 400 or not isinstance(jj.isi, dict):
         return None, "Pratinjau jurnal gagal dibaca."
@@ -352,7 +366,7 @@ async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
             peringatan.append(dup)
     draf = {"versi": 1, "dokumen": {"pemasok": pemasok, "no_nota": payload.get("no_nota"), "tanggal": payload.get("tanggal"),
                                     "jatuh_tempo": payload.get("jatuh_tempo"), "pajak": payload.get("pajak") or "tanpa"},
-            "baris": baris, "total_nota": payload.get("total_nota"), "pajak_nota": payload.get("pajak_nota"), "peringatan": peringatan}
+            "baris": baris, "akun_pilihan": pilihan, "total_nota": payload.get("total_nota"), "pajak_nota": payload.get("pajak_nota"), "peringatan": peringatan}
     hitung = {"items": d.get("items") or [], "subtotal": d.get("subtotal"), "tax_amount": d.get("tax_amount"),
               "total_amount": d.get("total_amount", d.get("grand_total"))}
     return {"draf": draf, "hitung": hitung, "akun": {"journal_lines": jj.isi.get("journal_lines") or []}}, None
@@ -382,8 +396,10 @@ def ubah_draf_v5(payload: dict, dokumen: Optional[dict], badan: dict) -> tuple:
         if i < len(p.get("baris") or []):
             pb = p["baris"][i]
             pb["qty"], pb["harga"] = b.get("qty"), b.get("harga")
-            if not pb.get("product_id"):  # barang LAMA: jenis milik master (pagar b), tak pernah dari draf
+            if not pb.get("product_id"):  # barang LAMA: jenis/akun milik master (pagar b), tak pernah dari draf
                 pb["dicatat_sebagai"] = b.get("dicatat_sebagai")
+                if b.get("akun"):
+                    pb["akun_id"] = b["akun"]["id"]
     for medan in ("no_nota", "tanggal", "jatuh_tempo", "pajak"):
         nilai = baru["dokumen"].get(medan)
         if nilai is None:
@@ -410,7 +426,7 @@ def warisi_v5(dokumen: dict, warisan: dict) -> None:
 _ITEM_V5 = {"persediaan": {"item_type": "goods", "track_inventory": True},
             "non_inventory_kirim": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": True},
             "non_inventory": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": False},
-            # GAP (kontrak §3): 'biaya' = non_inventory + akun beban KATEGORI; resolve kategori belum ada -> akun bawaan non-inventory.
+            # 'biaya' = non_inventory + akun beban dipilih di Tinjau (bawaan server; putusan MASTER 4 Des). Akun per kategori = tiket berikut.
             "biaya": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": False}}
 
 
@@ -450,6 +466,9 @@ async def siapkan_setuju_v5(k, pelaksana, kirim) -> tuple:
         kunci = f"barang:{i}"
         if not sel.get(kunci):
             badan = {"name": b.get("nama"), "base_unit": b.get("satuan") or "pcs", **_ITEM_V5[b.get("dicatat_sebagai")]}
+            akun = (((k.dokumen or {}).get("draf") or {}).get("baris") or [{}] * (i + 1))[i].get("akun") if b.get("dicatat_sebagai") in V5.BERAKUN else None
+            if akun:  # akun beban yang TAMPIL di Tinjau = akun yang ditulis ke master (posting memakai products.purchase_account_id)
+                badan["purchase_account_id"] = akun["id"]
             jb = await kirim("POST", "/api/items", badan, V5.kunci_langkah(kd, "barang", str(i)))
             pid = _id_dari(jb)
             if not pid:

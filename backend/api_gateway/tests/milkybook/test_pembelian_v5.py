@@ -308,3 +308,55 @@ def test_peta_izin_urungkan_salin_rute_kartu():
     pola = [x for x in PM.__dict__.values() if isinstance(x, (list, tuple))]
     teks = repr(pola)
     assert "setuju|tolak|ubah|urungkan" in teks
+
+
+# ---------------------------------------------------------------- akun beban barang baru 'biaya' (putusan MASTER 4 Des)
+A_BAWAAN, A_LAIN = "a-5209", "a-5201"
+AKUN = {"success": True, "accounts": [{"id": A_BAWAAN, "code": "5-20900", "name": "Beban Lain-lain", "account_type": "EXPENSE"},
+                                      {"id": A_LAIN, "code": "5-20100", "name": "Beban Bahan Pembantu", "account_type": "EXPENSE"}]}
+
+
+def _draf_biaya():
+    d = json.loads(json.dumps(DRAF))
+    d["baris"][1].update(dicatat_sebagai="biaya", harga=126000)
+    return d
+
+
+def _be_akun():
+    be = be_v5()
+    be.rute[("GET", "/api/items/accounts/purchase")] = JawabanBE(200, AKUN)
+    be.rute[("GET", "/api/items/default-accounts")] = JawabanBE(200, {"success": True, "data": {"default_purchase_account_id": A_BAWAAN}})
+    be.rute[("POST", "/api/items")] = JawabanBE(201, {"success": True, "data": {"id": "brg-baru"}})
+    return be
+
+
+async def test_akun_beban_barang_baru_tampil_bawaan_bisa_diganti_lalu_ikut_badan_item():
+    p, s, be, kartu = await _kartu(_draf_biaya(), _be_akun())
+    a = kartu[0]["dokumen_kartu"]
+    b0, b1 = a["baris"]
+    assert b0["akun"] is None  # barang lama: akun milik master
+    assert b1["akun"]["nilai"]["id"] == A_BAWAAN and b1["akun"]["terkunci"] is False and len(b1["akun"]["pilihan"]) == 2
+    ev = await _ubah(p, s, be, kartu[0]["kartu_id"], {"versi": 1, "ubah": [{"op": "set", "path": "baris[1].akun", "nilai": A_LAIN}]})
+    baru = next(e for e in ev if e.get("jenis") == "kartu")
+    assert baru["dokumen_kartu"]["baris"][1]["akun"]["nilai"]["id"] == A_LAIN and baru["dokumen_kartu"]["baris"][1]["akun"]["diubah"]
+    await _setuju(p, s, be, baru["kartu_id"])
+    it = json.loads(_tulis(be, "/api/items")[0]["badan"])
+    assert it["purchase_account_id"] == A_LAIN and it["item_type"] == "non_inventory"
+
+
+async def test_akun_barang_lama_terkunci_409_dan_akun_luar_pilihan_422():
+    p, s, be, kartu = await _kartu(_draf_biaya(), _be_akun())
+    kid = kartu[0]["kartu_id"]
+    ev = await _ubah(p, s, be, kid, {"versi": 1, "ubah": [{"op": "set", "path": "baris[0].akun", "nilai": A_LAIN}]})
+    assert next(e for e in ev if e.get("jenis") == "galat")["kode"] == "AKUN_BARANG_LAMA"
+    ev = await _ubah(p, s, be, kid, {"versi": 1, "ubah": [{"op": "set", "path": "baris[1].akun", "nilai": "akun-asing"}]})
+    assert next(e for e in ev if e.get("jenis") == "galat")["kode"] == "NILAI_TAK_SAH"
+    assert s.kartu[kid].status.value == "menunggu"
+
+
+async def test_akun_kosong_blok_setuju():
+    be = _be_akun()
+    be.rute[("GET", "/api/items/default-accounts")] = JawabanBE(500, {})
+    p, s, be, kartu = await _kartu(_draf_biaya(), be)
+    a = kartu[0]["dokumen_kartu"]
+    assert a["siap_simpan"] is False and a["blok"][0]["kode"] == "AKUN_KOSONG"

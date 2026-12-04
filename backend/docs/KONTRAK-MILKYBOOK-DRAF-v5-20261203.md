@@ -178,3 +178,15 @@ Langkah 4 ✅ (4 Des malam; 4 uji + sabotase kunci-faktur-per-kartu / langkah-ta
 Langkah 5 ✅ (4 Des malam; 4 uji + sabotase tanpa-cek-draf / tanpa-batas-waktu / urungkan-ganda MERAH). Rute `POST /api/milkybook/kartu/{id}/urungkan` (peta izin = salin rute kartu sejenis `quote·R`, butir 6; inventaris rute tulis ditambah). Setuju sukses → `kartu_status.urungkan_sampai` (ISO, +8 dtk; Tool.urungkan_detik). Paket: GET /api/bills/{id} status==draft (baca gagal = 409 URUNGKAN_TAK_TERPERIKSA, fail-closed) → DELETE /api/bills/{id} (izin BE pengguna; kunci_langkah urungkan). Bukan draf 409 URUNGKAN_BUKAN_DRAF · lewat 409 URUNGKAN_LEWAT · ulang = tanpa DELETE kedua · master baru TETAP. Audit `tool` hasil kartu_urungkan:<ok|kode>. Catatan: syarat "hanya pembuat ATAU berizin hapus" dijaga izin DELETE /api/bills pengguna (bukan cek pembuat terpisah). Rencana awal: Langkah 5 `POST /kartu/{id}/urungkan`: faktur hasil kartu masih DRAF tanpa jurnal + pembuat/izin hapus faktur (izin_fn rute DELETE /api/bills/{id})
   + ≤ urungkan_sampai → DELETE draf lewat rute yang sama; audit `kartu_urungkan`. Rute baru → peta izin (salin izin DELETE bills; izin tetap 6).
 Langkah 6 gerbang BE PENUH + sabotase (pagar a, pagar b, duplikat langkah, angka rumus paket) + eval langganan (kacau-12, penawaran-25, kasus v5 §10).
+
+## 13. Akun beban barang BARU non-persediaan (putusan MASTER 4 Des; cabang feat/milkybook-v5-akun-beban di atas d614d147a)
+
+Barang baru `biaya|non_inventory|non_inventory_kirim`: baris amplop memuat `akun` {nilai{id,kode,nama}, teks, terkunci:false, diubah, pilihan[{nilai,label}]}.
+Pilihan = `GET /api/items/accounts/purchase` (penentu KAK.daftar_akun, sama dengan form Barang; izin item·R); bawaan = `GET /api/items/default-accounts`
+`default_purchase_account_id`. Akun kosong/di luar pilihan → blok `AKUN_KOSONG` (Setuju diblok). Ubah: `{op:set, path:baris[i].akun, nilai:<id>}`;
+barang LAMA → 409 `AKUN_BARANG_LAMA` (pagar b), persediaan → 422 `AKUN_TAK_BERLAKU`, id di luar pilihan → 422. Setuju: `POST /api/items` membawa
+`purchase_account_id` = akun yang TAMPIL (posting non_inventory memakai products.purchase_account_id — routers/bills.py `_bill_preview_debit_lines`).
+Uji 3 + sabotase (akun barang lama bisa diubah / akun tak ikut badan item / tanpa blok AKUN_KOSONG) MERAH. Tanpa migrasi.
+GAP (tiket BE kecil): `/api/bills/preview-journal` untuk baris TANPA product_id men-debit peran COGS_SALES bawaan (bills.py `_line_acct` cabang `not _iid`),
+bukan akun pilihan → jurnal_rencana baris barang baru belum mencerminkan akun pilihan; amplop memberi keterangan jujur. Akun per KATEGORI = tiket SEDANG berikut.
+
