@@ -1121,7 +1121,7 @@ async def approve_request(request: Request, request_id: UUID, body: ApproveReque
                         "status": "approved",
                         "message": "Fully approved",
                         "next_level": None,
-                        "posting": posting if ar["document_type"] == KP.TIPE else None,
+                        "posting": posting if ar["document_type"] in KP.TIPE_SEMUA else None,
                     }
 
     except HTTPException:

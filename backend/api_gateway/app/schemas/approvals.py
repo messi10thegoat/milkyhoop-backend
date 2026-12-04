@@ -27,7 +27,7 @@ class CreateApprovalWorkflowRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     description: Optional[str] = None
     document_type: Literal[
-        "purchase_order", "bill", "expense", "sales_order", "journal_entry", "bank_transfer"
+        "purchase_order", "bill", "expense", "sales_order", "journal_entry", "bank_transfer", "bank_transaction"
     ] = Field(..., description="Document type this workflow applies to")
     min_amount: int = Field(0, ge=0, description="Trigger if amount >= this")
     max_amount: Optional[int] = Field(None, ge=0, description="Trigger if amount <= this (NULL = no max)")
@@ -363,7 +363,7 @@ class ApprovalActionResponse(BaseModel):
     status: str
     message: str
     next_level: Optional[int] = None
-    posting: Optional[dict] = None  # C6a: hasil posting otomatis dokumen bank_transfer pada persetujuan terakhir
+    posting: Optional[dict] = None  # C6a/C6b: hasil posting otomatis dokumen bank_transfer / bank_transaction pada persetujuan terakhir
 
 
 class ApprovalResponse(BaseModel):

@@ -461,10 +461,13 @@ async def kunci_tx_manual(conn, ba_id) -> None:
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"BANK_TX_MANUAL:{ba_id}")
 
 
-async def tulis_tx_manual(conn, ctx: dict, ba_id, body, r: dict) -> dict:
+async def tulis_tx_manual(conn, ctx: dict, ba_id, body, r: dict, lewat_persetujuan: bool = False) -> dict:
     """Tulis Uang Masuk/Keluar dari rencana `r` (KT.rencana_tx_manual pratinjau=False): jurnal DRAFT -> baris dari penentu -> POSTED (Law 20), bank_transaction MANUAL,
     source_id jurnal = id bank_transaction (Law 6). Tanpa pemeriksaan: penentu sudah melemparnya. -> {bank_txn_id, journal_id, journal_number}."""
     amount = r.get("jumlah", body.amount)       # C1: jumlah total dihitung server (Σ baris + pajak); jalur tunggal = body.amount
+    if not lewat_persetujuan:                   # C6b PAGAR SATU PINTU: di atas ambang workflow persetujuan hanya posting-sesudah-disetujui yang boleh menulis
+        from . import kasbank_persetujuan as KP
+        await KP.pagar_langsung(conn, ctx["tenant_id"], amount)
     txn_amount = amount if body.direction == "in" else -amount
     running_balance = int(r["akun"]["saldo"]) + txn_amount
     journal_id = uuid_module.uuid4()

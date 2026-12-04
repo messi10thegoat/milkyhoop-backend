@@ -1783,6 +1783,18 @@ async def create_manual_transaction(
 
                 # B8: penentu BERSAMA dengan /transactions/preview (services/kasbank_tulis); tulis = blok pertama dilempar
                 _r = await KT.rencana_tx_manual(conn, ctx["tenant_id"], bank_account_id, body, pratinjau=False)
+                # C6b (flag kasbank_persetujuan_v1 + workflow aktif 'bank_transaction' yang memuat nilai): TAHAN permintaan (payload), tanpa jurnal/bank_transactions
+                from ..services import kasbank_persetujuan as KP
+                _wf = await KP.butuh(conn, ctx["tenant_id"], _r.get("jumlah", body.amount), KP.TIPE_TX)
+                if _wf is not None:
+                    _ap = await KP.ajukan_tx(conn, ctx, bank_account_id, body, _r.get("jumlah", body.amount), _wf)
+                    return await idem_buat.simpan(conn, ctx, _kp, _sd, "BANK_TX_MANUAL", {
+                        "success": True,
+                        "message": "Diajukan untuk persetujuan; jurnal dibuat setelah disetujui",
+                        "data": {"id": _ap["pending_id"], "status": "menunggu_persetujuan", "direction": body.direction,
+                                 "amount": _r.get("jumlah", body.amount), "transaction_date": body.transaction_date.isoformat(),
+                                 "description": body.description, "approval": _ap},
+                    }, uuid_module.UUID(_ap["pending_id"]))
                 # BF-1c2: penulis hasil ekstraksi (services/kasbank_tulis.tulis_tx_manual) -- SQL dan urutannya sama dgn handler lama
                 _t = await KT.tulis_tx_manual(conn, ctx, bank_account_id, body, _r)
                 bank_txn_id, journal_id, journal_number = _t["bank_txn_id"], _t["journal_id"], _t["journal_number"]
@@ -1812,3 +1824,48 @@ async def create_manual_transaction(
     except Exception as e:
         logger.error(f"Error creating manual transaction: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── C6b: permintaan Uang Masuk/Keluar yang tertahan persetujuan (tabel bank_transaction_pending, V526) ──
+@router.get("/{bank_account_id}/pending-transactions")
+async def list_pending_transactions(request: Request, bank_account_id: UUID, status: Optional[str] = None):
+    """Daftar permintaan tertahan rekening ini + status persetujuan terakhirnya (menunggu|diposting|dibuang)."""
+    from ..services import kasbank_persetujuan as KP
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute("SELECT set_config('app.tenant_id', $1, true)", ctx["tenant_id"])
+        rows = await conn.fetch(KP.SQL_TUNDA_DAFTAR, ctx["tenant_id"], bank_account_id, status)
+    return {"success": True, "data": [
+        {"id": str(r["id"]), "nomor": r["nomor"], "direction": r["direction"], "transaction_date": r["transaction_date"].isoformat(),
+         "amount": float(r["amount"]), "description": r["description"], "status": r["status"],
+         "approval_status": r["approval_status"], "approval_level": r["current_level"],
+         "approval_request_id": str(r["request_id"]) if r["request_id"] else None,
+         "bank_transaction_id": str(r["bank_transaction_id"]) if r["bank_transaction_id"] else None,
+         "created_at": r["created_at"].isoformat()} for r in rows]}
+
+
+@router.post("/{bank_account_id}/pending-transactions/{pending_id}/post")
+async def post_pending_transaction(request: Request, bank_account_id: UUID, pending_id: UUID):
+    """Ulangi posting permintaan yang SUDAH disetujui penuh tetapi posting otomatisnya gagal pagar (kas minus, periode, kunci rekon)."""
+    from ..services import kasbank_persetujuan as KP
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", ctx["tenant_id"])
+            t = await KP.posting_ulang_tx(conn, ctx, pending_id)
+    return {"success": True, "data": {"bank_transaction_id": str(t["bank_txn_id"]), "journal_id": str(t["journal_id"]),
+                                       "journal_number": t["journal_number"]}}
+
+
+@router.delete("/{bank_account_id}/pending-transactions/{pending_id}")
+async def discard_pending_transaction(request: Request, bank_account_id: UUID, pending_id: UUID):
+    """Buang permintaan tertahan yang tidak sedang menunggu persetujuan (ditolak, atau disetujui tapi gagal posting)."""
+    from ..services import kasbank_persetujuan as KP
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", ctx["tenant_id"])
+            return {"success": True, "data": await KP.buang_tx(conn, ctx, pending_id)}

@@ -921,3 +921,5 @@ PUT /api/stock-opnames/{opname_id}/baris
 PUT /api/team-members/{member_id}/warehouse-access
 PUT /api/team-members/{member_id}/bank-account-access
 POST /api/item-batches/{batch_id}/ubah/preview
+POST /api/bank-accounts/{bank_account_id}/pending-transactions/{pending_id}/post
+DELETE /api/bank-accounts/{bank_account_id}/pending-transactions/{pending_id}
