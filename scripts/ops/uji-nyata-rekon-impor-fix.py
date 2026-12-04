@@ -46,7 +46,7 @@ async def main():
         def acquire(s): return CM()
     async def gp(): return Pool()
     from app.routers import bank_reconciliation as RC
-    from app.schemas.bank_reconciliation import AutoMatchRequest, CreateSessionRequest, CreateTransactionFromLineRequest, MatchRequest
+    from app.schemas.bank_reconciliation import AutoMatchRequest, CreateSessionRequest, MatchRequest
     RC.get_pool = gp
     adm = await c.fetchval('SELECT id FROM "User" WHERE "tenantId" = $1 AND role = \'ADMIN\' ORDER BY "createdAt" LIMIT 1', T)
     A = await c.fetchrow("SELECT id, coa_id FROM bank_accounts WHERE tenant_id = $1 AND account_name = 'BCA Operasional'", T)
@@ -119,10 +119,8 @@ async def main():
         if r3 == "OK":
             cek(h3.matches_created >= 1 if hasattr(h3, "matches_created") else h3["matches_created"] >= 1, "JALUR 5 auto-match: benar-benar mencocokkan baris (tanggal+nominal sama dengan mutasi buku)", str(getattr(h3, "matches_created", None)))
             await koheren(sid, "JALUR 5 auto-match")
-        # JALUR 6 (catat dari baris) dan 7 (categorize): DIAGNOSTIK saja. Keduanya mati sejak ditulis (kolom/lebar kolom tak cocok skema prod) dan MENULIS UANG
-        # (bank_transactions tanpa jurnal / jurnal rekonsiliasi) -> menghidupkannya = aturan uang baru, BUKAN bagian perbaikan ini (tanya MASTER/pemilik). FE tak memanggilnya.
-        r4, h4 = await coba(RC.create_transaction_from_line(req(adm), sid, CreateTransactionFromLineRequest(statement_line_id=str(L["UJI catat"]), type="income", account_id=str(modal), description="UJI", auto_match=True)))
-        print(f"INFO JALUR 6 catat dari baris (TIDAK diperbaiki, dormant): {r4}", flush=True)
+        # JALUR 6 (catat dari baris) DIHAPUS 4 Des 2026 (putusan MASTER): rute mati selalu 500, tak dipanggil FE. JALUR 7 categorize = DIAGNOSTIK (dormant, ditunjuk aksi agen chat; tidak diperbaiki, menulis uang).
+        cek(not hasattr(RC, "create_transaction_from_line"), "JALUR 6 rute catat-dari-baris sudah dihapus dari modul")
         r5, h5 = await coba(RC.categorize_statement_line(req(adm), sid, RC.CategorizeRequest(statement_line_id=str(L["UJI kategori"]), account_id=str(modal), description="UJI")))
         print(f"INFO JALUR 7 categorize (TIDAK diperbaiki, dormant): {r5}", flush=True)
     finally:

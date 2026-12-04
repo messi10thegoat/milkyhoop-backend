@@ -282,7 +282,6 @@ POST /api/bank-reconciliation/sessions/{session_id}/categorize
 POST /api/bank-reconciliation/sessions/{session_id}/complete
 POST /api/bank-reconciliation/sessions/{session_id}/import
 POST /api/bank-reconciliation/sessions/{session_id}/match
-POST /api/bank-reconciliation/sessions/{session_id}/transactions
 POST /api/bank-transactions/{transaction_id}/void
 POST /api/bank-transactions/{transaction_id}/void/preview
 POST /api/bank-deposits

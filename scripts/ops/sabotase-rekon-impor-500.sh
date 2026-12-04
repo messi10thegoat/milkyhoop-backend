@@ -32,4 +32,11 @@ sab s6-lepas-hapus-satu-baris $X '"DELETE FROM reconciliation_matches WHERE sess
                 ctx["tenant_id"],'
 sab s7-galat-impor-generik-inggris $X 'detail="Gagal mengimpor rekening koran. Coba lagi; bila berulang, hubungi dukungan.")' 'detail="Failed to import statement")'
 sab s8-nama-tak-terdefinisi-baru $X '        logger.error(f"Error importing statement: {e}", exc_info=True)' '        logger.error(f"Error importing statement: {e} {nama_tak_ada_xyz}", exc_info=True)'
+sab s9-rute-catat-dari-baris-hidup-lagi $X '# 4 Des 2026: POST /sessions/{id}/transactions (catat dari baris) DIHAPUS' '@router.post("/sessions/{session_id}/transactions")
+async def create_transaction_from_line(request: Request, session_id: UUID):
+    return None
+# 4 Des 2026: POST /sessions/{id}/transactions (catat dari baris) DIHAPUS'
+sab s10-permission-peta-rute-hidup-lagi app/middleware/permission_middleware.py '    (r"^/api/bank-reconciliation/sessions/[^/]+/match$", ["POST"], "kas_bank", "P"),' '    (r"^/api/bank-reconciliation/sessions/[^/]+/match$", ["POST"], "kas_bank", "P"),
+    (r"^/api/bank-reconciliation/sessions/[^/]+/transactions$", ["POST"], "kas_bank", "C"),'
+sab s11-unified-chat-kolom-fiktif-kembali app/routers/unified_chat.py '                        await _upd_stats(pool, uuid_mod.UUID(_sess_id))' '                        await pool.execute("UPDATE reconciliation_sessions SET matched_count = 0 WHERE id = $1", uuid_mod.UUID(_sess_id))'
 printf "%-44s %s\n" "pulih:" "$(run)"

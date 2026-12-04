@@ -7476,22 +7476,13 @@ async def _confirm_direct_action(
                             uuid_mod.UUID(_sl_id),
                             tenant_id,
                         )
-                        # Update session matched/unmatched counts
-                        await pool.execute(
-                            """UPDATE reconciliation_sessions
-                               SET matched_count = (
-                                       SELECT COUNT(*) FROM bank_statement_lines_v2
-                                       WHERE session_id = $1 AND match_status = 'matched' AND tenant_id = $2
-                                   ),
-                                   unmatched_count = (
-                                       SELECT COUNT(*) FROM bank_statement_lines_v2
-                                       WHERE session_id = $1 AND match_status <> 'matched' AND tenant_id = $2
-                                   ),
-                                   updated_at = NOW()
-                               WHERE id = $1 AND tenant_id = $2""",
-                            uuid_mod.UUID(_sess_id),
-                            tenant_id,
+                        # Saldo tercocok + selisih sesi (kolom matched_count/unmatched_count TIDAK ada di skema prod; hitungan baris dihitung SQL
+                        # oleh get_session_statistics). Satu fungsi yang sama dengan jalur cocok/lepas di router rekon.
+                        from app.routers.bank_reconciliation import (
+                            update_reconciliation_session_stats as _upd_stats,
                         )
+
+                        await _upd_stats(pool, uuid_mod.UUID(_sess_id))
                         logger.info(
                             f"[DirectAction] Marked statement line {_sl_id} as matched (session {_sess_id})"
                         )

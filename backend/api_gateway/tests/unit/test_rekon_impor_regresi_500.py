@@ -39,12 +39,7 @@ def test_tak_ada_nama_tak_terdefinisi_di_router_rekon():
 
 def test_update_sesi_hanya_kolom_yang_ada_di_skema_prod():
     ada = 0
-    # unified_chat.py (jalur agen chat 'tandai cocok' sesudah bayar tagihan/terima) masih meng-UPDATE matched_count/unmatched_count yang tak ada; dibungkus
-    # try/except-warning sehingga tak memicu 500 (hanya statistik sesi basi). TIKET TERPISAH (4 Des 2026); hapus pengecualian ini saat diperbaiki.
-    PENGECUALIAN = {"unified_chat.py"}
     for f in APP.rglob("*.py"):
-        if f.name in PENGECUALIAN:
-            continue
         for m in re.finditer(r"UPDATE reconciliation_sessions\s+SET(.*?)(?:WHERE|RETURNING|\"\"\"|\")", f.read_text(), re.S):
             kolom = set(re.findall(r"([a-z_]+)\s*=\s*", re.sub(r"--[^\n]*", "", m.group(1))))
             ada += 1
@@ -85,3 +80,23 @@ def test_lepas_menghapus_semua_baris_baris_koran_dan_reimport_memakai_ctx():
 def test_galat_impor_tak_terduga_kalimat_indonesia_status_500():
     imp = SRC.split("async def import_statement")[1].split("@router.get(\"/sessions/{session_id}/statements\"")[0]
     assert 'raise HTTPException(status_code=500, detail="Gagal mengimpor rekening koran.' in imp and "Failed to import statement" not in imp
+
+
+def test_rute_catat_dari_baris_dihapus_dan_tak_ada_sisa():
+    """4 Des 2026: POST /sessions/{id}/transactions (catat dari baris) selalu 500 sejak ditulis, tak dipanggil FE -> DIHAPUS (putusan MASTER, izin 5).
+    GET pada path yang sama (daftar mutasi buku sesi, dipakai FE) WAJIB tetap ada."""
+    rute = {(m, r.path) for r in BR.router.routes for m in getattr(r, "methods", ())}
+    p = "/sessions/{session_id}/transactions"        # router tanpa prefix (prefix dipasang saat include_router)
+    assert ("POST", p) not in rute and ("GET", p) in rute
+    assert not hasattr(BR, "create_transaction_from_line")
+    mw = (APP / "middleware" / "permission_middleware.py").read_text()
+    assert not re.search(r'sessions/\[\^/\]\+/transactions\$", \["POST"\]', mw)
+    assert "POST /api/bank-reconciliation/sessions/{session_id}/transactions" not in (APP.parent / "tests" / "unit" / "inventaris_rute_tulis.txt").read_text()
+    sk = (APP / "schemas" / "bank_reconciliation.py").read_text()
+    assert "CreateTransactionFromLineRequest" not in sk and "CreateTransactionResponse" not in sk
+
+
+def test_unified_chat_tandai_cocok_memakai_fungsi_stats_bukan_kolom_fiktif():
+    uc = (APP / "routers" / "unified_chat.py").read_text()
+    assert "SET matched_count" not in uc and "unmatched_count = (" not in uc and "UPDATE reconciliation_sessions" not in uc
+    assert "update_reconciliation_session_stats as _upd_stats" in uc and "await _upd_stats(pool, uuid_mod.UUID(_sess_id))" in uc

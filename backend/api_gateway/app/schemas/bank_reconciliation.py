@@ -107,23 +107,6 @@ class AutoMatchRequest(BaseModel):
 # =============================================================================
 
 
-class CreateTransactionFromLineRequest(BaseModel):
-    """Request body for creating a transaction from an unmatched statement line."""
-
-    statement_line_id: str = Field(..., description="Statement line UUID")
-    type: Literal["expense", "income", "transfer"] = Field(
-        ..., description="Transaction type to create"
-    )
-    account_id: str = Field(
-        ..., description="Chart of Accounts UUID for categorization"
-    )
-    contact_id: Optional[str] = Field(None, description="Customer/Vendor UUID")
-    description: Optional[str] = Field(None, description="Transaction description")
-    auto_match: bool = Field(
-        True, description="Automatically match created transaction to statement line"
-    )
-
-
 # =============================================================================
 # REQUEST MODELS - Adjustments & Completion
 # =============================================================================
@@ -480,14 +463,6 @@ class AutoMatchResponse(BaseModel):
 # =============================================================================
 # RESPONSE WRAPPERS - Create Transaction
 # =============================================================================
-
-
-class CreateTransactionResponse(BaseModel):
-    """Response for create transaction from statement line."""
-
-    transaction_id: str
-    match_id: Optional[str] = None
-    session_stats: SessionStatistics
 
 
 # =============================================================================

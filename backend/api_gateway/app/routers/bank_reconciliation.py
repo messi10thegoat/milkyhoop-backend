@@ -67,7 +67,6 @@ from ..schemas.bank_reconciliation import (
     HistoryResponse,
     MatchRequest,
     AutoMatchRequest,
-    CreateTransactionFromLineRequest,
     CompleteSessionRequest,
     ImportResponse,
     ImportDateRange,
@@ -77,7 +76,6 @@ from ..schemas.bank_reconciliation import (
     MatchResponse,
     UnmatchResponse,
     AutoMatchResponse,
-    CreateTransactionResponse,
     CompleteResponse,
     SessionStatistics,
     FinalStats,
@@ -2422,162 +2420,8 @@ async def agentic_reconcile(
         )
 
 
-@router.post(
-    "/sessions/{session_id}/transactions", response_model=CreateTransactionResponse
-)
-async def create_transaction_from_line(
-    request: Request,
-    session_id: UUID,
-    body: CreateTransactionFromLineRequest,
-):
-    """Create a bank transaction from an unmatched statement line."""
-    try:
-        ctx = get_user_context(request)
-        pool = await get_pool()
-
-        async with pool.acquire() as conn:
-            await conn.execute(f"SET app.tenant_id = '{ctx['tenant_id']}'")
-
-            # Verify session
-            session = await conn.fetchrow(
-                "SELECT status, account_id FROM reconciliation_sessions WHERE id = $1 AND tenant_id = $2",
-                session_id,
-                ctx["tenant_id"],
-            )
-
-            if not session:
-                raise HTTPException(status_code=404, detail="Session not found")
-
-            if session["status"] != "in_progress":
-                raise HTTPException(
-                    status_code=400,
-                    detail="Can only create transactions in in-progress sessions",
-                )
-
-            # Get statement line
-            statement_line = await conn.fetchrow(
-                """
-                SELECT id, date as transaction_date, description, reference, amount, CASE WHEN type = 'credit' THEN true ELSE false END as is_credit, match_status
-                FROM bank_statement_lines_v2
-                WHERE id = $1 AND session_id = $2
-                """,
-                UUID(body.statement_line_id),
-                session_id,
-            )
-
-            if not statement_line:
-                raise HTTPException(status_code=404, detail="Statement line not found")
-
-            if statement_line["match_status"] == "matched":
-                raise HTTPException(
-                    status_code=400, detail="Statement line is already matched"
-                )
-
-            # Verify account exists
-            account = await conn.fetchrow(
-                "SELECT id FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2",
-                UUID(body.account_id),
-                ctx["tenant_id"],
-            )
-
-            if not account:
-                raise HTTPException(
-                    status_code=404, detail="Chart of accounts entry not found"
-                )
-
-            async with conn.transaction():
-                # Law 13: Advisory lock on create transaction from line
-                await conn.execute(
-                    "SELECT pg_advisory_xact_lock(hashtext($1))",
-                    f"RECON_TX_FROM_LINE:{body.statement_line_id}",
-                )
-
-                # Create transaction
-                tx_id = uuid.uuid4()
-                now = datetime.utcnow()
-
-                # Determine is_credit based on type
-                is_credit = statement_line["is_credit"]
-
-                await conn.execute(
-                    """
-                    INSERT INTO bank_transactions (
-                        id, tenant_id, account_id, transaction_type, transaction_date,
-                        description, reference, amount, is_credit, source_type,
-                        contact_id, is_cleared, created_by, created_at, updated_at
-                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'reconciliation', $10, false, $11, $12, $12)
-                    """,
-                    tx_id,
-                    ctx["tenant_id"],
-                    session["account_id"],
-                    body.type,
-                    statement_line["transaction_date"],
-                    body.description or statement_line["description"],
-                    statement_line["reference"],
-                    statement_line["amount"],
-                    is_credit,
-                    UUID(body.contact_id) if body.contact_id else None,
-                    ctx["user_id"],
-                    now,
-                )
-
-                match_id = None
-                if body.auto_match:
-                    # Auto-match the created transaction
-                    match_id = uuid.uuid4()
-                    await conn.execute(
-                        """
-                        INSERT INTO reconciliation_matches (
-                            id, tenant_id, session_id, statement_line_id,
-                            match_type, confidence, created_by, created_at
-                        ) VALUES ($1, $2, $3, $4, 'one_to_one', 'auto_created', $5, NOW())
-                        """,
-                        match_id,
-                        ctx["tenant_id"],
-                        session_id,
-                        UUID(body.statement_line_id),
-                        ctx["user_id"],
-                    )
-
-                    await conn.execute(
-                        """
-                        UPDATE bank_transactions
-                        SET is_cleared = true,
-                            cleared_at = $2,
-                            matched_statement_line_id = $3
-                        WHERE id = $1
-                        """,
-                        tx_id,
-                        now,
-                        UUID(body.statement_line_id),
-                    )
-
-                    await conn.execute(
-                        """
-                        UPDATE bank_statement_lines_v2
-                        SET match_status = 'matched'
-                        WHERE id = $1
-                        """,
-                        UUID(body.statement_line_id),
-                    )
-
-                # Update session stats
-                await update_reconciliation_session_stats(conn, session_id)
-
-                # Get updated stats
-                stats = await get_session_statistics(conn, session_id)
-
-                return CreateTransactionResponse(
-                    transaction_id=str(tx_id),
-                    match_id=str(match_id) if match_id else None,
-                    session_stats=stats,
-                )
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error creating transaction: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to create transaction")
+# 4 Des 2026: POST /sessions/{id}/transactions (catat dari baris) DIHAPUS — selalu 500 sejak ditulis (INSERT bank_transactions dengan 6 kolom yang tak ada
+# di skema prod, tanpa jurnal), tak dipanggil FE; digantikan Bank Feed 'catat'. Putusan MASTER (izin 5: tanpa perubahan perilaku uang).
 
 
 # =============================================================================
