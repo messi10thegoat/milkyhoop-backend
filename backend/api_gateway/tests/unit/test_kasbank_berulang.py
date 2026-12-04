@@ -172,7 +172,7 @@ def test_kabel_rute_dan_izin_struktural():
     from app.routers import bank_recurring as R
     app = Path(__file__).resolve().parents[2] / "app"
     src = (app / "routers" / "bank_recurring.py").read_text()
-    assert src.count("await KB.siap(") == 8 and "KT.rencana_tx_manual" not in src      # setiap rute: pagar flag/tabel dulu; penulis hanya di service
+    assert src.count("await KB.siap(") == 9 and "KT.rencana_tx_manual" not in src      # setiap rute (9 termasuk E3 ekspor): pagar flag/tabel dulu; penulis hanya di service
     assert "KB.eksekusi(conn, ctx, templat_id, body.tanggal_jadwal" in src
     pm = (app / "middleware" / "permission_middleware.py").read_text()
     assert pm.count('"/api/bank-recurring') + len(re.findall(r'\^/api/bank-recurring', pm)) >= 7
@@ -251,4 +251,4 @@ def test_sql_nama_memuat_tenant_dan_rute_memakai_perkaya():
     for s in (KB.SQL_NAMA_BANK, KB.SQL_NAMA_AKUN, KB.SQL_PAJAK):
         assert "tenant_id = $1" in s
     src = (Path(__file__).resolve().parents[2] / "app" / "routers" / "bank_recurring.py").read_text()
-    assert src.count("KB.perkaya(") == 6 and "**KB.ringkas_jatuh_tempo(data)" in src
+    assert src.count("KB.perkaya(") == 7 and "**KB.ringkas_jatuh_tempo(data)" in src
