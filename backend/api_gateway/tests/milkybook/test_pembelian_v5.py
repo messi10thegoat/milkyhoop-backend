@@ -360,3 +360,22 @@ async def test_akun_kosong_blok_setuju():
     p, s, be, kartu = await _kartu(_draf_biaya(), be)
     a = kartu[0]["dokumen_kartu"]
     assert a["siap_simpan"] is False and a["blok"][0]["kode"] == "AKUN_KOSONG"
+
+
+async def test_pratinjau_jurnal_barang_baru_membawa_akun_tampil_hanya_di_preview_journal():
+    """BE2 f846286fa: preview-journal baris tanpa product_id menerima item_type/track_inventory/purchase_account_id -> jurnal = akun pilihan."""
+    _p, _s, be, kartu = await _kartu()
+    pj = [c for c in be.panggilan if c["jalur"] == "/api/bills/preview-journal"]
+    calc = [c for c in be.panggilan if c["jalur"] == "/api/bills/calculate"]
+    for c in calc:  # calculate tak berubah
+        assert all("purchase_account_id" not in i and "item_type" not in i for i in json.loads(c["badan"])["items"])
+    assert pj and all("purchase_account_id" not in i for i in json.loads(pj[-1]["badan"])["items"] if i.get("product_id"))
+
+
+async def test_pratinjau_jurnal_akun_pilihan_ikut_sesudah_ubah():
+    p, s, be, kartu = await _kartu(_draf_biaya(), _be_akun())
+    pj = lambda: json.loads([c for c in be.panggilan if c["jalur"] == "/api/bills/preview-journal"][-1]["badan"])["items"]  # noqa: E731
+    baru = next(i for i in pj() if not i.get("product_id"))
+    assert baru["purchase_account_id"] == A_BAWAAN and baru["item_type"] == "non_inventory" and baru["track_inventory"] is False
+    await _ubah(p, s, be, kartu[0]["kartu_id"], {"versi": 1, "ubah": [{"op": "set", "path": "baris[1].akun", "nilai": A_LAIN}]})
+    assert next(i for i in pj() if not i.get("product_id"))["purchase_account_id"] == A_LAIN
