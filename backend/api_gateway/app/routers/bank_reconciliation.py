@@ -715,19 +715,9 @@ async def get_session_statistics(conn, session_id: UUID) -> SessionStatistics:
 
 
 async def update_reconciliation_session_stats(conn, session_id: UUID):
-    """Update session statistics after match operations."""
-    stats = await conn.fetchrow(
-        """
-        SELECT
-            COALESCE(SUM(CASE WHEN match_status = 'matched' THEN amount ELSE 0 END), 0) as cleared_balance,
-            COUNT(*) FILTER (WHERE match_status = 'matched') as cleared_count,
-            COUNT(*) as total_lines
-        FROM bank_statement_lines_v2
-        WHERE session_id = $1
-        """,
-        session_id,
-    )
-
+    """Update saldo tercocok + selisih sesi setelah operasi cocok/lepas/impor. Hanya kolom yang ADA di reconciliation_sessions
+    (cleared_balance, difference, updated_at): kolom hitungan baris (cleared_count/total_statement_lines) TIDAK ada di skema dan dulu
+    membuat SEMUA pemanggil (impor, cocok, lepas, auto-match, catat dari baris, kategorisasi) gagal 500 (4 Des 2026)."""
     session = await conn.fetchrow(
         "SELECT tenant_id, statement_beginning_balance, statement_ending_balance FROM reconciliation_sessions WHERE id = $1",
         session_id,
@@ -741,17 +731,13 @@ async def update_reconciliation_session_stats(conn, session_id: UUID):
         """
         UPDATE reconciliation_sessions
         SET cleared_balance = $2,
-            cleared_count = $3,
-            difference = $4::numeric,  -- V523 NUMERIC(18,2): sampai sen (sebelum V523 kolom BIGINT membulatkan lewat cast penugasan)
-            total_statement_lines = $5,
+            difference = $3::numeric,  -- V523 NUMERIC(18,2): sampai sen (sebelum V523 kolom BIGINT membulatkan lewat cast penugasan)
             updated_at = NOW()
         WHERE id = $1
         """,
         session_id,
         cleared_balance,
-        stats["cleared_count"] or 0,
         difference,
-        stats["total_lines"] or 0,
     )
 
 
@@ -884,7 +870,7 @@ async def import_statement(
                        WHERE status = 'active' AND tenant_id = $2
                          AND data::text LIKE '%' || $1::text || '%'""",
                     str(session_id),
-                    tenant_id,  # sapuan tenant 26 Sep 2026
+                    ctx["tenant_id"],  # sapuan tenant 26 Sep 2026
                 )
                 if wf_row:
                     wf_data = (
@@ -902,7 +888,7 @@ async def import_statement(
                            WHERE id = $2 AND tenant_id = $3""",
                         _json.dumps(wf_data),
                         wf_row["id"],
-                        tenant_id,
+                        ctx["tenant_id"],
                     )
                     logger.info(
                         f"Re-import: reset workflow {wf_row['id']} to MATCHING state"
@@ -1459,7 +1445,7 @@ async def import_statement(
         raise
     except Exception as e:
         logger.error(f"Error importing statement: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to import statement")
+        raise HTTPException(status_code=500, detail="Gagal mengimpor rekening koran. Coba lagi; bila berulang, hubungi dukungan.")
 
 
 @router.get("/sessions/{session_id}/statements", response_model=StatementLinesResponse)

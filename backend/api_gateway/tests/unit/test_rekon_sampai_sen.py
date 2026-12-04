@@ -110,7 +110,7 @@ def test_selisih_dihitung_ulang_dari_numeric_bukan_kolom_bigint():
     row = {"statement_beginning_balance": Decimal("0"), "statement_ending_balance": Decimal("1000.75"), "cleared_balance": Decimal("1000.00"), "difference": 1}
     assert BR._selisih(row) == 0.75
     assert BR._selisih({"statement_beginning_balance": 0, "statement_ending_balance": None, "cleared_balance": 1}) is None
-    assert "difference = $4::numeric" in inspect.getsource(BR.update_reconciliation_session_stats)
+    assert "difference = $3::numeric" in inspect.getsource(BR.update_reconciliation_session_stats)
     d = SessionDetail.model_fields
     assert d["difference"].annotation.__args__[0] is float and "difference_text" in d and d["cleared_balance"].annotation.__args__[0] is float
 
