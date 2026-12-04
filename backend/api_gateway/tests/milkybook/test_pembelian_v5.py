@@ -315,3 +315,22 @@ async def test_barang_baru_biaya_ditolak_tanpa_kartu_fokus_pembelian():
     d["baris"][1]["dicatat_sebagai"] = "biaya"
     _p, _s, be, kartu = await _kartu(d)
     assert kartu == [] and not [c for c in be.panggilan if c["jalur"] == "/api/bills/calculate"]
+
+
+async def test_nota_ganda_kartu_terblokir_setuju_nonaktif_ubah_nomor_membuka():
+    """Asap TESTER 4 Des: Setuju PASTI diblok pagar nota ganda -> amplop blok DUPLIKAT_REF_VENDOR + jalan keluar; ubah no_nota membuka."""
+    be = be_v5()
+    lama = {"id": "fb-lama", "invoice_number": "PB-2612-0002", "ref_no": "OH031226189", "vendor_id": VID, "status": "draft"}
+    be.rute[("GET", "/api/bills")] = lambda query=None, **_: JawabanBE(200, {"items": [lama] if (query or {}).get("search") == "OH031226189" else [],
+                                                                         "total": 1})
+    d = json.loads(json.dumps(DRAF))
+    d["baris"][1]["harga"] = 126000
+    p, s, be, kartu = await _kartu(d, be)
+    a = kartu[0]["dokumen_kartu"]
+    assert a["siap_simpan"] is False and a["blok"][0]["kode"] == "DUPLIKAT_REF_VENDOR" and "PB-2612-0002" in a["blok"][0]["pesan"]
+    assert "Ubah nomor nota" in a["blok"][0]["pesan"]
+    ev = await _setuju(p, s, be, kartu[0]["kartu_id"])
+    assert ev[0]["kode"] == "BELUM_SIAP" and not _tulis(be, "/api/bills/v2")
+    ev = await _ubah(p, s, be, kartu[0]["kartu_id"], {"versi": 1, "ubah": [{"op": "set", "path": "dokumen.no_nota", "nilai": "OH-BARU-1"}]})
+    a2 = next(e for e in ev if e.get("jenis") == "kartu")["dokumen_kartu"]
+    assert a2["siap_simpan"] is True and a2["blok"] == []

@@ -208,7 +208,7 @@ def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
         if F.angka(hitung.get("tax_amount")):
             jb.append({"akun": akun.get("ppn"), "debit": F.nilai_teks(hitung.get("tax_amount"), "uang"), "kredit": None})
         jb.append({"akun": akun.get("utang"), "debit": None, "kredit": F.nilai_teks(total, "uang")})
-    blok = [{"kode": "HARGA_KOSONG", "pesan": f"Isi harga {baris[int(_PATH_BARIS.match(p_['path']).group(1))].get('pendek')} dulu", "path": p_["path"]} for p_ in perlu]
+    blok = list(draf.get("blok_server") or []) + [{"kode": "HARGA_KOSONG", "pesan": f"Isi harga {baris[int(_PATH_BARIS.match(p_['path']).group(1))].get('pendek')} dulu", "path": p_["path"]} for p_ in perlu]
     pem = dok.get("pemasok") or {}
     return {
         "skema": SKEMA, "jenis": "faktur_pembelian", "kartu_id": kartu_id, "versi": draf.get("versi") or 1, "judul": "Faktur pembelian",

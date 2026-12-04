@@ -349,13 +349,18 @@ async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
     if jj.status >= 400 or not isinstance(jj.isi, dict):
         return None, "Pratinjau jurnal gagal dibaca."
     peringatan = [p for p in (d.get("peringatan") or []) if isinstance(p, dict)]
+    blok_server = []
     if pemasok["id"]:
         dup = await _cek_duplikat({"vendor_id": pemasok["id"], "ref_no": payload.get("no_nota")}, pelaksana)
-        if dup:
-            peringatan.append(dup)
+        if dup:  # v5 (asap TESTER 4 Des): Setuju PASTI diblok pagar nota ganda -> kartu bilang terblokir + jalan keluar; Setuju nonaktif
+            nomor = dup["pesan"].split(": ", 1)[-1].split(". Pastikan")[0]
+            blok_server.append({"kode": "DUPLIKAT_REF_VENDOR", "path": "dokumen.no_nota",
+                                "pesan": f"Nomor nota {payload.get('no_nota')} sudah dipakai di {nomor} untuk pemasok ini. "
+                                         "Ubah nomor nota, atau buka draf lama itu."})
     draf = {"versi": 1, "dokumen": {"pemasok": pemasok, "no_nota": payload.get("no_nota"), "tanggal": payload.get("tanggal"),
                                     "jatuh_tempo": payload.get("jatuh_tempo"), "pajak": payload.get("pajak") or "tanpa"},
-            "baris": baris, "total_nota": payload.get("total_nota"), "pajak_nota": payload.get("pajak_nota"), "peringatan": peringatan}
+            "baris": baris, "total_nota": payload.get("total_nota"), "pajak_nota": payload.get("pajak_nota"), "peringatan": peringatan,
+            "blok_server": blok_server}
     hitung = {"items": d.get("items") or [], "subtotal": d.get("subtotal"), "tax_amount": d.get("tax_amount"),
               "total_amount": d.get("total_amount", d.get("grand_total"))}
     return {"draf": draf, "hitung": hitung, "akun": {"journal_lines": jj.isi.get("journal_lines") or []}}, None
