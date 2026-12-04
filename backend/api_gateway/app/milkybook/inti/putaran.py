@@ -310,6 +310,12 @@ def buang_medan_tak_berubah(payload: dict, sekarang: dict) -> dict:
 _JENIS_BLOK_BERKAS = ("image", "document")
 
 
+def _tempel_kartu_id(k) -> None:
+    """Amplop yang memuat kunci `kartu_id` (draf-tinjau/1) diisi id kartu yang baru lahir; amplop lain tak disentuh."""
+    if isinstance(k.dokumen_kartu, dict) and "kartu_id" in k.dokumen_kartu:
+        k.dokumen_kartu["kartu_id"] = k.kartu_id
+
+
 def _amplop(t, dokumen, lampiran) -> Optional[dict]:
     """R1: amplop dokumen-kartu/1 dari pembentuk paket; gagal = None + log (kartu tetap lahir dgn `dokumen` lama)."""
     if not getattr(t, "amplop", None) or not dokumen:
@@ -734,7 +740,8 @@ class Putaran:
             return [{"jenis": "galat", "kode": "pratinjau_menolak", "kartu_id": kartu_id, "blocks": [],
                      "pesan": f"{alasan} Kartu lama tetap menunggu."}, selesai]
         pr = self.registri.ambil(t.pratinjau)
-        jbp = await pelaksana.kirim(pr.metode, pr.jalur_konkret(masukan)[0], badan=badan_kanonik(sisa))
+        jbp = await pelaksana.kirim(pr.metode, pr.jalur_konkret(masukan)[0],
+                                    badan=badan_kanonik(t.badan_pratinjau(sisa) if t.badan_pratinjau else sisa))
         if jbp.status >= 400 or _ada_blok(jbp.isi) or not sisa:
             return [{"jenis": "galat", "kode": "pratinjau_menolak", "kartu_id": kartu_id,
                      "blocks": _uk.blok_pratinjau(jbp.status, jbp.isi) if sisa else [],
@@ -756,6 +763,7 @@ class Putaran:
         baru = Kartu(sesi_id=sesi.sesi_id, tool=k.tool, metode=k.metode, jalur=jalur, payload=sisa, pratinjau=jbp.isi,
                      judul=k.judul, tool_use_id=None, dokumen=dokumen, lampiran=list(k.lampiran),
                      dokumen_kartu=_amplop(t, dokumen, list(k.lampiran)))
+        _tempel_kartu_id(baru)
         sesi.kartu[baru.kartu_id] = baru
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_lahir", tool=k.tool, kelas="WRITE",
                                           payload_hash=baru.payload_hash, kunci_idempotensi=baru.kunci, kartu_id=baru.kartu_id,
@@ -1145,7 +1153,7 @@ class Putaran:
                 if not sisa:
                     return ("Tidak ada perubahan: semua medan yang diusulkan sama dengan isi dokumen sekarang. "
                             "Tanyakan ke pengguna apa yang ingin diubah."), True, write_dipakai
-        jbp = await pelaksana.kirim(pr.metode, pr_jalur, badan=badan_kanonik(sisa))
+        jbp = await pelaksana.kirim(pr.metode, pr_jalur, badan=badan_kanonik(t.badan_pratinjau(sisa) if t.badan_pratinjau else sisa))
         sesi.sumber_angka.append(jbp.isi)
         if jbp.status >= 400 or _ada_blok(jbp.isi):
             return _ringkas({"status": jbp.status, "pratinjau": jbp.isi,
@@ -1170,6 +1178,7 @@ class Putaran:
         k = Kartu(sesi_id=sesi.sesi_id, tool=t.nama, metode=t.metode, jalur=jalur, payload=sisa,
                   pratinjau=jbp.isi, judul=t.judul_kartu or t.nama, tool_use_id=c.id, dokumen=dokumen,
                   lampiran=lampiran_kartu, dokumen_kartu=_amplop(t, dokumen, lampiran_kartu))
+        _tempel_kartu_id(k)
         tak_dicatat = _cek_tak_didukung(t, sesi)
         sesi.kartu[k.kartu_id] = k
         ev_kartu = {"jenis": "kartu", **k.untuk_klien(), "ubah": _uk.daftar_medan(t.skema, k.payload, t.param_jalur())}

@@ -153,6 +153,19 @@ def _isian(nilai, teks=None, asal="nota", diubah=False) -> dict:
             "yakin": "tinggi", "sorot": None, "diubah": diubah}
 
 
+def jurnal_dari_server(lines: list) -> list:
+    """journal_lines POST /api/bills/preview-journal (pemetaan akun SAMA dengan posting) -> baris jurnal_rencana apa adanya; 0 = null."""
+    out = []
+    for ln in lines or []:
+        if not isinstance(ln, dict):
+            continue
+        d, k = F.angka(ln.get("debit")) or Decimal(0), F.angka(ln.get("credit")) or Decimal(0)
+        out.append({"akun": {"kode": ln.get("account_code") or "", "nama": ln.get("account_name") or ""},
+                    "debit": F.nilai_teks(ln.get("debit"), "uang") if d else None,
+                    "kredit": F.nilai_teks(ln.get("credit"), "uang") if k else None})
+    return out
+
+
 def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
     """draf: {versi, dokumen{pemasok{id,nama,baru}, no_nota, tanggal, jatuh_tempo, pajak}, baris[{barang{id,nama,baru}, pendek, qty, satuan,
     harga|None, dicatat_sebagai, alasan, diubah[]}], total_nota, pajak_nota}. hitung: hasil /bills/calculate SERVER {items[{total}], subtotal,
@@ -184,10 +197,13 @@ def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
         ket = ("Belum termasuk " + ", ".join(baris[p_]["pendek"] or "" for p_ in [int(_PATH_BARIS.match(x["path"]).group(1)) for x in perlu])) if perlu else \
               ("Sama dengan total nota" if s == 0 else "Selisih dari total nota")
         selisih = {**F.nilai_teks(abs(s), "uang"), "nilai": int(s), "keterangan": ket}
-    jb = [{"akun": akun.get(f"baris_{i}"), "debit": F.nilai_teks((hi.get(i) or {}).get("total"), "uang"), "kredit": None} for i in ber]
-    if F.angka(hitung.get("tax_amount")):
-        jb.append({"akun": akun.get("ppn"), "debit": F.nilai_teks(hitung.get("tax_amount"), "uang"), "kredit": None})
-    jb.append({"akun": akun.get("utang"), "debit": None, "kredit": F.nilai_teks(total, "uang")})
+    if akun.get("journal_lines") is not None:
+        jb = jurnal_dari_server(akun["journal_lines"])
+    else:
+        jb = [{"akun": akun.get(f"baris_{i}"), "debit": F.nilai_teks((hi.get(i) or {}).get("total"), "uang"), "kredit": None} for i in ber]
+        if F.angka(hitung.get("tax_amount")):
+            jb.append({"akun": akun.get("ppn"), "debit": F.nilai_teks(hitung.get("tax_amount"), "uang"), "kredit": None})
+        jb.append({"akun": akun.get("utang"), "debit": None, "kredit": F.nilai_teks(total, "uang")})
     blok = [{"kode": "HARGA_KOSONG", "pesan": f"Isi harga {baris[int(_PATH_BARIS.match(p_['path']).group(1))].get('pendek')} dulu", "path": p_["path"]} for p_ in perlu]
     pem = dok.get("pemasok") or {}
     return {
