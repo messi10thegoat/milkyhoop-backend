@@ -83,7 +83,7 @@ async def main():
                    f"{ttl(HARI)},UJI kategori,5000,UJI-002\n"
                    f"{ttl(HARI)},UJI catat,7000,UJI-003\n")
         cfg = json.dumps({"format": "csv", "date_column": "tanggal", "description_column": "keterangan", "amount_column": "jumlah", "reference_column": "referensi", "date_format": "DD/MM/YYYY"})
-        r, h = await coba(RC.create_session(req(adm), CreateSessionRequest(account_id=str(A["id"]), statement_date=HARI, statement_start_date=HARI, statement_end_date=HARI,
+        r, h = await coba(RC.create_session(req(adm), CreateSessionRequest(account_id=str(A["id"]), statement_date=HARI, statement_start_date=min(HARI, t1["transaction_date"]), statement_end_date=HARI,
                                                                            statement_beginning_balance=0, statement_ending_balance=100)))
         sid = uuid.UUID(h["id"] if isinstance(h, dict) else h.id) if r == "OK" else None
         cek(r == "OK" and sid, "prasyarat: sesi uji dibuat (awal 0, akhir 100)", r)
@@ -115,6 +115,9 @@ async def main():
         r3, h3 = await coba(RC.auto_match(req(adm), sid, AutoMatchRequest()))
         cek(r3 == "OK", "JALUR 5 auto-match", r3)
         if r3 == "OK":
+            print("INFO auto-match respons:", str(h3.model_dump() if hasattr(h3, "model_dump") else h3)[:300], flush=True)
+        if r3 == "OK":
+            cek(h3.matches_created >= 1 if hasattr(h3, "matches_created") else h3["matches_created"] >= 1, "JALUR 5 auto-match: benar-benar mencocokkan baris (tanggal+nominal sama dengan mutasi buku)", str(getattr(h3, "matches_created", None)))
             await koheren(sid, "JALUR 5 auto-match")
         # JALUR 6 (catat dari baris) dan 7 (categorize): DIAGNOSTIK saja. Keduanya mati sejak ditulis (kolom/lebar kolom tak cocok skema prod) dan MENULIS UANG
         # (bank_transactions tanpa jurnal / jurnal rekonsiliasi) -> menghidupkannya = aturan uang baru, BUKAN bagian perbaikan ini (tanya MASTER/pemilik). FE tak memanggilnya.
