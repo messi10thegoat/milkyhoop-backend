@@ -80,6 +80,9 @@ async def main():
         cfg = json.dumps({"format": "csv", "date_column": "tanggal", "description_column": "keterangan", "amount_column": "jumlah", "reference_column": "referensi", "date_format": "DD/MM/YYYY"})
 
         async def buat(awal, akhir):
+            await c.execute("UPDATE bank_transactions SET is_cleared = false, cleared_at = NULL, matched_statement_line_id = NULL, is_reconciled = false WHERE id = $1", t1["id"])  # lepas sisa kasus sebelumnya (transaksi uji, ROLLBACK)
+            await c.execute("DELETE FROM reconciliation_matches WHERE tenant_id = $1 AND transaction_id = $2", T, t1["id"])
+            await c.execute("UPDATE reconciliation_sessions SET status = 'cancelled' WHERE tenant_id = $1 AND account_id = $2 AND status = 'in_progress'", T, A["id"])  # 1 sesi berjalan/rekening; di dalam transaksi uji (ROLLBACK)
             r, h = await coba(RC.create_session(req(adm), CreateSessionRequest(account_id=str(A["id"]), statement_date=HARI, statement_start_date=min(HARI, t1["transaction_date"]),
                                                                               statement_end_date=HARI, statement_beginning_balance=awal, statement_ending_balance=akhir)))
             assert r == "OK", r
@@ -108,6 +111,25 @@ async def main():
         st = await c.fetchval("SELECT status FROM reconciliation_sessions WHERE id = $1", s1)
         cek(st == "in_progress", "KASUS 1: status sesi tetap in_progress", str(st))
 
+        # KASUS 3: dicocokkan tetapi akhir koran SALAH (akhir = nominal + 7) -> selisih 7 -> ditolak
+        s3 = await buat(0, jml + 7)
+        L = await c.fetchval("SELECT id FROM bank_statement_lines_v2 WHERE session_id = $1", s3)
+        r, _ = await coba(RC.create_match(req(adm), s3, MatchRequest(statement_line_id=str(L), transaction_ids=[str(t1["id"])]))); cek(r == "OK", "KASUS 3 prasyarat: cocokkan", r)
+        d = await ambil(s3)
+        cek(D(str(d["difference"])) == 7 and d["can_complete"] is False, "KASUS 3 (dicocokkan, akhir salah +7): difference=7, can_complete=false", f"d={d['difference']}")
+        r, e = await selesai(s3)
+        cek(r.startswith("409") and "SELISIH_REKONSILIASI" in str(getattr(e, "detail", "")), "KASUS 3: complete DITOLAK 409", r[:160])
+
+        # KASUS 4: saldo AWAL ikut rumus: awal 500, akhir 500+nominal, dicocokkan -> 0 diterima; awal 500, akhir nominal -> -500 ditolak
+        s4 = await buat(500, 500 + jml)
+        L = await c.fetchval("SELECT id FROM bank_statement_lines_v2 WHERE session_id = $1", s4)
+        r, _ = await coba(RC.create_match(req(adm), s4, MatchRequest(statement_line_id=str(L), transaction_ids=[str(t1["id"])]))); cek(r == "OK", "KASUS 4a prasyarat: cocokkan", r)
+        d = await ambil(s4); cek(D(str(d["saldo_tercocok"])) == 500 + D(jml), "KASUS 4a: saldo_tercocok = awal 500 + nominal", str(d["saldo_tercocok"])); cek(D(str(d["difference"])) == 0 and d["can_complete"] is True, "KASUS 4a (awal 500, akhir 500+nominal, dicocokkan): difference=0", f"d={d['difference']}")
+        s5 = await buat(500, jml)
+        L = await c.fetchval("SELECT id FROM bank_statement_lines_v2 WHERE session_id = $1", s5)
+        r, _ = await coba(RC.create_match(req(adm), s5, MatchRequest(statement_line_id=str(L), transaction_ids=[str(t1["id"])]))); cek(r == "OK", "KASUS 4b prasyarat: cocokkan", r)
+        d = await ambil(s5); cek(D(str(d["difference"])) == -500 and d["can_complete"] is False, "KASUS 4b (awal 500, akhir nominal, dicocokkan): difference=−500, ditolak", f"d={d['difference']}")
+        r, e = await selesai(s5); cek(r.startswith("409"), "KASUS 4b: complete DITOLAK 409", r[:120])
         # KASUS 2: dicocokkan, akhir = nominal -> selisih 0 -> complete DITERIMA
         s2 = await buat(0, jml)
         L = await c.fetchval("SELECT id FROM bank_statement_lines_v2 WHERE session_id = $1", s2)
@@ -122,25 +144,6 @@ async def main():
         st = await c.fetchval("SELECT status FROM reconciliation_sessions WHERE id = $1", s2)
         cek(st == "completed", "KASUS 2: status sesi completed (di dalam transaksi uji yang di-ROLLBACK)", str(st))
 
-        # KASUS 3: dicocokkan tetapi akhir koran SALAH (akhir = nominal + 7) -> selisih 7 -> ditolak
-        s3 = await buat(0, jml + 7)
-        L = await c.fetchval("SELECT id FROM bank_statement_lines_v2 WHERE session_id = $1", s3)
-        await coba(RC.create_match(req(adm), s3, MatchRequest(statement_line_id=str(L), transaction_ids=[str(t1["id"])])))
-        d = await ambil(s3)
-        cek(D(str(d["difference"])) == 7 and d["can_complete"] is False, "KASUS 3 (dicocokkan, akhir salah +7): difference=7, can_complete=false", f"d={d['difference']}")
-        r, e = await selesai(s3)
-        cek(r.startswith("409") and "SELISIH_REKONSILIASI" in str(getattr(e, "detail", "")), "KASUS 3: complete DITOLAK 409", r[:160])
-
-        # KASUS 4: saldo AWAL ikut rumus: awal 500, akhir 500+nominal, dicocokkan -> 0 diterima; awal 500, akhir nominal -> -500 ditolak
-        s4 = await buat(500, 500 + jml)
-        L = await c.fetchval("SELECT id FROM bank_statement_lines_v2 WHERE session_id = $1", s4)
-        await coba(RC.create_match(req(adm), s4, MatchRequest(statement_line_id=str(L), transaction_ids=[str(t1["id"])])))
-        d = await ambil(s4); cek(D(str(d["saldo_tercocok"])) == 500 + D(jml), "KASUS 4a: saldo_tercocok = awal 500 + nominal", str(d["saldo_tercocok"])); cek(D(str(d["difference"])) == 0 and d["can_complete"] is True, "KASUS 4a (awal 500, akhir 500+nominal, dicocokkan): difference=0", f"d={d['difference']}")
-        s5 = await buat(500, jml)
-        L = await c.fetchval("SELECT id FROM bank_statement_lines_v2 WHERE session_id = $1", s5)
-        await coba(RC.create_match(req(adm), s5, MatchRequest(statement_line_id=str(L), transaction_ids=[str(t1["id"])])))
-        d = await ambil(s5); cek(D(str(d["difference"])) == -500 and d["can_complete"] is False, "KASUS 4b (awal 500, akhir nominal, dicocokkan): difference=−500, ditolak", f"d={d['difference']}")
-        r, e = await selesai(s5); cek(r.startswith("409"), "KASUS 4b: complete DITOLAK 409", r[:120])
         # daftar sesi memakai rumus yang sama
         r, h = await coba(RC.list_sessions(req(adm), account_id=None, status=None, limit=50, offset=0)) if hasattr(RC, "list_sessions") else ("SKIP", None)
         print("INFO list_sessions:", r[:120], flush=True)
