@@ -20,7 +20,7 @@
 # pip/setuptools/wheel sengaja tak didaftar (milik image dasar / Dockerfile).
 #
 # pandas/numpy/pytz/tzdata: impor rekening koran (deteksi kolom + endpoint
-# impor), document_processor._parse_structured, pdf_parser.pdf_to_dataframe.
+# impor), document_processor._parse_structured.
 
 annotated-types==0.7.0
 anyio==4.10.0
