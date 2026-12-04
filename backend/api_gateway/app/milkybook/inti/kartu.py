@@ -63,6 +63,9 @@ class Kartu:
     kunci_draf: Optional[str] = None
     # v5 Setuju berlangkah: langkah yang SUDAH sukses {langkah: id server} (pemasok, barang:i) -> Setuju ulang melanjutkan, tak menggandakan.
     langkah_selesai: dict = field(default_factory=dict)
+    # v5 langkah 5: batas epoch Urungkan (None = tak bisa diurungkan) + tanda sudah diurungkan.
+    urungkan_sampai: Optional[float] = None
+    diurungkan: bool = False
 
     def __post_init__(self):
         self.kunci_draf = self.kunci_draf or self.kunci

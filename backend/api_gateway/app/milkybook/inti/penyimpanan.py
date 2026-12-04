@@ -95,7 +95,7 @@ def _kartu_ke_dict(k: Kartu) -> dict:
             "pratinjau": k.pratinjau, "judul": k.judul, "kartu_id": k.kartu_id, "kunci": k.kunci,
             "status": k.status.value, "dibuat": k.dibuat, "hasil": k.hasil, "tool_use_id": k.tool_use_id,
             "dokumen": k.dokumen, "lampiran": k.lampiran, "dokumen_kartu": k.dokumen_kartu, "kunci_draf": k.kunci_draf,
-            "langkah_selesai": k.langkah_selesai}
+            "langkah_selesai": k.langkah_selesai, "urungkan_sampai": k.urungkan_sampai, "diurungkan": k.diurungkan}
 
 
 def _kartu_dari_dict(d: dict) -> Kartu:
@@ -104,7 +104,8 @@ def _kartu_dari_dict(d: dict) -> Kartu:
               status=StatusKartu(d["status"]), dibuat=d.get("dibuat", time.time()), hasil=d.get("hasil"),
               tool_use_id=d.get("tool_use_id"), dokumen=d.get("dokumen"), lampiran=d.get("lampiran", []),
               dokumen_kartu=d.get("dokumen_kartu"), kunci_draf=d.get("kunci_draf"),
-              langkah_selesai=d.get("langkah_selesai") or {})
+              langkah_selesai=d.get("langkah_selesai") or {}, urungkan_sampai=d.get("urungkan_sampai"),
+              diurungkan=bool(d.get("diurungkan")))
     return k  # badan + payload_hash dihitung ulang deterministik dari payload (__post_init__)
 
 
