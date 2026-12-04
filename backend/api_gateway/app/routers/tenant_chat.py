@@ -9,9 +9,10 @@ import logging
 import re
 import time
 from typing import Dict, Optional, Any
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from ..config import settings
+from ..services.role_resolution import require_active_membership
 
 from backend.api_gateway.libs.milkyhoop_protos import (
     tenant_orchestrator_pb2,
@@ -392,7 +393,10 @@ async def get_tenant_info(tenant_id: str):
         raise HTTPException(status_code=500, detail="Failed to fetch tenant info")
 
 
-@router.post("/{tenant_id}/chat")
+# Keanggotaan AKTIF wajib (TIKET-keamanan-kode-rute-chat-warisan): rute ini ada di
+# WRITE_EXEMPT/SKIP permission_middleware, jadi anggota SUSPENDED dengan token lama
+# (berlaku 7 hari) tetap bisa memanggil orkestrator. Pola sama dengan /api/dashboard.
+@router.post("/{tenant_id}/chat", dependencies=[Depends(require_active_membership)])
 async def tenant_chat(
     tenant_id: str, request_body: TenantChatRequest, request: Request
 ):
