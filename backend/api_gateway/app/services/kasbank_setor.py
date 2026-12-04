@@ -39,6 +39,10 @@ SQL_DAFTAR = (f"SELECT b.*, bt.status AS bt_status, ba.account_name AS bank_nama
               "LEFT JOIN chart_of_accounts c ON c.id = b.clearing_account_id AND c.tenant_id = b.tenant_id "
               "WHERE b.tenant_id = $1 ORDER BY b.deposit_date DESC, b.created_at DESC LIMIT $2 OFFSET $3")
 SQL_DAFTAR_TOTAL = f"SELECT COUNT(*) FROM {BATCH} WHERE tenant_id = $1"
+# Ringkasan seluruh tenant (bukan per halaman): aktif = BUKAN void di batch DAN transaksi bank-nya bukan VOIDED (aturan SAMA dengan status di _ringkas).
+SQL_RINGKASAN = (f"SELECT COUNT(*) AS jumlah, COALESCE(SUM(b.total), 0) AS total FROM {BATCH} b "
+                 "JOIN bank_transactions bt ON bt.id = b.bank_transaction_id AND bt.tenant_id = b.tenant_id "
+                 "WHERE b.tenant_id = $1 AND b.status <> 'void' AND bt.status <> 'VOIDED'")
 SQL_BATCH_INS = (f"INSERT INTO {BATCH} (id, tenant_id, nomor, bank_account_id, clearing_account_id, deposit_date, total, memo, bank_transaction_id, created_by) "
                  "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
 SQL_ITEM_INS = (f"INSERT INTO {ITEM} (tenant_id, batch_id, journal_line_id, amount, source_type, source_id, memo) VALUES ($1,$2,$3,$4,$5,$6,$7)")

@@ -80,7 +80,10 @@ async def daftar(request: Request, limit: int = Query(50, ge=1, le=200), offset:
         await KS.siap(conn, ctx["tenant_id"])
         rows = await conn.fetch(KS.SQL_DAFTAR, ctx["tenant_id"], limit, offset)
         total = await conn.fetchval(KS.SQL_DAFTAR_TOTAL, ctx["tenant_id"])
-        return {"success": True, "data": [_ringkas(r) for r in rows], "total": int(total), "limit": limit, "offset": offset}
+        rg = await conn.fetchrow(KS.SQL_RINGKASAN, ctx["tenant_id"])
+        from ..services.teks_giro_anggaran import uang_text
+        summary = {"total_disetor": int(rg["total"]), "total_disetor_text": uang_text(int(rg["total"])), "jumlah_setoran_aktif": int(rg["jumlah"])}
+        return {"success": True, "data": [_ringkas(r) for r in rows], "total": int(total), "limit": limit, "offset": offset, "summary": summary}
 
 
 @router.get("/export")
