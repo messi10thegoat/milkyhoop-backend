@@ -129,11 +129,11 @@ async def main():
         cek(r3.startswith("409:DRAF_SUDAH_SELESAI") and await nbt() - n0 == 1, "tap kedua tak dobel", r3)
         # kas minus: draf boleh disimpan, posting ditolak, draf tetap
         r, h = await coba(BA.create_draft_transaction(req(adm), KAS["id"], mreq("out", int(await saldo(KAS)) + 1000, "UJI draf minus"), Response()))
-        k = h["data"]["id"] if r == "OK" else None
-        r4, _ = await coba(BA.post_draft_transaction(req(adm), KAS["id"], uuid.UUID(k)))
-        st = await c.fetchval("SELECT status FROM bank_transaction_pending WHERE id=$1", uuid.UUID(k))
+        kid = h["data"]["id"] if r == "OK" else None
+        r4, _ = await coba(BA.post_draft_transaction(req(adm), KAS["id"], uuid.UUID(kid)))
+        st = await c.fetchval("SELECT status FROM bank_transaction_pending WHERE id=$1", uuid.UUID(kid))
         cek(r4.startswith("400:KAS_MINUS") and st == "menunggu", "kas minus: ditolak saat posting, draf tetap", f"{r4} {st}")
-        r5, _ = await coba(BA.discard_draft_transaction(req(adm), KAS["id"], uuid.UUID(k)))
+        r5, _ = await coba(BA.discard_draft_transaction(req(adm), KAS["id"], uuid.UUID(kid)))
         cek(r5 == "OK", "buang draf", r5)
         # di atas ambang persetujuan
         await flag("kasbank_persetujuan_v1")
