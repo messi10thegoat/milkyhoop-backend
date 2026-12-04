@@ -33,7 +33,7 @@ FUNGSI = {
     "routers/accounting_settings.py": ["create_aging_snapshot"],
     "routers/reports.py": ["create_aging_snapshot"],
     "services/payment_request_service.py": ["_create_payment_journal"],
-    "routers/bank_reconciliation.py": ["list_accounts", "categorize_statement_line", "complete_session"],
+    "routers/bank_reconciliation.py": ["list_accounts", "complete_session"],
     "routers/payroll_runs.py": ["void_payroll"],
     "routers/employee_advances.py": ["void_advance", "_rencana_batal_kasbon", "_tulis_batal_kasbon"],
     "routers/payroll_payments.py": ["void_payment"],

@@ -630,7 +630,6 @@ def _format_thinking_label(function_name: str, arguments_json: str = "") -> str:
         "import_bank_statement": "Mengimpor rekening koran",
         "agentic_reconcile": "Mencocokkan transaksi otomatis",
         "confirm_single_match": "Mengonfirmasi pencocokan",
-        "categorize_statement": "Mengkategorikan transaksi",
         "exclude_statement_line": "Melewati baris mutasi",
         "review_document": "Memeriksa dokumen",
         "get_session_events": "Membaca riwayat sesi",
@@ -660,7 +659,6 @@ def _get_thinking_badge(function_name: str, success: bool = True):
         "propose_action",
         "agentic_reconcile",
         "confirm_single_match",
-        "categorize_statement",
         "start_workflow",
     }
     if function_name in VERIFIED_TOOLS and success:
@@ -700,7 +698,6 @@ def _get_tool_category(function_name: str) -> str:
     if function_name in (
         "agentic_reconcile",
         "confirm_single_match",
-        "categorize_statement",
     ):
         return "verify"
     if function_name.startswith("execute_"):

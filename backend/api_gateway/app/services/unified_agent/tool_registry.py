@@ -1487,7 +1487,6 @@ ACTION_TOOLS: List[Dict[str, Any]] = [
                         "For create_warehouse: name (required), address, description. "
                         "For update_*: id (required) + fields to change. "
                         "For delete_*: id (required), name (for confirmation). "
-                        "For categorize_statement: session_id, statement_line_id, account_id (required), statement_description, statement_date, amount, account_name, description. "
                         "For confirm_single_match: session_id, statement_line_id, transaction_ids (required), statement_description, statement_amount, transaction_description, transaction_amount, match_confidence, adjustment_amount. "
                     ),
                     "properties": {

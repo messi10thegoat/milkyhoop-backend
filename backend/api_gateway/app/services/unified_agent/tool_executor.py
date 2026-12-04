@@ -2890,39 +2890,8 @@ class ToolExecutor:
                             "payment_date": line_date,
                         },
                     }
-            elif ar.get("category_suggestion"):
-                cs = ar["category_suggestion"]
-                propose_params = {
-                    "action_key": "categorize_statement",
-                    "payload": {
-                        "account_id": cs.get("account_id", ""),
-                        "account_name": cs.get("account_name", ""),
-                        "session_id": sid,
-                        "statement_line_id": line_id,
-                        "statement_description": line_desc,
-                        "statement_date": line_date,
-                        "amount": line_amount,
-                        "description": line_desc,
-                    },
-                }
-            elif line_id:
-                # Fallback: no suggestion — propose categorize without account_id
-                # User sees the line details and picks the account themselves
-                logger.info(
-                    f"[Workflow] No suggestion for line {line_id}, fallback categorize_statement"
-                )
-                propose_params = {
-                    "action_key": "categorize_statement",
-                    "payload": {
-                        "account_id": "",
-                        "session_id": sid,
-                        "statement_line_id": line_id,
-                        "statement_description": line_desc,
-                        "statement_date": line_date,
-                        "amount": line_amount,
-                        "description": line_desc,
-                    },
-                }
+            # Tanpa tagihan/faktur yang cocok: TIDAK ada usulan aksi tulis (categorize_statement dihapus 4 Des 2026); instruksi
+            # workflow_engine meminta LLM menjelaskan "catat manual lewat Kas & Bank" + tawarkan Lewati.
 
             if propose_params:
                 logger.info(
@@ -3020,7 +2989,6 @@ class ToolExecutor:
                                 line,
                                 ar.get("bill_suggestion"),
                                 ar.get("invoice_suggestion"),
-                                ar.get("category_suggestion"),
                                 ba_name,
                                 position,
                                 total,
@@ -3387,65 +3355,6 @@ class ToolExecutor:
             logger.warning(f"[AutoCat] CoA resolution error for '{account_code}': {e}")
             return None
 
-    async def _auto_categorize(
-        self, statement_line: dict, headers: dict
-    ) -> dict | None:
-        """
-        Match statement line description against recon_category_patterns.
-        Returns category suggestion or None.
-        Queries: tenant-specific + system defaults (Law 24 RLS handles filtering).
-        """
-        description = (statement_line.get("description") or "").upper()
-        if not description:
-            return None
-
-        try:
-            from .db_utils import get_session_db_pool  # noqa: E402
-
-            pool = await get_session_db_pool()
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "SELECT set_config('app.tenant_id', $1, true)",
-                    self.context.tenant_id,
-                )
-                patterns = await conn.fetch(
-                    """
-                    SELECT pattern_regex, account_code, description
-                    FROM recon_category_patterns
-                    WHERE (tenant_id = $1 OR (tenant_id IS NULL AND is_system_default = true))
-                    ORDER BY priority DESC
-                """,
-                    self.context.tenant_id,
-                )
-
-            for row in patterns:
-                try:
-                    if re.search(row["pattern_regex"], description, re.IGNORECASE):
-                        # Resolve account_code -> account_id via CoA (Law 27)
-                        account_id = await self._resolve_coa_id(
-                            row["account_code"], headers
-                        )
-                        if account_id:
-                            return {
-                                "account_code": row["account_code"],
-                                "account_name": row["description"],
-                                "account_id": account_id,
-                                "pattern_matched": row["pattern_regex"],
-                                "confidence": "PATTERN",
-                            }
-                        # account_id is None -> CoA code doesn't exist for this tenant
-                except re.error:
-                    logger.warning(
-                        f"[AutoCat] Bad regex pattern: {row['pattern_regex']}"
-                    )
-                    continue
-
-            return None
-
-        except Exception as e:
-            logger.warning(f"[AutoCat] Error: {e}")
-            return None
-
     async def _execute_review_next_unmatched(
         self, params: Dict[str, Any]
     ) -> Dict[str, Any]:
@@ -3553,16 +3462,6 @@ class ToolExecutor:
                         f"[ReviewNext] Invoice matching failed (non-fatal): {e}"
                     )
 
-            # Auto-categorize: only if no bill/invoice match found
-            category_suggestion = None
-            if not bill_suggestion and not invoice_suggestion:
-                try:
-                    category_suggestion = await self._auto_categorize(line, headers)
-                except Exception as e:
-                    logger.warning(
-                        f"[ReviewNext] Auto-categorize failed (non-fatal): {e}"
-                    )
-
             # Multi-invoice allocation
             if invoice_matches and invoice_suggestion:
                 try:
@@ -3648,7 +3547,6 @@ class ToolExecutor:
                     }
                     if invoice_suggestion
                     else None,
-                    "category_suggestion": category_suggestion,
                     "session_id": session_id,
                 },
             }
@@ -8322,7 +8220,6 @@ def _build_review_card(
     statement_line: dict,
     bill_suggestion: dict | None,
     invoice_suggestion: dict | None,
-    category_suggestion: dict | None,
     bank_account_name: str,
     item_number: int,
     total_items: int,
@@ -8341,10 +8238,8 @@ def _build_review_card(
     elif invoice_suggestion:
         confidence = invoice_suggestion.get("confidence", "LOW")
         variant = "auto-match" if confidence == "HIGH" else "suggested"
-    elif category_suggestion:
-        variant = "suggested"
     else:
-        variant = "kategorisasi"
+        variant = "suggested"
 
     title_label = f"Review {item_number} / {total_items} \u00b7 {variant}"
 
@@ -8366,13 +8261,6 @@ def _build_review_card(
             "detail": f"{invoice_suggestion.get('customer_name', '')} \u00b7 outstanding {_fmt_idr(invoice_suggestion.get('amount_due', 0))}",
             "amount": float(invoice_suggestion.get("amount_due", 0)),
         }
-    elif category_suggestion:
-        match_data = {
-            "type": "expense_account",
-            "label": "Catat ke",
-            "name": f"{category_suggestion.get('account_code', '')} {category_suggestion.get('account_name', '')}",
-            "detail": "",
-        }
 
     # Warning (amount mismatch)
     warning = None
@@ -8386,15 +8274,12 @@ def _build_review_card(
         statement_line,
         bill_suggestion,
         invoice_suggestion,
-        category_suggestion,
         bank_account_name,
     )
 
     # Button labels
     if bill_suggestion or invoice_suggestion:
         confirm_label = "Ok, cocokkan"
-    elif category_suggestion:
-        confirm_label = "Ok, catat biaya"
     else:
         confirm_label = "Ok"
 
@@ -8421,7 +8306,6 @@ def _build_journal_preview(
     statement_line: dict,
     bill_suggestion: dict | None,
     invoice_suggestion: dict | None,
-    category_suggestion: dict | None,
     bank_account_name: str,
 ) -> list:
     """Build journal preview Dr/Cr lines based on match type."""
@@ -8438,18 +8322,6 @@ def _build_journal_preview(
             {"dir": "Dr", "account": bank_account_name, "amount": amount},
             {"dir": "Cr", "account": "Piutang Usaha", "amount": amount},
         ]
-    elif category_suggestion:
-        cat_name = f"{category_suggestion.get('account_code', '')} {category_suggestion.get('account_name', '')}"
-        if is_credit:
-            return [
-                {"dir": "Dr", "account": bank_account_name, "amount": amount},
-                {"dir": "Cr", "account": cat_name, "amount": amount},
-            ]
-        else:
-            return [
-                {"dir": "Dr", "account": cat_name, "amount": amount},
-                {"dir": "Cr", "account": bank_account_name, "amount": amount},
-            ]
 
     return []
 

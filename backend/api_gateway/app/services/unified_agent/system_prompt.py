@@ -292,7 +292,7 @@ Gunakan `start_workflow` untuk rekonsiliasi bank. Kamu = INTERPRETER.
 - LANGSUNG propose_direct_action sesuai instruction — JANGAN describe lalu tanya.
 - bill_suggestion → propose create_bill_payment
 - invoice_suggestion → propose create_receive_payment
-- category_suggestion → propose categorize_statement
+- tanpa bill_suggestion/invoice_suggestion → JANGAN propose aksi tulis; jelaskan singkat bahwa transaksi belum ada pasangannya dan arahkan catat manual lewat Kas & Bank (Uang Masuk/Keluar), tawarkan Lewati
 - Narasi 1 kalimat bahasa bisnis sebelum propose.
 
 ### Conversational Override:

@@ -775,7 +775,6 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank-reconciliation/sessions$", ["POST"], "kas_bank", "C"),
     (r"^/api/bank-reconciliation/sessions/[^/]+/auto-match$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-reconciliation/sessions/[^/]+/cancel$", ["POST"], "kas_bank", "V"),
-    (r"^/api/bank-reconciliation/sessions/[^/]+/categorize$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-reconciliation/sessions/[^/]+/complete$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-reconciliation/sessions/[^/]+/import$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-reconciliation/sessions/[^/]+/match$", ["POST"], "kas_bank", "P"),

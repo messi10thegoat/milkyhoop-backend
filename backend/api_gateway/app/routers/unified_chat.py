@@ -7082,14 +7082,6 @@ async def _confirm_direct_action(
                 clean_payload["ref_no"] = payload["ref_no"]
             clean_payload = {k: v for k, v in clean_payload.items() if v is not None}
 
-        elif action_key == "categorize_statement":
-            clean_payload = {
-                "statement_line_id": payload["statement_line_id"],
-                "account_id": payload["account_id"],
-                "description": payload.get("description", ""),
-                "contact_id": payload.get("contact_id"),
-            }
-
         # For DELETE/path-param requests, strip ID fields from body to avoid endpoint rejections
         request_body = clean_payload
         # Phase A: extract uploaded_document_id (audit trail) before stripping
@@ -7452,7 +7444,6 @@ async def _confirm_direct_action(
             # Recon actions: signal frontend to auto-continue workflow
             recon_actions = {
                 "confirm_single_match",
-                "categorize_statement",
                 "create_bill_payment",
                 "create_receive_payment",
             }

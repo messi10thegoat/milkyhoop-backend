@@ -310,11 +310,8 @@ class DirectActionConfig:
                     # itu dan menghasilkan QUO-2608-0004 yang benar; hanya
                     # responsnya yang tahu.
                     #
-                    # Dua template lain memakai placeholder non-entity_name:
-                    #   categorize_statement -> account_name : responsnya
-                    #     mengembalikan nama akun dari DB (category_account),
-                    #     jadi respons-menang justru LEBIH benar daripada nama
-                    #     hasil resolusi di payload.
+                    # Satu template lain memakai placeholder non-entity_name
+                    # (categorize_statement dihapus 4 Des 2026):
                     #   confirm_recon_batch -> action_count : endpointnya
                     #     (/sessions/{id}/confirm-batch) TIDAK ADA di router
                     #     mana pun, jadi aksi itu tak pernah tereksekusi.
@@ -1917,68 +1914,6 @@ DIRECT_ACTIONS: dict[str, DirectActionConfig] = {
             ),
         ],
     ),
-    "categorize_statement": DirectActionConfig(
-        action_key="categorize_statement",
-        display_name="Kategorisasi Statement",
-        rest_endpoint="/api/bank-reconciliation/sessions/{session_id}/categorize",
-        rest_method="POST",
-        entity_type="reconciliation",
-        risk_level="medium",
-        creates_journal=True,
-        ttl_seconds=300,
-        action_type_key="CATEGORIZE_STATEMENT",
-        signal_words=[
-            "kategorisasi",
-            "buat transaksi dari statement",
-            "catat sebagai",
-            "biaya bank",
-            "admin bank",
-            "biaya admin",
-            "bunga bank",
-            "ini biaya",
-            "ini expense",
-            "catat pengeluaran",
-        ],
-        entity_name_field="description",
-        loading_message_template="Mengkategorisasi transaksi\u2026",
-        success_message_template="Statement berhasil dikategorisasi sebagai {account_name}.",
-        # T74: "…dikategorisasi sebagai." bukan kalimat. Ini satu-satunya dari
-        # 214 render yang tak bisa diselamatkan dengan merapikan puing.
-        success_message_kosong="Statement berhasil dikategorisasi.",
-        category=None,
-        impact_rules=[
-            ImpactRule(
-                field="account_id",
-                condition="always",
-                message_template="Transaksi akan dicatat ke akun yang dipilih.",
-            ),
-        ],
-        fields=[
-            # Hidden (backend needs, user does not see)
-            FieldSpec(
-                name="session_id", label="Session ID", required=True, hidden=True
-            ),
-            FieldSpec(
-                name="statement_line_id", label="Line ID", required=True, hidden=True
-            ),
-            FieldSpec(
-                name="account_id", label="Akun Tujuan", required=False, hidden=False
-            ),
-            FieldSpec(name="contact_id", label="Kontak ID", hidden=True),
-            # Display-only (user sees, stripped before REST call)
-            FieldSpec(
-                name="statement_description", label="Mutasi Bank", display_only=True
-            ),
-            FieldSpec(name="statement_date", label="Tanggal", display_only=True),
-            FieldSpec(
-                name="amount", label="Jumlah", field_type="number", display_only=True
-            ),
-            FieldSpec(name="account_name", label="Akun Tujuan", display_only=True),
-            # Regular (shown + sent to backend)
-            FieldSpec(name="description", label="Deskripsi"),
-        ],
-    ),
-    # ── Confirm Single Match (conversational one-by-one review) ──
     "confirm_single_match": DirectActionConfig(
         action_key="confirm_single_match",
         display_name="Konfirmasi Kecocokan",

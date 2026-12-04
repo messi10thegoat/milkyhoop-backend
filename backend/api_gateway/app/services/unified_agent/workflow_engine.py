@@ -745,7 +745,6 @@ def _build_propose_instruction(
     statement_line: dict,
     bill_suggestion: dict | None,
     invoice_suggestion: dict | None,
-    category_suggestion: dict | None,
     bank_account_id: str,
     bank_account_name: str,
     session_id: str,
@@ -825,28 +824,13 @@ def _build_propose_instruction(
             "JANGAN tanya — langsung propose."
         )
 
-    if category_suggestion:
-        return (
-            "WAJIB: Langsung panggil propose_direct_action dengan action_key='categorize_statement'. "
-            f"Data: account_id='{category_suggestion.get('account_id')}', "
-            f"account_code='{category_suggestion.get('account_code')}', "
-            f"account_name='{category_suggestion.get('account_name')}', "
-            f"session_id='{session_id}', "
-            f"statement_line_id='{line_id}', "
-            f"statement_description='{line_desc}', "
-            f"amount={line_amount}. "
-            f"Pattern matched: {category_suggestion.get('pattern_matched')}. "
-            "Narasi: 'Transaksi ini terdeteksi sebagai [kategori].' "
-            "JANGAN tanya — langsung propose."
-        )
-
-    # No match — let LLM decide (categorize or ask user)
+    # Tanpa tagihan/faktur yang cocok: TIDAK ada aksi tulis (kategorisasi saat rekon dihapus 4 Des 2026; ditunda ke fitur berflag dgn GO uang).
     return (
-        f"Tidak ada match otomatis untuk transaksi: '{line_desc}' Rp {line_amount:,}. "
-        "Pilihan: "
-        "1) Propose categorize_statement jika kamu bisa identifikasi kategorinya dari deskripsi. "
-        "2) Tanyakan user apa transaksi ini. "
-        "JANGAN describe panjang lebar — langsung propose atau tanya singkat."
+        f"Tidak ada tagihan atau faktur yang cocok untuk transaksi: '{line_desc}' Rp {line_amount:,}. "
+        "JANGAN panggil propose_direct_action untuk transaksi ini. "
+        "Beri tahu pengguna dalam 1-2 kalimat bahasa bisnis: transaksi ini belum ada pasangannya di sistem; "
+        "catat manual lewat menu Kas & Bank (Uang Masuk atau Uang Keluar), lalu tawarkan 'Lewati' untuk lanjut ke transaksi berikutnya. "
+        "Setelah pengguna menjawab lewati atau lanjut, lanjutkan ke transaksi berikutnya seperti biasa."
     )
 
 
@@ -926,7 +910,6 @@ async def auto_next_review(ctx: WorkflowContext, call_internal) -> Dict[str, Any
         # Check prematched cache before live matching
         bill_suggestion = None
         invoice_suggestion = None
-        category_suggestion = None
         line_id = statement_line.get("id", "")
         prematched = ctx.data.get("prematched", {})
         cached = prematched.get(line_id) if line_id else None
@@ -945,14 +928,12 @@ async def auto_next_review(ctx: WorkflowContext, call_internal) -> Dict[str, Any
             # No cache or no_match — use live suggestions from tool_executor
             bill_suggestion = data.get("bill_suggestion") if isinstance(data, dict) else None
             invoice_suggestion = data.get("invoice_suggestion") if isinstance(data, dict) else None
-            category_suggestion = data.get("category_suggestion") if isinstance(data, dict) else None
 
         # Layer 2: Build deterministic instruction
         instruction = _build_propose_instruction(
             statement_line=statement_line,
             bill_suggestion=bill_suggestion,
             invoice_suggestion=invoice_suggestion,
-            category_suggestion=category_suggestion,
             bank_account_id=bank_account_id,
             bank_account_name=bank_account_name,
             session_id=session_id,
@@ -975,7 +956,6 @@ async def auto_next_review(ctx: WorkflowContext, call_internal) -> Dict[str, Any
             "review_item": data,
             "bill_suggestion": bill_suggestion,
             "invoice_suggestion": invoice_suggestion,
-            "category_suggestion": category_suggestion,
             "instruction": instruction,
             "item_counter": item_counter,
             # Include workflow context so auto-propose has all it needs

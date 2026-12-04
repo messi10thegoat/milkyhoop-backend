@@ -121,8 +121,8 @@ async def main():
             await koheren(sid, "JALUR 5 auto-match")
         # JALUR 6 (catat dari baris) DIHAPUS 4 Des 2026 (putusan MASTER): rute mati selalu 500, tak dipanggil FE. JALUR 7 categorize = DIAGNOSTIK (dormant, ditunjuk aksi agen chat; tidak diperbaiki, menulis uang).
         cek(not hasattr(RC, "create_transaction_from_line"), "JALUR 6 rute catat-dari-baris sudah dihapus dari modul")
-        r5, h5 = await coba(RC.categorize_statement_line(req(adm), sid, RC.CategorizeRequest(statement_line_id=str(L["UJI kategori"]), account_id=str(modal), description="UJI")))
-        print(f"INFO JALUR 7 categorize (TIDAK diperbaiki, dormant): {r5}", flush=True)
+        cek(not hasattr(RC, "categorize_statement_line") and not hasattr(RC, "CategorizeRequest"), "JALUR 7 rute categorize sudah dihapus dari modul (4 Des 2026, GO A1)")
+        cek(("POST", "/sessions/{session_id}/categorize") not in {(m, r.path) for r in RC.router.routes for m in getattr(r, "methods", ())}, "JALUR 7 rute categorize tak terdaftar di router")
     finally:
         await tx.rollback()
     n_akhir = {t: await c.fetchval(f"SELECT count(*) FROM {t} WHERE tenant_id = $1", T) for t in n_awal}
