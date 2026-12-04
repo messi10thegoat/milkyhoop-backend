@@ -142,6 +142,15 @@ async def _gudang(conn, tid: str, diminta: Optional[str], so, flag: bool = False
     return None, {"code": "SO_FULFILL_WAREHOUSE_REQUIRED", "message": "Pilih gudang pengiriman."}
 
 
+TEKS_TANPA_GUDANG = "Tanpa gudang · barang non-stok"
+
+
+def penanda_gudang(tanpa_gudang: bool) -> dict:
+    """Penanda SERVER untuk FE (BUG-524, 5 Des 2026): butuh_gudang=False HANYA bila ada baris dialokasikan dan semuanya non-stok. Belum ada alokasi
+    (diblok) -> tetap True (tak diketahui)."""
+    return {"butuh_gudang": not tanpa_gudang, "lokasi_text": TEKS_TANPA_GUDANG if tanpa_gudang else None}
+
+
 async def rencana_kirim_so(conn, ctx: dict, so_id: UUID, body: SOFulfillRequest) -> dict:
     """Lapis 1: alokasi + SEMUA penghalang. Nol tulisan. Pemanggil sudah memegang kunci_faktur_so."""
     tid = ctx["tenant_id"]
@@ -297,6 +306,7 @@ async def rencana_kirim_so(conn, ctx: dict, so_id: UUID, body: SOFulfillRequest)
     # GUDANG-NONSTOK (2 Nov): gudang hanya bila ADA baris dilacak stok yang dialokasikan; semua non-stok -> tanpa gudang
     gudang, blok_gudang = (await _gudang(conn, tid, body.warehouse_id, so, flag, pref["lokasi_id"])
                            if any(a["b"]["dilacak"] for a in alokasi) else (None, None))
+    tanpa_gudang = bool(alokasi) and not any(a["b"]["dilacak"] for a in alokasi)  # BUG-524: warehouse null DISENGAJA -> FE tak mewajibkan lokasi
     if blok_gudang:
         blocks.append(blok_gudang)
     elif gudang is not None:
@@ -426,6 +436,7 @@ async def rencana_kirim_so(conn, ctx: dict, so_id: UUID, body: SOFulfillRequest)
                 "diterima_pada": serah["diterima_pada"].isoformat() if serah["diterima_pada"] else None,
             }
     return {"serah": serah, "serah_aktif": flag, "so": so, "blocks": blocks, "notes": notes, "warehouse": gudang, "fulfillment_date": tgl,
+            **penanda_gudang(tanpa_gudang),
             "lines": lines, "faktur": faktur_kena, "kelompok": kelompok, "fnum": fnum, "soi": soi, "baris": baris,
             "payload": payload}
 
@@ -490,6 +501,8 @@ def bentuk(r: dict, hasil: Optional[list], so_after: Optional[dict]) -> dict:
         "blocks": r["blocks"],
         "notes": r["notes"],
         "warehouse": r["warehouse"],
+        "butuh_gudang": r.get("butuh_gudang", True),
+        "lokasi_text": r.get("lokasi_text"),
         "fulfillment_date": r["fulfillment_date"].isoformat(),
         "lines": r["lines"],
         "allocations": alok,

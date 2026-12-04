@@ -384,3 +384,31 @@ async def test_tulis_items_kosong_409(pasang):
     with pytest.raises(HTTPException) as e:
         await _tulis(items=[])
     assert e.value.status_code == 409 and pasang.rekam["inti"] == []
+
+
+# ───────────────────────── BUG-524 (5 Des 2026): penanda server butuh_gudang ─────────────────────────
+@pytest.mark.asyncio
+async def test_bug524_semua_non_stok_tanpa_gudang_ditandai(pasang):
+    baris = [_sii(1, IA, L1, P1, "2", dilacak=False, perlu=True)]
+    soi = [{"id": L1, "description": "Banner", "unit": "pcs", "quantity": Decimal("2"), "sort_order": 1, "butuh_kirim": True}]
+    pasang(_C(baris=baris, soi=soi))
+    d = await _pv()
+    assert d["warehouse"] is None and d["butuh_gudang"] is False and d["lokasi_text"] == "Tanpa gudang · barang non-stok"
+    assert d["ok"] is True and d["payload"]["warehouse_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_bug524_ada_barang_stok_tetap_butuh_gudang(pasang):
+    baris = [_sii(1, IA, L1, P1, "2"), _sii(3, IB, L2, P2, "1", dilacak=False, perlu=True, no=2)]
+    soi = [{"id": L1, "description": "Barang 1", "unit": "pcs", "quantity": Decimal("2"), "sort_order": 1, "butuh_kirim": True},
+           {"id": L2, "description": "Banner", "unit": "pcs", "quantity": Decimal("1"), "sort_order": 2, "butuh_kirim": True}]
+    pasang(_C(baris=baris, soi=soi))
+    d = await _pv()
+    assert d["warehouse"] and d["butuh_gudang"] is True and d["lokasi_text"] is None
+
+
+@pytest.mark.asyncio
+async def test_bug524_tanpa_alokasi_tak_diklaim_non_stok(pasang):
+    pasang(_C(fak=[], baris=[], draf=["INV-D"], draf_qty={L1: Decimal("5")}))
+    d = await _pv()
+    assert d["ok"] is False and d["warehouse"] is None and d["butuh_gudang"] is True and d["lokasi_text"] is None
