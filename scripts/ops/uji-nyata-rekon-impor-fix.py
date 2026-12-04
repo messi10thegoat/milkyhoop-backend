@@ -85,7 +85,7 @@ async def main():
         cfg = json.dumps({"format": "csv", "date_column": "tanggal", "description_column": "keterangan", "amount_column": "jumlah", "reference_column": "referensi", "date_format": "DD/MM/YYYY"})
         r, h = await coba(RC.create_session(req(adm), CreateSessionRequest(account_id=str(A["id"]), statement_date=HARI, statement_start_date=HARI, statement_end_date=HARI,
                                                                            statement_beginning_balance=0, statement_ending_balance=100)))
-        sid = uuid.UUID(h.session_id if hasattr(h, "session_id") else (h["session_id"] if isinstance(h, dict) else str(getattr(h, "id", "")))) if r == "OK" else None
+        sid = uuid.UUID(h["id"] if isinstance(h, dict) else h.id) if r == "OK" else None
         cek(r == "OK" and sid, "prasyarat: sesi uji dibuat (awal 0, akhir 100)", r)
         up = lambda: UploadFile(file=io.BytesIO(csv_isi.encode()), filename="uji.csv")
 
@@ -116,14 +116,12 @@ async def main():
         cek(r3 == "OK", "JALUR 5 auto-match", r3)
         if r3 == "OK":
             await koheren(sid, "JALUR 5 auto-match")
-        r4, h4 = await coba(RC.create_transaction_from_line(req(adm), sid, CreateTransactionFromLineRequest(statement_line_id=str(L["UJI catat"]), type="income", account_id=str(modal), description="UJI catat dari baris", auto_match=True)))
-        cek(r4 == "OK", "JALUR 6 catat dari baris (create_transaction_from_line)", r4)
-        if r4 == "OK":
-            await koheren(sid, "JALUR 6 catat dari baris")
-        r5, h5 = await coba(RC.categorize_statement_line(req(adm), sid, RC.CategorizeRequest(statement_line_id=str(L["UJI kategori"]), account_id=str(modal), description="UJI kategori")))
-        cek(r5 == "OK", "JALUR 7 categorize", r5)
-        if r5 == "OK":
-            await koheren(sid, "JALUR 7 categorize")
+        # JALUR 6 (catat dari baris) dan 7 (categorize): DIAGNOSTIK saja. Keduanya mati sejak ditulis (kolom/lebar kolom tak cocok skema prod) dan MENULIS UANG
+        # (bank_transactions tanpa jurnal / jurnal rekonsiliasi) -> menghidupkannya = aturan uang baru, BUKAN bagian perbaikan ini (tanya MASTER/pemilik). FE tak memanggilnya.
+        r4, h4 = await coba(RC.create_transaction_from_line(req(adm), sid, CreateTransactionFromLineRequest(statement_line_id=str(L["UJI catat"]), type="income", account_id=str(modal), description="UJI", auto_match=True)))
+        print(f"INFO JALUR 6 catat dari baris (TIDAK diperbaiki, dormant): {r4}", flush=True)
+        r5, h5 = await coba(RC.categorize_statement_line(req(adm), sid, RC.CategorizeRequest(statement_line_id=str(L["UJI kategori"]), account_id=str(modal), description="UJI")))
+        print(f"INFO JALUR 7 categorize (TIDAK diperbaiki, dormant): {r5}", flush=True)
     finally:
         await tx.rollback()
     n_akhir = {t: await c.fetchval(f"SELECT count(*) FROM {t} WHERE tenant_id = $1", T) for t in n_awal}

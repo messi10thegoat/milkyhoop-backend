@@ -1782,7 +1782,7 @@ async def create_match(
                     """
                     SELECT id, amount, CASE WHEN amount >= 0 THEN true ELSE false END as is_credit, is_cleared
                     FROM bank_transactions
-                    WHERE id = ANY($1) AND account_id = $2 AND tenant_id = $3
+                    WHERE id = ANY($1) AND bank_account_id = $2 AND tenant_id = $3
                     """,
                     tx_ids,
                     session["account_id"],
