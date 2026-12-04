@@ -241,13 +241,38 @@ async def _bill_preview_debit_lines(conn, tenant_id, items_in, subtotal, acct_fn
     daftar baris debit [{account_name, account_code, debit, credit, event}]. Item6 Sabtu."""
     from decimal import Decimal as _D
     from ..services import tagihan_aksi as TA
+    from ..services import kategori_akun as KAK
     def_name, def_code, _ = await acct_fn(
         AccountRole.INVENTORY_MERCHANDISE, "Persediaan Barang Dagangan"
     )
 
-    async def _line_acct(_iid):
+    async def _akun_pilihan(_aid):
+        """Akun pembelian pilihan untuk barang baru: penentu SAMA dengan GET /items/accounts/purchase (KAK.akun_sah), milik tenant ini."""
+        try:
+            _uid = str(UUID(_aid))
+        except ValueError:
+            _uid = None
+        _r = await conn.fetchrow(
+            "SELECT name, account_code, account_type, is_active, is_header FROM chart_of_accounts WHERE id=($1)::uuid AND tenant_id=$2",
+            _uid, tenant_id,
+        ) if _uid else None
+        if not _r or not KAK.akun_sah("pembelian", dict(_r)):
+            raise HTTPException(status_code=422, detail={"code": "AKUN_PEMBELIAN_TIDAK_SAH",
+                                                         "message": "Akun pembelian yang dipilih tidak bisa dipakai. Pilih akun lain."})
+        return _r["account_code"], _r["name"]
+
+    async def _line_acct(_iid, _it):
         if not _iid:
-            _n, _c, _ = await acct_fn(AccountRole.COGS_SALES, "HPP - Pembelian Barang")
+            # Barang BARU yang belum ada di master (MilkyBook v5): petunjuk opsional item_type/track_inventory/purchase_account_id = isi barang yang
+            # AKAN dibuat -> akun pratinjau == akun posting sesudah barang dibuat (TA.hitung_debit). Tanpa petunjuk = baris tanpa produk (lama).
+            _tipe = _it.get("item_type")
+            if _tipe == "goods" and _it.get("track_inventory"):
+                _n, _c, _ = await acct_fn(AccountRole.INVENTORY_MERCHANDISE, "Persediaan Barang Dagangan")
+                return _c or "", _n
+            if _it.get("purchase_account_id"):
+                return await _akun_pilihan(str(_it["purchase_account_id"]))
+            _role = AccountRole.COGS_SERVICE if _tipe == "service" else AccountRole.COGS_SALES
+            _n, _c, _ = await acct_fn(_role, "HPP - Pembelian Barang")
             return _c or "", _n
         _pr = await conn.fetchrow(
             "SELECT item_type, track_inventory, purchase_account_id "
@@ -278,7 +303,7 @@ async def _bill_preview_debit_lines(conn, tenant_id, items_in, subtotal, acct_fn
     order: list = []
     baris = []
     for k, _it in enumerate(items_in):
-        _c, _n = await _line_acct(_it.get("item_id") or _it.get("product_id"))
+        _c, _n = await _line_acct(_it.get("item_id") or _it.get("product_id"), _it)
         _qty = num_fn(_it.get("qty", _it.get("quantity", 0)), 0.0)
         _price = num_fn(_it.get("price", _it.get("unit_price", 0)), 0.0)
         _dpct = _D(str(num_fn(_it.get("discount_percent", 0), 0)))
