@@ -110,3 +110,12 @@ def test_path_tak_dikenal_422():
     with pytest.raises(D.GalatUbah) as e:
         D.terapkan_ubah(_draf(), [{"op": "set", "path": "baris[0].barang", "nilai": "x"}])
     assert e.value.status == 422
+
+
+def test_peringatan_selisih_nota_hanya_bila_semua_harga_terisi():
+    sel = {"nilai": 1009980, "teks": "Rp 1.009.980"}
+    p = D.peringatan_selisih(sel, [])
+    assert p and p[0]["kode"] == "SELISIH_NOTA" and "Rp 1.009.980 kurang dari total nota" in p[0]["pesan"]
+    assert D.peringatan_selisih(sel, [{"path": "baris[1].harga"}]) == []          # harga kosong: belum salah
+    assert D.peringatan_selisih({"nilai": 0, "teks": "Rp 0"}, []) == []
+    assert "lebih dari" in D.peringatan_selisih({"nilai": -5000, "teks": "Rp 5.000"}, [])[0]["pesan"]
