@@ -39,7 +39,7 @@ FROM bank_transaction_pending p
 LEFT JOIN LATERAL (SELECT id, status, current_level FROM approval_requests
                    WHERE tenant_id = p.tenant_id AND document_type = 'bank_transaction' AND document_id = p.id
                    ORDER BY requested_at DESC LIMIT 1) r ON true
-WHERE p.tenant_id = $1 AND p.bank_account_id = $2 AND ($3::text IS NULL OR p.status = $3)
+WHERE p.tenant_id = $1 AND p.bank_account_id = $2 AND ($3::text IS NULL OR p.status = $3) AND NOT (p.payload ? '_draf')
 ORDER BY p.created_at DESC LIMIT 200"""
 SQL_GUGUR = "UPDATE approval_requests SET status = 'cancelled', completed_at = NOW(), notes = $2 WHERE id = $1"
 SQL_CATAT = "UPDATE approval_requests SET notes = COALESCE(notes || E'\\n', '') || $2 WHERE id = $1"
