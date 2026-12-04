@@ -542,6 +542,15 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
                                  lambda s: putaran_fn().ubah_kartu(s, kartu_id, body.payload, buat_pelaksana(), izin, kunci),
                                  {"jenis": "aksi_pengguna", "aksi": "ubah", "kartu_id": kartu_id})
 
+    @r.post("/kartu/{kartu_id}/urungkan")
+    async def urungkan(kartu_id: str, request: Request):
+        """v5 langkah 5: hapus draf hasil kartu dalam batas waktu (paket memeriksa DRAF di server). Galat -> status_http peristiwa."""
+        user = await _pengguna(request)
+        sid = await _sesi_kartu(user, kartu_id)
+        buat_pelaksana, _izin = _alat(request, user)
+        return await _aksi_kartu(request, user, sid, lambda s: putaran_fn().urungkan(s, kartu_id, buat_pelaksana()),
+                                 {"jenis": "aksi_pengguna", "aksi": "urungkan", "kartu_id": kartu_id})
+
     @r.post("/kartu/{kartu_id}/tolak")
     async def tolak(kartu_id: str, request: Request):
         user = await _pengguna(request)

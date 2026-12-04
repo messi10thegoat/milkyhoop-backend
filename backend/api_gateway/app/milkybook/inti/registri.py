@@ -100,6 +100,10 @@ class Tool:
     siapkan_setuju: Optional[Callable] = None
     # kunci idempotensi tulis DOKUMEN dari kartu (v5: per kunci draf, stabil lintas versi). None = Kartu.kunci.
     kunci_dokumen: Optional[Callable] = None
+    # v5 langkah 5: async fn(kartu, pelaksana, kirim_idem) -> None (berhasil) | {kode, pesan, status}. Hanya dalam urungkan_detik sesudah
+    # Setuju sukses; paket WAJIB memeriksa status dokumen di server (DRAF tanpa jurnal) sebelum menghapus lewat rute hapus yang sama.
+    urungkan: Optional[Callable] = None
+    urungkan_detik: int = 8
 
     def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
         f = set(fitur or ())

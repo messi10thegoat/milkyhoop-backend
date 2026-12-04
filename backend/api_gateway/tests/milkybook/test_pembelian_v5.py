@@ -266,3 +266,45 @@ async def test_tool_ubah_draf_tak_ditawarkan_tanpa_kartu_v5():
         aliran.lepas(tok)
     nama = {t["name"] for t in p.pemanggil.permintaan[-1]["tools"]} if hasattr(p, "pemanggil") else set()
     assert "ubah_draf" not in nama
+
+
+# ---------------------------------------------------------------- langkah 5: urungkan
+async def _tersimpan(status_faktur="draft"):
+    p, s, be, kid = await _siap()
+    be.rute[("POST", "/api/bills/v2")] = JawabanBE(201, {"success": True, "data": {"id": "fb-1", "invoice_number": "FB-1"}})
+    be.rute[("GET", "/api/bills/fb-1")] = JawabanBE(200, {"success": True, "data": {"id": "fb-1", "status": status_faktur}})
+    be.rute[("DELETE", "/api/bills/fb-1")] = JawabanBE(200, {"success": True})
+    ev = await _setuju(p, s, be, kid)
+    return p, s, be, kid, ev
+
+
+async def test_urungkan_draf_dalam_batas_hapus_lewat_rute_sama_master_tetap():
+    p, s, be, kid, ev = await _tersimpan()
+    assert ev[0]["urungkan_sampai"]
+    ev2 = await p.urungkan(s, kid, be)
+    d = [c for c in be.panggilan if c["metode"] == "DELETE"]
+    assert ev2[0].get("diurungkan") is True and len(d) == 1 and d[0]["jalur"] == "/api/bills/fb-1"
+    assert d[0]["header"]["X-Idempotency-Key"] == V5.kunci_langkah(s.kartu[kid].kunci_draf, "urungkan")
+    assert not [c for c in be.panggilan if c["metode"] == "DELETE" and "/api/items" in c["jalur"]]  # master barang tetap
+    ev3 = await p.urungkan(s, kid, be)  # ulang = tanpa DELETE kedua
+    assert ev3[0].get("diurungkan") is True and len([c for c in be.panggilan if c["metode"] == "DELETE"]) == 1
+
+
+async def test_urungkan_bukan_draf_409_nol_hapus():
+    p, s, be, kid, _ = await _tersimpan(status_faktur="open")
+    ev = await p.urungkan(s, kid, be)
+    assert ev[0]["kode"] == "URUNGKAN_BUKAN_DRAF" and not [c for c in be.panggilan if c["metode"] == "DELETE"]
+
+
+async def test_urungkan_lewat_batas_409():
+    p, s, be, kid, _ = await _tersimpan()
+    s.kartu[kid].urungkan_sampai -= 60
+    ev = await p.urungkan(s, kid, be)
+    assert ev[0]["kode"] == "URUNGKAN_LEWAT" and not [c for c in be.panggilan if c["metode"] == "DELETE"]
+
+
+def test_peta_izin_urungkan_salin_rute_kartu():
+    from app.middleware import permission_middleware as PM
+    pola = [x for x in PM.__dict__.values() if isinstance(x, (list, tuple))]
+    teks = repr(pola)
+    assert "setuju|tolak|ubah|urungkan" in teks

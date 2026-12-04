@@ -16,7 +16,8 @@ import hashlib
 import logging
 import json
 import re
-from datetime import date, timedelta
+import time
+from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -636,6 +637,8 @@ class Putaran:
 
         if jb is not None and jb.status < 400:
             k.status, k.hasil = StatusKartu.SELESAI, jb.isi
+            if t_kartu is not None and t_kartu.urungkan is not None:
+                k.urungkan_sampai = time.time() + t_kartu.urungkan_detik
             sesi.sumber_angka.append(jb.isi)
             catatan = " (sudah tersimpan sebelumnya)" if jb.replay else ""
             pesan = f"[sistem] Kartu {k.kartu_id} ({k.tool}) DISETUJUI pengguna dan tersimpan{catatan}. Hasil server: {_ringkas(jb.isi)}"
@@ -657,7 +660,9 @@ class Putaran:
             disetujui_oleh=sesi.user_id, status_be=None if blok is not None else (jb.status if jb else None),
             hasil=f"{HASIL_DIBLOK_PAGAR}:{blok.get('kode')}" if blok is not None else k.status.value,
         ))
-        peristiwa = [{"jenis": "kartu_status", "kartu_id": k.kartu_id, "status": k.status.value, "hasil": k.hasil}]
+        peristiwa = [{"jenis": "kartu_status", "kartu_id": k.kartu_id, "status": k.status.value, "hasil": k.hasil,
+                      **({"urungkan_sampai": datetime.fromtimestamp(k.urungkan_sampai, timezone.utc).isoformat()}
+                         if k.urungkan_sampai and k.status == StatusKartu.SELESAI else {})}]
         aliran.pancar(peristiwa[0])  # #10: status kartu SEBELUM penjelasan model (urutan aliran = urutan JSON)
         if blok is not None:  # pesan server tampil apa adanya (FE: galat di utas)
             ev_blok = {"jenis": "galat", "kode": blok.get("kode"), "kartu_id": k.kartu_id, "pesan": blok.get("pesan")}
@@ -855,6 +860,31 @@ class Putaran:
         return [{"jenis": "kartu_status", "kartu_id": k.kartu_id, "status": k.status.value},
                 {"jenis": "kartu", **baru.untuk_klien(), "menggantikan": k.kartu_id,
                  "ubah": _uk.daftar_medan(t.skema, baru.payload, t.param_jalur())}, selesai]
+
+    async def urungkan(self, sesi: Sesi, kartu_id: str, pelaksana: Pelaksana) -> List[dict]:
+        """v5 langkah 5: aksi PENGGUNA atas draf yang baru disimpan. Paket memeriksa DRAF di server lalu menghapus lewat rute hapus yang
+        sama (izin BE pengguna berlaku). Master baru TIDAK dihapus (ikut Accurate). Nol panggilan model."""
+        k = sesi.kartu.get(kartu_id)
+        t = self.registri.ambil(k.tool) if k is not None else None
+        if k is None or t is None or t.urungkan is None or k.status != StatusKartu.SELESAI or k.urungkan_sampai is None:
+            return [{"jenis": "galat", "kode": "URUNGKAN_TAK_BISA", "status_http": 409, "kartu_id": kartu_id,
+                     "pesan": "Kartu ini tidak bisa diurungkan."}]
+        if k.diurungkan:
+            return [{"jenis": "kartu_status", "kartu_id": k.kartu_id, "status": k.status.value, "diurungkan": True}]
+        if time.time() > k.urungkan_sampai:
+            return [{"jenis": "galat", "kode": "URUNGKAN_LEWAT", "status_http": 409, "kartu_id": kartu_id,
+                     "pesan": "Batas waktu urungkan sudah lewat. Hapus draf lewat halaman faktur bila perlu."}]
+        galat = await t.urungkan(k, pelaksana, self._kirim_idem(pelaksana))
+        await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=k.tool, kelas="WRITE",
+                                          kartu_id=k.kartu_id, payload_hash=k.payload_hash,
+                                          hasil=f"kartu_urungkan:{'ok' if galat is None else galat.get('kode')}"))
+        if galat is not None:
+            return [{"jenis": "galat", "kartu_id": kartu_id, "status_http": galat.get("status", 409), **galat}]
+        k.diurungkan = True
+        sesi.messages.append({"role": "user", "content": (
+            f"[sistem] Pengguna MENGURUNGKAN kartu {k.kartu_id} ({k.tool}): draf dokumen dihapus. Master baru (pemasok/barang) tetap ada.")})
+        return [{"jenis": "kartu_status", "kartu_id": k.kartu_id, "status": k.status.value, "diurungkan": True,
+                 "pesan": "Draf dihapus. Pemasok/barang baru tetap tersimpan."}]
 
     async def tolak(self, sesi: Sesi, kartu_id: str, catat_pesan: bool = True) -> List[dict]:
         k = sesi.kartu.get(kartu_id)

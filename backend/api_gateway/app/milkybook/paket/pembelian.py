@@ -459,6 +459,24 @@ async def siapkan_setuju_v5(k, pelaksana, kirim) -> tuple:
     return "faktur", badan_v5(p)
 
 
+async def urungkan_v5(k, pelaksana, kirim) -> Optional[dict]:
+    """Langkah 5: faktur hasil kartu masih DRAF (tanpa jurnal) -> DELETE /api/bills/{id} (rute hapus yang sama; izin BE pengguna).
+    Selain draf / baca gagal = 409 (fail-closed). Master baru TIDAK dihapus."""
+    bid = _id_dari(type("J", (), {"status": 200, "isi": k.hasil})())
+    if not bid:
+        return {"kode": "URUNGKAN_TAK_BISA", "pesan": "Faktur hasil kartu tidak dikenali.", "status": 409}
+    jb = await pelaksana.kirim("GET", f"/api/bills/{bid}")
+    d = _data(jb.isi)
+    if jb.status >= 400 or not isinstance(d, dict):
+        return {"kode": "URUNGKAN_TAK_TERPERIKSA", "pesan": "Status faktur tidak bisa diperiksa; tidak ada yang dihapus.", "status": 409}
+    if str(d.get("status") or "").lower() != "draft" or d.get("journal_id"):
+        return {"kode": "URUNGKAN_BUKAN_DRAF", "pesan": "Faktur sudah bukan draf; tidak bisa diurungkan dari sini.", "status": 409}
+    jd = await kirim("DELETE", f"/api/bills/{bid}", {}, V5.kunci_langkah(k.kunci_draf, "urungkan"))
+    if jd is None or jd.status >= 400:
+        return {"kode": "URUNGKAN_GAGAL", "pesan": _pesan_galat(jd), "status": 403 if jd is not None and jd.status == 403 else 409}
+    return None
+
+
 def kunci_dokumen_v5(k) -> str:
     return V5.kunci_langkah(k.kunci_draf, "faktur")
 
@@ -485,7 +503,8 @@ TOOLS = [
          halaman="/pembelian/faktur", judul_kartu="Faktur pembelian",
          periksa=periksa_v5, dokumen_pratinjau=dokumen_v5, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
          amplop=amplop_v5, kunci_tulis=kunci_tulis_faktur, cek_tulis=cek_tulis_faktur, flag=V5.FLAG, badan_pratinjau=badan_v5,
-         ubah_draf=ubah_draf_v5, warisi_draf=warisi_v5, siapkan_setuju=siapkan_setuju_v5, kunci_dokumen=kunci_dokumen_v5),
+         ubah_draf=ubah_draf_v5, warisi_draf=warisi_v5, siapkan_setuju=siapkan_setuju_v5, kunci_dokumen=kunci_dokumen_v5,
+         urungkan=urungkan_v5),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",
