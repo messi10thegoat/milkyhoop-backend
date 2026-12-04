@@ -170,6 +170,16 @@ def jurnal_dari_server(lines: list) -> list:
     return out
 
 
+def peringatan_selisih(selisih: Optional[dict], perlu: list) -> list:
+    """MASTER PNG r2 (ikut Accurate: total faktur ≠ total nota -> peringatan jelas sebelum Setuju). Hanya bila semua harga terisi
+    (selama ada harga kosong, selisih = 'Belum termasuk …', bukan salah). Angka = selisih SERVER (total nota − total hitung server)."""
+    if perlu or not selisih or not selisih.get("nilai"):
+        return []
+    arah = "kurang dari" if selisih["nilai"] > 0 else "lebih dari"
+    return [{"kode": "SELISIH_NOTA", "tingkat": "tinggi", "medan": "angka.total",
+             "pesan": f"Total faktur {selisih['teks']} {arah} total nota. Periksa jumlah dan harga sebelum Setuju."}]
+
+
 def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
     """draf: {versi, dokumen{pemasok{id,nama,baru}, no_nota, tanggal, jatuh_tempo, pajak}, baris[{barang{id,nama,baru}, pendek, qty, satuan,
     harga|None, dicatat_sebagai, alasan, diubah[]}], total_nota, pajak_nota}. hitung: hasil /bills/calculate SERVER {items[{total}], subtotal,
@@ -226,4 +236,4 @@ def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
                   "total": F.nilai_teks(total, "uang"), "total_nota": F.nilai_teks(tn, "uang") if tn is not None else None, "selisih_nota": selisih},
         "jurnal_rencana": {"seimbang": not perlu, "keterangan": (f"{len(perlu)} baris masuk setelah harganya diisi." if perlu
                                                                   else "Dibuat dari jenis barang. Ubah 'Dicatat sebagai' untuk barang baru."), "baris": jb},
-        "akan_dibuat": akan_dibuat(draf), "siap_simpan": not blok, "blok": blok, "peringatan": draf.get("peringatan") or []}
+        "akan_dibuat": akan_dibuat(draf), "siap_simpan": not blok, "blok": blok, "peringatan": peringatan_selisih(selisih, perlu) + (draf.get("peringatan") or [])}
