@@ -43,7 +43,7 @@ IZIN_LITERAL = {
     ("services/grn_rencana.py", "tulis_grn", "GRN"): "MENERBITKAN nomor dokumen penerimaan barang (jurnalnya 'GRJ')",
     ("routers/receive_payments.py", "_post_payment", "RCV"):
         "dokumen RCV-YYYY-NNNN (tahun penuh) mustahil sama dengan jurnal RCV-YYMM-NNNN",
-    ("routers/bill_payments.py", "void_bill_payment", "VD"): _VD,
+    ("routers/bill_payments.py", "_tulis_batal_bayar", "VD"): _VD,
     ("routers/receive_payments.py", "_tulis_void_pembayaran", "VD"): _VD,
     ("routers/vendor_deposits.py", "void_vendor_deposit", "VD"): _VD,
 }

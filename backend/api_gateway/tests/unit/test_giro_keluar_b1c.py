@@ -159,7 +159,8 @@ def test_lembar_issued_tertaut_pembayaran():
 def test_void_blok_bila_cair_dan_batalkan_lembar_pending():
     r = inspect.getsource(BKR.rencana_batal_bayar)
     assert "GIRO_SUDAH_CAIR" in r and "cheque_type = 'issued' AND status = 'cleared'" in r
-    assert "GK.batalkan_lembar_bila_void(conn" in inspect.getsource(BP.void_bill_payment)
+    assert "GK.batalkan_lembar_bila_void(conn" in inspect.getsource(BP._tulis_batal_bayar)
+    assert "_tulis_batal_bayar(conn, ctx, payment_id, r, payload.void_reason)" in inspect.getsource(BP.void_bill_payment)
     assert "status = 'pending'" in inspect.getsource(GK.batalkan_lembar_bila_void)
 
 

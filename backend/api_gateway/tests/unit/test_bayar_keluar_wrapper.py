@@ -64,14 +64,15 @@ def test_skema_membawa_medan_baru():
 
 
 def test_void_status_di_dalam_transaksi():
-    """Dulu UPDATE withholding + status='voided' di LUAR `async with conn.transaction()` (autocommit sesudah jurnal void)."""
+    """Dulu UPDATE withholding + status='voided' di LUAR `async with conn.transaction()` (autocommit sesudah jurnal void).
+    B1d-b: penulis = _tulis_batal_bayar (transaksi milik pemanggil); void_bill_payment memanggilnya DI DALAM transaksi."""
+    tulis = inspect.getsource(BP._tulis_batal_bayar)
+    assert "UPDATE withholding_tax_records" in tulis and "UPDATE bill_payments_v2" in tulis and "conn.transaction()" not in tulis
     src = inspect.getsource(BP.void_bill_payment).split("\n")
     trx = next(i for i, l in enumerate(src) if "async with conn.transaction():" in l)
     ind_trx = len(src[trx]) - len(src[trx].lstrip())
-    for kunci in ("UPDATE withholding_tax_records", "UPDATE bill_payments_v2"):
-        i = next(i for i, l in enumerate(src) if kunci in l)
-        eks = next(j for j in range(i, 0, -1) if "await conn.execute(" in src[j])
-        assert len(src[eks]) - len(src[eks].lstrip()) > ind_trx, kunci
+    i = next(i for i, l in enumerate(src) if "await _tulis_batal_bayar(" in l)
+    assert i > trx and len(src[i]) - len(src[i].lstrip()) > ind_trx
 
 
 def test_record_payment_mengisi_cache_alokasi():

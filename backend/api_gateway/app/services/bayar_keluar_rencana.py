@@ -679,7 +679,7 @@ FROM (SELECT bg.*, SUM(bg.bagian) OVER () AS jumlah FROM bg) x GROUP BY x.bill_i
 """
 
 
-async def rencana_batal_bayar(conn, tid: str, payment_id, pratinjau: bool = False) -> dict:
+async def rencana_batal_bayar(conn, tid: str, payment_id, pratinjau: bool = False, giro_cair_dibalik: bool = False) -> dict:
     """Aturan POST /bill-payments/{id}/void, URUTAN == penulis lama (sesudah advisory BILL_PAYMENT_VOID): rekon bank (409) · ada (404) ·
     sudah voided = ULANG (tulis: respons sukses lama; pratinjau: blok SUDAH_DIBATALKAN) · draf (400) · bukan posted (400) · periode
     tanggal bayar (403) · periode HARI INI = tanggal jurnal pembalik (403) · baris jurnal asli ada (500).
@@ -706,7 +706,8 @@ async def rencana_batal_bayar(conn, tid: str, payment_id, pratinjau: bool = Fals
     if p["status"] != "posted":
         bl.galat("STATUS_TIDAK_SAH", 400, "Hanya pembayaran berstatus Dibayar yang bisa dibatalkan.")
         return h
-    if await conn.fetchval(  # B1c: giro keluar yang sudah CAIR -> bank sudah berkurang; pembayaran tak bisa dibatalkan
+    # B1d-b: giro_cair_dibalik=True HANYA dari jalur tolak giro (pengembalian bank ditulis lebih dulu, satu transaksi)
+    if not giro_cair_dibalik and await conn.fetchval(  # B1c: giro keluar yang sudah CAIR -> bank sudah berkurang; pembayaran tak bisa dibatalkan
             """SELECT 1 FROM cheques WHERE tenant_id = $1 AND reference_type = 'bill_payment' AND reference_id = $2
                AND cheque_type = 'issued' AND status = 'cleared'""", tid, p["id"]):
         bl.galat("GIRO_SUDAH_CAIR", 409, "Pembayaran ini memakai giro yang sudah dicairkan; tidak bisa dibatalkan.")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B1b CAIRKAN + TOLAK + B1c GIRO KELUAR + B1d-a TOLAK SESUDAH CAIR end-to-end di Postgres SEKALI-PAKAI (skema prod pg_dump -s, NOL data prod) lewat kode gateway asli.
+# B1b CAIRKAN + TOLAK + B1c GIRO KELUAR + B1d-a/B1d-b TOLAK SESUDAH CAIR end-to-end di Postgres SEKALI-PAKAI (skema prod pg_dump -s, NOL data prod) lewat kode gateway asli.
 # Pemakaian di server: bash scripts/uji-giro-cair-pg.sh [pohon]. Lulus = "GIRO CAIR UJI: LULUS", rc 0.
 set -e
 W=${1:-$(cd "$(dirname "$0")/.." && pwd)}; SRC=milkyhoop-dev-postgres-1; IMG=$(docker inspect -f '{{.Config.Image}}' $SRC)
@@ -167,6 +167,26 @@ async def main():
     hh = [(x["old_status"], x["new_status"], x["journal_id"]) for x in await c.fetch("SELECT old_status,new_status,journal_id FROM cheque_status_history WHERE cheque_id=$1 AND new_status='bounced'", ch2)]
     assert ("cleared", "bounced", jbc) in hh, hh
     print("tolak sesudah cair:", {"bank_kembali": str(await saldo(bca)), "giro": str(await saldo(giro)), "piutang": str(await saldo(piu))})
+    # B1d-b TOLAK SESUDAH CAIR (giro KELUAR UJI-GK-001, cair 5000 di atas): void langsung tetap diblok; tolak = bank kembali
+    # (Dr Bank / Cr Giro Diberikan, mutasi +) lalu void pembayaran asal -> bank, Giro Diberikan, Hutang = sebelum pembayaran
+    from app.services import bayar_keluar_rencana as BKR
+    async with c.transaction():
+        rbl = await BKR.rencana_batal_bayar(c, T, str(bp), pratinjau=True)
+    assert "GIRO_SUDAH_CAIR" in [b["code"] for b in rbl["blocks"]], rbl["blocks"]
+    async with c.transaction():
+        h5 = await CH._tolak_keluar(c, ctx, uuid.UUID(gid), NS(alasan="Rekening pemasok ditutup"))
+    jb5 = uuid.UUID(h5["data"]["bank_return_journal_id"])
+    ln5 = await c.fetch("SELECT account_id, debit, credit FROM journal_lines WHERE journal_id=$1 ORDER BY line_number", jb5)
+    assert [(l["account_id"], l["debit"], l["credit"]) for l in ln5] == [(bca, Decimal("5000"), 0), (gdb, 0, Decimal("5000"))], ln5
+    assert await c.fetchval("SELECT source_type FROM journal_entries WHERE id=$1 AND status='POSTED'", jb5) == "CHEQUE_BOUNCE_REVERSAL"
+    bt5 = await c.fetchrow("SELECT amount, transaction_type, bank_account_id FROM bank_transactions WHERE journal_id=$1", jb5)
+    assert bt5["amount"] == Decimal("5000") and bt5["transaction_type"] == "deposit" and bt5["bank_account_id"] == ba, bt5
+    assert await c.fetchval("SELECT status FROM bill_payments_v2 WHERE id=$1", bp) == "voided"
+    assert (await saldo(gdb), await saldo(hut)) == (0, 0), (await saldo(gdb), await saldo(hut))
+    assert await saldo(bca) == b0 + Decimal("5000"), (await saldo(bca), b0)  # b0 diukur SESUDAH cair keluar (−5000): bank kembali +5000
+    st5 = await c.fetchrow("SELECT status, bounce_journal_id FROM cheques WHERE id=$1", uuid.UUID(gid))
+    assert st5["status"] == "bounced" and str(st5["bounce_journal_id"]) == h5["data"]["payment_void"]["void_journal_id"], st5
+    print("tolak keluar sesudah cair:", {"bank": str(await saldo(bca)), "giro_diberikan": str(await saldo(gdb)), "hutang": str(await saldo(hut))})
     print("GIRO CAIR UJI: LULUS")
 asyncio.run(main())
 PY

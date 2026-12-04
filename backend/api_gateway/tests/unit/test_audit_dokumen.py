@@ -160,7 +160,7 @@ TITIK = [
     (BS.BillsService.post_bill, "bill", "posted", "SET status_v2 = 'posted'"),
     (BS.BillsService.void_bill, "bill", "voided", "status_v2 = 'void'"),
     (BP.efek_posting_bayar, "payment_out", "posted", "INSERT INTO bank_transactions"),
-    (BP.void_bill_payment, "payment_out", "voided", "SET status = 'voided'"),
+    (BP._tulis_batal_bayar, "payment_out", "voided", "SET status = 'voided'"),
     (BP.hapus_draf_bayar_core, "payment_out", "deleted", "DELETE FROM bill_payments_v2"),
     (VD._posting_inti, "vendor_deposit", "posted", "SET status = 'posted'"),
     (VD.hapus_draf_umv_core, "vendor_deposit", "deleted", "DELETE FROM vendor_deposits"),

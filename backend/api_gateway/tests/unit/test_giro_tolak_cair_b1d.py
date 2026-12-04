@@ -78,7 +78,7 @@ def test_aksi_cair_masuk_tolak_tersedia_keluar_tidak():
     a = GA.aksi_tersedia(CAIR, "giro", True)
     assert a["tolak"]["tersedia"] and not a["cairkan"]["tersedia"]
     k = GA.aksi_tersedia({**CAIR, "cheque_type": "issued", "reference_type": "bill_payment"}, "giro", True)
-    assert not k["tolak"]["tersedia"]  # giro keluar cair = B1d-b
+    assert k["tolak"]["tersedia"]  # B1d-b: giro keluar cair kini boleh ditolak
 
 
 def test_riwayat_cleared_ke_bounced_menunjuk_jurnal_pengembalian():

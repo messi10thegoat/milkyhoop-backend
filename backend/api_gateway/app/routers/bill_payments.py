@@ -1476,165 +1476,7 @@ async def void_bill_payment(
                         data={"id": payment_id, "status": "voided"},
                     )
                     return await idem_buat.simpan(conn, ctx, kp, sidik, "BP_VOID", resp, payment_id)
-                hari_ini = r["hari_ini"]  # t10-tanggal-bisnis
-
-                # C6: Create reversal journal by iterating ALL original lines
-                void_journal_id = uuid_module.uuid4()
-
-                if payment["journal_id"]:
-                    original_journal = r["jurnal_asli"]
-                    original_lines = r["baris_asli"]  # penentu: kosong -> 500 "Original journal lines not found"
-
-                    # Generate void journal number
-                    void_journal_number = await conn.fetchval(
-                        "SELECT get_next_journal_number($1, 'VD')", ctx["tenant_id"]
-                    )
-                    if not void_journal_number:
-                        void_journal_number = f"VD-{payment['payment_number']}"
-
-                    # Law 20 Step 1: INSERT as DRAFT with reversal_of_id (Law 26)
-                    await conn.execute(
-                        """
-                        INSERT INTO journal_entries (
-                            id, tenant_id, journal_number, journal_date,
-                            description, source_type, source_id, reversal_of_id,
-                            status, total_debit, total_credit, created_by
-                        ) VALUES ($1, $2, $3, $9, $4, 'BILL_PAYMENT', $5::uuid, $6, 'DRAFT', $7, $7, $8)
-                        """,
-                        void_journal_id,
-                        ctx["tenant_id"],
-                        void_journal_number,
-                        f"Void {payment['payment_number']} - {payment['vendor_name']} - {payload.void_reason}",
-                        payment_id,
-                        payment["journal_id"],
-                        original_journal["total_debit"],
-                        ctx["user_id"],
-                        hari_ini,  # t10-tanggal-bisnis
-                    )
-
-                    # Law 20 Step 2: INSERT reversed lines (swap debit/credit)
-                    for idx, line in enumerate(original_lines, 1):
-                        await conn.execute(
-                            """
-                            INSERT INTO journal_lines (
-                                id, journal_id, line_number, account_id, debit, credit, memo
-                            ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-                            """,
-                            uuid_module.uuid4(),
-                            void_journal_id,
-                            idx,
-                            line["account_id"],
-                            line["credit"],  # Swap: original credit -> debit
-                            line["debit"],  # Swap: original debit -> credit
-                            f"Reversal - {line['memo'] or ''}",
-                        )
-
-                    # Law 20 Step 3: UPDATE to POSTED (triggers hash chain)
-                    await conn.execute(
-                        "UPDATE journal_entries SET status = 'POSTED' WHERE id = $1",
-                        void_journal_id,
-                    )
-
-                    # Law 26: Mark original journal as reversed
-                    await conn.execute(
-                        """
-                        UPDATE journal_entries
-                        SET reversed_by_id = $2
-                        WHERE id = $1
-                        """,
-                        payment["journal_id"],
-                        void_journal_id,
-                    )
-
-                # C7: Bank mirror reversal (BankSync Rule 3)
-                # GP3a (23 Okt 2026): cermin dicari lewat JURNAL pembayaran + tenant (pola semua jalur void lain). Dulu
-                # reference_type 'bill_payment' + id pembayaran -> cermin pembayaran lama record_payment (BP-, ditulis
-                # reference_type 'bill' + id TAGIHAN) tak pernah ketemu: void BP- membalik jurnal tetapi cermin bank TERTINGGAL
-                # (diukur 23 Okt: grapgrap 18/18, kaos 6/6 BP- terdampak bila di-void; 0 pernah di-void). Maks 1 cermin per jurnal.
-                if payment.get("bank_account_id") and payment["journal_id"]:
-                    original_btxn = r["cermin_asli"]  # penentu (lewat journal_id + tenant)
-                    if original_btxn:
-                        mirror_type = (
-                            "deposit"
-                            if original_btxn["transaction_type"] == "withdrawal"
-                            else "withdrawal"
-                        )
-                        await conn.execute(
-                            """
-                            INSERT INTO bank_transactions (
-                                id, tenant_id, bank_account_id, transaction_date,
-                                transaction_type, amount, running_balance,
-                                reference_type, reference_id, reference_number,
-                                description, journal_id, status, origin_type, source_module,
-                                created_by, posted_by, posted_at
-                            ) VALUES ($1, $2, $3, $11, $4, $5, 0,
-                                'bill_payment_void', $6::uuid, $7, $8, $9,
-                                'POSTED', 'SYSTEM', 'bill_payment', $10, $10, NOW())
-                            """,
-                            uuid_module.uuid4(),
-                            ctx["tenant_id"],
-                            original_btxn["bank_account_id"],
-                            mirror_type,
-                            -original_btxn["amount"],
-                            payment_id,
-                            f"VOID-{payment['payment_number']}",
-                            f"Void payment - {payload.void_reason}",
-                            void_journal_id,
-                            ctx["user_id"],
-                            hari_ini,  # t10-tanggal-bisnis
-                        )
-
-                # Reverse bill allocations (reduce paid_amount on bills)
-                allocations = await conn.fetch(
-                    "SELECT bill_id, amount_applied FROM bill_payment_allocations WHERE payment_id = $1::uuid",
-                    payment_id,
-                )
-
-                for alloc in allocations:
-                    # Law 13: Lock bill row before update
-                    # (tenant_id: jangan pernah mengunci baris tenant lain)
-                    await conn.fetchrow(
-                        "SELECT id FROM bills WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
-                        alloc["bill_id"],
-                        ctx["tenant_id"],
-                    )
-                    # Cache tagihan = SATU turunan (pihak_helpers.segarkan_cache_hutang_tagihan, dari compute_ap_outstanding)
-                    # untuk SEMUA penulis — tak ada lagi aritmetika amount_paid/status sendiri (26 Sep 2026, 4b).
-                    await segarkan_cache_hutang_tagihan(conn, ctx["tenant_id"], alloc["bill_id"])
-
-                # Fase 2.3: Void withholding_tax_records linked to this payment
-                # (22 Okt 2026) DI DALAM transaksi: dulu di luar (autocommit) -> jurnal void bisa terbalik sementara wrapper tetap posted.
-                await conn.execute(
-                    """
-                    UPDATE withholding_tax_records
-                    SET status = 'void', updated_at = NOW()
-                    WHERE payment_id = $1::uuid AND tenant_id = $2
-                      AND status != 'void'
-                """,
-                    payment_id,
-                    ctx["tenant_id"],
-                )
-
-                # Update payment status and link void journal
-                await conn.execute(
-                    """
-                    UPDATE bill_payments_v2
-                    SET status = 'voided',
-                        void_journal_id = $1,
-                        voided_at = NOW(),
-                        voided_by = $2,
-                        void_reason = $3,
-                        updated_at = NOW()
-                    WHERE id = $4::uuid
-                    """,
-                    void_journal_id,
-                    ctx["user_id"],
-                    payload.void_reason,
-                    payment_id,
-                )
-                await _ad.catat_dokumen(conn, ctx["tenant_id"], "payment_out", "voided", payment_id, payment["payment_number"],
-                                        ctx["user_id"])  # AUDIT-DOKUMEN (Law 12)
-                await GK.batalkan_lembar_bila_void(conn, ctx["tenant_id"], payment_id)  # B1c: giro keluar pending ikut batal
+                void_journal_id = await _tulis_batal_bayar(conn, ctx, payment_id, r, payload.void_reason)
 
                 logger.info(
                     f"Bill payment voided: {payment_id}, void_journal_id: {void_journal_id}"
@@ -1655,6 +1497,172 @@ async def void_bill_payment(
     except Exception as e:
         logger.error(f"Error voiding payment: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Gagal membatalkan pembayaran.")
+
+
+async def _tulis_batal_bayar(conn, ctx: dict, payment_id: str, r: dict, void_reason: str):
+    """Penulis void pembayaran keluar (transaksi + kunci BILL_PAYMENT_VOID milik pemanggil; r = BKR.rencana_batal_bayar).
+    Dipakai POST /{id}/void DAN tolak giro keluar sesudah cair (B1d-b). -> void_journal_id."""
+    payment = r["payment"]
+    hari_ini = r["hari_ini"]  # t10-tanggal-bisnis
+
+    # C6: Create reversal journal by iterating ALL original lines
+    void_journal_id = uuid_module.uuid4()
+
+    if payment["journal_id"]:
+        original_journal = r["jurnal_asli"]
+        original_lines = r["baris_asli"]  # penentu: kosong -> 500 "Original journal lines not found"
+
+        # Generate void journal number
+        void_journal_number = await conn.fetchval(
+            "SELECT get_next_journal_number($1, 'VD')", ctx["tenant_id"]
+        )
+        if not void_journal_number:
+            void_journal_number = f"VD-{payment['payment_number']}"
+
+        # Law 20 Step 1: INSERT as DRAFT with reversal_of_id (Law 26)
+        await conn.execute(
+            """
+            INSERT INTO journal_entries (
+                id, tenant_id, journal_number, journal_date,
+                description, source_type, source_id, reversal_of_id,
+                status, total_debit, total_credit, created_by
+            ) VALUES ($1, $2, $3, $9, $4, 'BILL_PAYMENT', $5::uuid, $6, 'DRAFT', $7, $7, $8)
+            """,
+            void_journal_id,
+            ctx["tenant_id"],
+            void_journal_number,
+            f"Void {payment['payment_number']} - {payment['vendor_name']} - {void_reason}",
+            payment_id,
+            payment["journal_id"],
+            original_journal["total_debit"],
+            ctx["user_id"],
+            hari_ini,  # t10-tanggal-bisnis
+        )
+
+        # Law 20 Step 2: INSERT reversed lines (swap debit/credit)
+        for idx, line in enumerate(original_lines, 1):
+            await conn.execute(
+                """
+                INSERT INTO journal_lines (
+                    id, journal_id, line_number, account_id, debit, credit, memo
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                """,
+                uuid_module.uuid4(),
+                void_journal_id,
+                idx,
+                line["account_id"],
+                line["credit"],  # Swap: original credit -> debit
+                line["debit"],  # Swap: original debit -> credit
+                f"Reversal - {line['memo'] or ''}",
+            )
+
+        # Law 20 Step 3: UPDATE to POSTED (triggers hash chain)
+        await conn.execute(
+            "UPDATE journal_entries SET status = 'POSTED' WHERE id = $1",
+            void_journal_id,
+        )
+
+        # Law 26: Mark original journal as reversed
+        await conn.execute(
+            """
+            UPDATE journal_entries
+            SET reversed_by_id = $2
+            WHERE id = $1
+            """,
+            payment["journal_id"],
+            void_journal_id,
+        )
+
+    # C7: Bank mirror reversal (BankSync Rule 3)
+    # GP3a (23 Okt 2026): cermin dicari lewat JURNAL pembayaran + tenant (pola semua jalur void lain). Dulu
+    # reference_type 'bill_payment' + id pembayaran -> cermin pembayaran lama record_payment (BP-, ditulis
+    # reference_type 'bill' + id TAGIHAN) tak pernah ketemu: void BP- membalik jurnal tetapi cermin bank TERTINGGAL
+    # (diukur 23 Okt: grapgrap 18/18, kaos 6/6 BP- terdampak bila di-void; 0 pernah di-void). Maks 1 cermin per jurnal.
+    if payment.get("bank_account_id") and payment["journal_id"]:
+        original_btxn = r["cermin_asli"]  # penentu (lewat journal_id + tenant)
+        if original_btxn:
+            mirror_type = (
+                "deposit"
+                if original_btxn["transaction_type"] == "withdrawal"
+                else "withdrawal"
+            )
+            await conn.execute(
+                """
+                INSERT INTO bank_transactions (
+                    id, tenant_id, bank_account_id, transaction_date,
+                    transaction_type, amount, running_balance,
+                    reference_type, reference_id, reference_number,
+                    description, journal_id, status, origin_type, source_module,
+                    created_by, posted_by, posted_at
+                ) VALUES ($1, $2, $3, $11, $4, $5, 0,
+                    'bill_payment_void', $6::uuid, $7, $8, $9,
+                    'POSTED', 'SYSTEM', 'bill_payment', $10, $10, NOW())
+                """,
+                uuid_module.uuid4(),
+                ctx["tenant_id"],
+                original_btxn["bank_account_id"],
+                mirror_type,
+                -original_btxn["amount"],
+                payment_id,
+                f"VOID-{payment['payment_number']}",
+                f"Void payment - {void_reason}",
+                void_journal_id,
+                ctx["user_id"],
+                hari_ini,  # t10-tanggal-bisnis
+            )
+
+    # Reverse bill allocations (reduce paid_amount on bills)
+    allocations = await conn.fetch(
+        "SELECT bill_id, amount_applied FROM bill_payment_allocations WHERE payment_id = $1::uuid",
+        payment_id,
+    )
+
+    for alloc in allocations:
+        # Law 13: Lock bill row before update
+        # (tenant_id: jangan pernah mengunci baris tenant lain)
+        await conn.fetchrow(
+            "SELECT id FROM bills WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+            alloc["bill_id"],
+            ctx["tenant_id"],
+        )
+        # Cache tagihan = SATU turunan (pihak_helpers.segarkan_cache_hutang_tagihan, dari compute_ap_outstanding)
+        # untuk SEMUA penulis — tak ada lagi aritmetika amount_paid/status sendiri (26 Sep 2026, 4b).
+        await segarkan_cache_hutang_tagihan(conn, ctx["tenant_id"], alloc["bill_id"])
+
+    # Fase 2.3: Void withholding_tax_records linked to this payment
+    # (22 Okt 2026) DI DALAM transaksi: dulu di luar (autocommit) -> jurnal void bisa terbalik sementara wrapper tetap posted.
+    await conn.execute(
+        """
+        UPDATE withholding_tax_records
+        SET status = 'void', updated_at = NOW()
+        WHERE payment_id = $1::uuid AND tenant_id = $2
+          AND status != 'void'
+    """,
+        payment_id,
+        ctx["tenant_id"],
+    )
+
+    # Update payment status and link void journal
+    await conn.execute(
+        """
+        UPDATE bill_payments_v2
+        SET status = 'voided',
+            void_journal_id = $1,
+            voided_at = NOW(),
+            voided_by = $2,
+            void_reason = $3,
+            updated_at = NOW()
+        WHERE id = $4::uuid
+        """,
+        void_journal_id,
+        ctx["user_id"],
+        void_reason,
+        payment_id,
+    )
+    await _ad.catat_dokumen(conn, ctx["tenant_id"], "payment_out", "voided", payment_id, payment["payment_number"],
+                            ctx["user_id"])  # AUDIT-DOKUMEN (Law 12)
+    await GK.batalkan_lembar_bila_void(conn, ctx["tenant_id"], payment_id)  # B1c: giro keluar pending ikut batal
+    return void_journal_id
 
 
 @router.get("/vendors/{vendor_id}/open-bills", response_model=OpenBillsResponse)

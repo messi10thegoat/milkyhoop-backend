@@ -1710,6 +1710,13 @@ async def _rencana_tolak_lengkap(conn, ctx, cheque_id, alasan, kunci: bool):
     from . import receive_payments as RP
     r = await GA.rencana_tolak(conn, ctx, cheque_id, alasan, kunci=kunci)
     rv = None
+    if r.get("keluar"):  # B1d-b: giro keluar cair ditolak -> void pembayaran pemasok asal (penentu SAMA dgn /bill-payments/{id}/void)
+        if not r["blocks"]:
+            from ..services import bayar_keluar_rencana as BKR
+            rv = await BKR.rencana_batal_bayar(conn, ctx["tenant_id"], r["pembayaran_keluar"]["id"], pratinjau=True,
+                                               giro_cair_dibalik=True)
+            r["blocks"] = [{"code": b["code"], "status": b["status"], "detail": b["message"]} for b in rv["blocks"]]
+        return r, rv
     if not r["blocks"]:
         rv = await RP._rencana_void_pembayaran(conn, ctx, r["penerimaan"]["id"], r["alasan"], wajib_alasan=True, kunci=kunci,
                                                giro_cair_dibalik=r["balik_cair"] is not None)
@@ -1728,6 +1735,8 @@ async def preview_tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroR
             r, rv = await _rencana_tolak_lengkap(conn, ctx, cheque_id, body.alasan, kunci=False)
             ok, c = not r["blocks"], r["cheque"]
             jurnal, faktur = [], []
+            if r.get("keluar"):
+                return await _pratinjau_tolak_keluar(conn, ctx, r, rv, ok, body)
             if ok:
                 asli = await conn.fetch("SELECT * FROM journal_lines WHERE journal_id = $1 ORDER BY line_number", r["penerimaan"]["journal_id"])
                 balik = RP._baris_balik(asli)
@@ -1752,6 +1761,46 @@ async def preview_tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroR
                     "payload": {"alasan": (body.alasan or "").strip()}}
 
 
+async def _pratinjau_tolak_keluar(conn, ctx, r, rv, ok, body) -> dict:
+    """B1d-b: urutan SAMA dengan tulis: pengembalian bank (Dr Bank / Cr Giro Diberikan) lalu jurnal void pembayaran asal."""
+    c, jurnal, bank_tx, tagihan = r["cheque"], [], [], []
+    if ok:
+        bc, hari = r["balik_cair"], rv["hari_ini"].isoformat()
+        balik = [{"account_id": b["account_id"], "debit": b["credit"], "credit": b["debit"]} for b in rv["baris_asli"]]  # tukar D/K
+        akun = await _nama_akun(conn, ctx["tenant_id"], [b["account_id"] for b in bc["baris"] + balik])
+        def _baris(bs):
+            return [{"account_code": akun[b["account_id"]]["account_code"] if b["account_id"] in akun else None,
+                     "account_name": akun[b["account_id"]]["name"] if b["account_id"] in akun else None,
+                     "debit": _f(b["debit"]), "credit": _f(b["credit"])} for b in bs]
+        jurnal = [{"source_type": "CHEQUE_BOUNCE_REVERSAL", "journal_date": hari, "lines": _baris(bc["baris"])},
+                  {"source_type": "BILL_PAYMENT", "journal_date": hari, "lines": _baris(balik)}]
+        bank_tx = [{"bank_account": bc["bank"]["account_name"], "amount": _f(bc["nominal"]), "transaction_type": "deposit"}]
+        tagihan = [{"bill_number": a["bill_number"], "amount_reopened": _f(a["amount_applied"])} for a in rv["alokasi"]]
+    return {"action": "tolak", "can_proceed": ok, "blocks": r["blocks"],
+            "before": {"status": c["status"]}, "after": {"status": "bounced" if ok else c["status"]},
+            "journals": jurnal, "bank_transactions": bank_tx, "invoices_reopened": tagihan,
+            "payload": {"alasan": (body.alasan or "").strip()}}
+
+
+async def _tolak_keluar(conn, ctx, cheque_id, body) -> dict:
+    """B1d-b penulis, satu transaksi: kunci BILL_PAYMENT_VOID:{bp} (SAMA dgn /bill-payments/{id}/void) -> pengembalian bank ->
+    void pembayaran asal (penulis yang ADA) -> lembar bounced."""
+    from ..services import bayar_keluar_rencana as BKR
+    from ..services.bank_sync import create_bank_transaction_for_journal
+    from . import bill_payments as BP
+    r = await GA.rencana_tolak(conn, ctx, cheque_id, body.alasan, kunci=True)
+    _naikkan_blok(r["blocks"])
+    pid = str(r["pembayaran_keluar"]["id"])
+    rv = await BKR.rencana_batal_bayar(conn, ctx["tenant_id"], pid, giro_cair_dibalik=True)  # tulis: blok pertama dilempar
+    jbc = await GA.tulis_balik_cair(conn, ctx, r["cheque"], r["balik_cair"], rv["hari_ini"], create_journal_entry,
+                                    create_bank_transaction_for_journal)
+    vj = await BP._tulis_batal_bayar(conn, ctx, pid, rv, f"Giro {r['cheque']['cheque_number']} ditolak: {r['alasan']}")
+    await GA.tandai_tolak(conn, r["cheque"], r["alasan"], rv["hari_ini"], vj, jurnal_balik_cair=jbc, user_id=ctx.get("user_id"))
+    return {"success": True, "message": "Giro ditolak; pembayaran dibatalkan",
+            "data": {"id": str(cheque_id), "status": "bounced", "payment_void": {"id": pid, "void_journal_id": str(vj)},
+                     "bank_return_journal_id": str(jbc)}}
+
+
 @router.post("/{cheque_id}/tolak")
 async def tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroRequest):
     """Batalkan penerimaan asal lewat penulis void yang ADA (faktur terbuka lagi), giro -> bounced."""
@@ -1761,11 +1810,16 @@ async def tolak_giro(request: Request, cheque_id: UUID, body: TolakGiroRequest):
     async with pool.acquire() as conn:
         async with conn.transaction():
             await _wajib_flag_giro(conn, ctx["tenant_id"])
-            ref = await conn.fetchval("SELECT reference_id FROM cheques WHERE id = $1 AND tenant_id = $2", cheque_id, ctx["tenant_id"])
-            if ref:  # kunci SAMA dengan /receive-payments/{id}/void, diambil sebelum baca terkunci
-                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"RECEIVE_PAYMENT_VOID:{ref}")
+            lr = await conn.fetchrow("SELECT reference_id, cheque_type FROM cheques WHERE id = $1 AND tenant_id = $2",
+                                     cheque_id, ctx["tenant_id"])
+            ref, keluar = (lr["reference_id"], lr["cheque_type"] == "issued") if lr else (None, False)
+            if ref:  # kunci SAMA dengan /receive-payments|bill-payments/{id}/void, diambil sebelum baca terkunci
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))",
+                                   f"BILL_PAYMENT_VOID:{ref}" if keluar else f"RECEIVE_PAYMENT_VOID:{ref}")
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"CHEQUE_TOLAK:{cheque_id}")
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"CHEQUE_CAIR:{cheque_id}")  # B1d-a: tak berpacu dgn cairkan
+            if keluar:
+                return await _tolak_keluar(conn, ctx, cheque_id, body)
             r, rv = await _rencana_tolak_lengkap(conn, ctx, cheque_id, body.alasan, kunci=True)
             _naikkan_blok(r["blocks"])
             jbc = None

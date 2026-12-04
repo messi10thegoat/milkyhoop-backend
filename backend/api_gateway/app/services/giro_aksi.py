@@ -139,6 +139,8 @@ async def tulis_cair(conn, ctx: dict, r: dict, buat_jurnal, buat_mutasi_bank) ->
 async def rencana_tolak(conn, ctx: dict, cheque_id, alasan: str, kunci: bool = True) -> dict:
     tid = ctx["tenant_id"]
     c = await _lembar(conn, tid, cheque_id, kunci)
+    if c["cheque_type"] == "issued":
+        return await _rencana_tolak_keluar(conn, tid, c, alasan, kunci)
     rp = await _penerimaan_asal(conn, tid, c)
     blocks = []
     if not (alasan or "").strip():
@@ -182,6 +184,59 @@ async def rencana_balik_cair(conn, tid: str, c, rp, kunci: bool) -> dict:
     return {"blocks": blocks, "bank": bank, "baris": baris, "nominal": nominal}
 
 
+async def _rencana_tolak_keluar(conn, tid: str, c, alasan: str, kunci: bool) -> dict:
+    """B1d-b (GO B1 pemilik; ikut Accurate/QBO): giro KELUAR yang sudah CAIR ditolak bank = bank kembali (Dr Bank / Cr Giro
+    Diberikan, jurnal BARU bertanggal penolakan + mutasi bank masuk) lalu void pembayaran pemasok asal (tagihan terbuka lagi).
+    Giro keluar belum cair: tetap lewat batalkan pembayaran asal (B1c)."""
+    bp = await _pembayaran_keluar_asal(conn, tid, c)
+    blocks = []
+    if not (alasan or "").strip():
+        blocks.append(_blok("GIRO_ALASAN_WAJIB", 422, "Alasan penolakan giro wajib diisi."))
+    if bp is None or bp["payment_method"] != "giro":
+        blocks.append(_blok("GIRO_JALUR_LAMA", 409, "Giro ini tercatat lewat jalur lama dan belum bisa ditolak di sini."))
+    elif c["status"] == "pending":
+        blocks.append(_blok("GIRO_KELUAR_BELUM_CAIR", 409, "Untuk menolak giro keluar yang belum cair, batalkan pembayaran asalnya."))
+    elif c["status"] != "cleared":
+        blocks.append(_blok("GIRO_STATUS_TIDAK_SAH", 409, f"Giro berstatus {c['status']}; hanya giro sudah cair yang bisa ditolak di sini."))
+    balik_cair = None
+    if not blocks:
+        balik_cair = await rencana_balik_cair_keluar(conn, tid, c)
+        blocks += balik_cair.pop("blocks")
+    return {"cheque": c, "penerimaan": None, "pembayaran_keluar": bp, "keluar": True, "alasan": (alasan or "").strip(),
+            "blocks": blocks, "balik_cair": balik_cair}
+
+
+async def rencana_balik_cair_keluar(conn, tid: str, c) -> dict:
+    """B1d-b: Dr Bank (rekening pencairan) / Cr Giro Diberikan (akun peran CHEQUE_PAYABLE, sama dengan saat cair). Bank masuk ->
+    tanpa cek kas-minus. Pencairan yang sudah direkonsiliasi diblok (pola B1d-a)."""
+    from .giro_akun import akun_giro_ada
+    blocks = []
+    bank = await conn.fetchrow(
+        "SELECT ba.id, ba.account_name, ba.coa_id FROM bank_accounts ba WHERE ba.id = $1 AND ba.tenant_id = $2",
+        c["bank_account_id"], tid) if c["bank_account_id"] else None
+    akun_giro = await akun_giro_ada(conn, tid, "CHEQUE_PAYABLE")
+    if not bank or not c["clear_journal_id"]:
+        blocks.append(_blok("GIRO_CAIR_TIDAK_LENGKAP", 409, "Data pencairan giro tidak lengkap; giro tidak bisa ditolak di sini."))
+        return {"blocks": blocks}
+    if not akun_giro:
+        blocks.append(_blok("GIRO_AKUN_BELUM_DIATUR", 409, "Akun Giro Diberikan belum diatur di Daftar Akun."))
+        return {"blocks": blocks}
+    if await conn.fetchval(
+            "SELECT 1 FROM bank_transactions WHERE tenant_id = $1 AND journal_id = $2 AND COALESCE(is_reconciled, false) LIMIT 1",
+            tid, c["clear_journal_id"]):
+        blocks.append(_blok("GIRO_CAIR_TEREKONSILIASI", 409,
+                            "Pencairan giro ini sudah direkonsiliasi. Batalkan rekonsiliasinya dulu sebelum menolak giro."))
+    nominal = Decimal(str(c["amount"]))
+    return {"blocks": blocks, "bank": bank, "nominal": nominal, "keluar": True,
+            "baris": baris_balik_cair_keluar(nominal, bank["coa_id"], akun_giro, c["cheque_number"])}
+
+
+def baris_balik_cair_keluar(nominal: Decimal, akun_bank, akun_giro, nomor: str) -> list:
+    """MURNI (B1d-b): Dr Bank / Cr Giro Diberikan -- kebalikan persis baris_cair_keluar."""
+    return [{"account_id": akun_bank, "debit": nominal, "credit": 0, "memo": f"Giro keluar {nomor} ditolak bank"},
+            {"account_id": akun_giro, "debit": 0, "credit": nominal, "memo": f"Giro keluar {nomor} ditolak bank"}]
+
+
 def baris_balik_cair(nominal: Decimal, akun_bank, akun_giro, nomor: str) -> list:
     """MURNI (B1d-a): Dr Giro Diterima / Cr Bank -- kebalikan persis baris_cair, sebesar nominal giro."""
     return [{"account_id": akun_giro, "debit": nominal, "credit": 0, "memo": f"Giro {nomor} ditolak bank"},
@@ -193,7 +248,8 @@ async def tulis_balik_cair(conn, ctx: dict, c, bc: dict, tanggal, buat_jurnal, b
     jid = await buat_jurnal(conn, ctx["tenant_id"], tanggal, f"Giro {c['cheque_number']} ditolak bank - {c['party_name'] or ''}",
                             "CHEQUE_BOUNCE_REVERSAL", c["id"], bc["baris"], ctx["user_id"])
     await buat_mutasi_bank(conn, tenant_id=ctx["tenant_id"], bank_account_id=bc["bank"]["id"], journal_id=jid,
-                           transaction_date=tanggal, transaction_type="payment_made", amount=-bc["nominal"],
+                           transaction_date=tanggal, transaction_type="deposit" if bc.get("keluar") else "payment_made",
+                           amount=bc["nominal"] if bc.get("keluar") else -bc["nominal"],
                            reference_type="CHEQUE_BOUNCE_REVERSAL", reference_id=c["id"], reference_number=c["cheque_number"],
                            description=f"Giro {c['cheque_number']} ditolak bank", payee_payer=c["party_name"],
                            created_by=ctx["user_id"])
@@ -238,10 +294,11 @@ def aksi_tersedia(c, metode_penerimaan, flag_nyala: bool) -> dict:
     if not flag_nyala or not (keluar or masuk) or metode_penerimaan != "giro":
         return {}
     st = c["status"]
-    if keluar:  # B1c: tolak giro keluar = batalkan pembayaran asal (void membatalkan lembar); tolak sesudah cair = B1d
-        tolak = aksi(False, "Untuk menolak giro keluar, batalkan pembayaran asalnya." if st == "pending" else None)
+    if keluar:  # B1c: tolak giro keluar belum cair = batalkan pembayaran asal; B1d-b: sudah cair boleh ditolak (bank kembali)
         if st == "pending":
-            return {"cairkan": aksi(True, None), "tolak": tolak}
+            return {"cairkan": aksi(True, None), "tolak": aksi(False, "Untuk menolak giro keluar, batalkan pembayaran asalnya.")}
+        if st == "cleared":
+            return {"cairkan": aksi(False, "Giro sudah dicairkan."), "tolak": aksi(True, None)}
     if st == "pending":
         return {"cairkan": aksi(True, None), "tolak": aksi(True, None)}
     if st == "cleared" and masuk:  # B1d-a: giro masuk yang sudah cair boleh ditolak (bank mengembalikan)

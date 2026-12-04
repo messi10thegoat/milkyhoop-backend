@@ -19,7 +19,7 @@ def test_cermin_dicari_lewat_jurnal_dan_tenant():
     s = _sql_cermin()
     assert "WHERE bt.journal_id = $1 AND bt.tenant_id = $2" in s and 'p["journal_id"], tid)' in s
     assert "reference_type = 'bill_payment'" not in s
-    assert 'original_btxn = r["cermin_asli"]' in inspect.getsource(BP.void_bill_payment)
+    assert 'original_btxn = r["cermin_asli"]' in inspect.getsource(BP._tulis_batal_bayar)
 
 
 def test_kontrol_merah_pola_lama_tertangkap():
