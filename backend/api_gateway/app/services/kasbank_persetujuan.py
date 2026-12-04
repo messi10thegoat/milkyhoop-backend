@@ -61,6 +61,15 @@ PESAN = {
 }
 
 
+def _kode_pesan(e) -> tuple:
+    """(kode, pesan) dari galat posting. GalatBerkode = HTTPException dengan detail STRING dan kode di atribut `.code` (4 Des 2026: dulu kode hilang -> 'POSTING_GAGAL');
+    HTTPException biasa dengan detail dict {code, message} tetap terbaca."""
+    d = getattr(e, "detail", None)
+    kode = getattr(e, "code", None) or (d.get("code") if isinstance(d, dict) else None)
+    msg = d.get("message") if isinstance(d, dict) else (str(d) if d is not None else str(e))
+    return kode, msg
+
+
 def _tolak(kode: str, status: int = 409, bl=None, **fmt) -> None:
     pesan = PESAN[kode].format(**fmt)
     if bl is not None:
@@ -127,11 +136,8 @@ async def proses_setelah_setuju(conn, ctx: dict, ar) -> dict:
         async with conn.transaction():  # savepoint: kegagalan posting tak menggagalkan persetujuannya
             hasil = await _post_transfer(conn, ctx, ar["document_id"])
         return {"posted": True, "journal": {k: str(v) for k, v in (hasil or {}).items()}}
-    except HTTPException as e:
-        kode = e.detail.get("code") if isinstance(e.detail, dict) else None
-        msg = e.detail.get("message") if isinstance(e.detail, dict) else str(e.detail)
-    except Exception as e:  # GalatBerkode dst. (punya .code/.detail)
-        kode, msg = getattr(e, "code", None), str(getattr(e, "detail", e))
+    except Exception as e:  # HTTPException / GalatBerkode (detail string + .code) / lainnya
+        kode, msg = _kode_pesan(e)
     kode = kode or "POSTING_GAGAL"
     await conn.execute(SQL_CATAT, ar["id"], f"AUTO_POST_GAGAL:{kode}: {msg}")
     return {"posted": False, "code": kode, "message": msg}
@@ -186,11 +192,8 @@ async def _proses_tx_setelah_setuju(conn, ctx: dict, ar) -> dict:
         async with conn.transaction():
             t = await _posting_tx(conn, ctx, ar["document_id"])
         return {"posted": True, "journal": {"bank_transaction_id": str(t["bank_txn_id"]), "journal_id": str(t["journal_id"]), "journal_number": t["journal_number"]}}
-    except HTTPException as e:
-        kode = e.detail.get("code") if isinstance(e.detail, dict) else None
-        msg = e.detail.get("message") if isinstance(e.detail, dict) else str(e.detail)
-    except Exception as e:  # GalatBerkode dst. (punya .code/.detail)
-        kode, msg = getattr(e, "code", None), str(getattr(e, "detail", e))
+    except Exception as e:  # HTTPException / GalatBerkode (detail string + .code) / lainnya
+        kode, msg = _kode_pesan(e)
     kode = kode or "POSTING_GAGAL"
     await conn.execute(SQL_CATAT, ar["id"], f"AUTO_POST_GAGAL:{kode}: {msg}")
     return {"posted": False, "code": kode, "message": msg}

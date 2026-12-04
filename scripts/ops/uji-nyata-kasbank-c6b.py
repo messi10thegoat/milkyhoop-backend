@@ -4,7 +4,7 @@ Tenant uji kaos-biru-konveksi, kode LIVE (/app/backend = main server), handler r
 Sisa yang TIDAK terbukti di sini: dua klik BERSAMAAN (satu koneksi = berurutan); itu dicakup tes unit (urutan) + kunci penasihat."""
 import asyncio, json, os, sys, uuid
 from datetime import date
-sys.path.insert(0, "/app/backend/api_gateway"); os.environ.setdefault("OPENAI_API_KEY", "x")
+sys.path.insert(0, "/app/backend/api_gateway"); sys.path.insert(0, "/app"); os.environ.setdefault("OPENAI_API_KEY", "x")
 import asyncpg
 from decimal import Decimal as D
 from fastapi import HTTPException
@@ -183,7 +183,9 @@ async def main():
         r, h = await buat(biasa, "FREE", "out", 3_000_000, "UJI C6b kas minus", rek=KAS)
         pid6 = h["data"]["id"] if r == "OK" else None
         cek(r == "OK" and pid6, "C6b-6: prasyarat: Uang Keluar kas 3.000.000 (saldo cukup saat diajukan) ditahan", f"{r} {str(getattr(h, 'detail', ''))[:100]}")
-        await isi_keluar(KAS, 4_900_000, "UJI-KURAS-KAS")
+        sk = await saldo(KAS)
+        await isi_keluar(KAS, int(sk) - 100_000, "UJI-KURAS-KAS")         # sisakan 100.000 < 3.000.000 (saldo kas bawaan kaos tak diketahui -> kuras sesuai saldo nyata)
+        cek(await saldo(KAS) == 100_000, "C6b-6: prasyarat: saldo kas dikuras jadi 100.000", str(await saldo(KAS)))
         rid6 = await c.fetchval("SELECT id FROM approval_requests WHERE document_id = $1 ORDER BY requested_at DESC LIMIT 1", uuid.UUID(str(pid6)))
         r6, h6 = await coba(AP.approve_request(req(adm, "ADMIN"), rid6, ABody(comments="UJI")))
         post6 = (h6.model_dump() if hasattr(h6, "model_dump") else h6).get("posting") if r6 == "OK" else None

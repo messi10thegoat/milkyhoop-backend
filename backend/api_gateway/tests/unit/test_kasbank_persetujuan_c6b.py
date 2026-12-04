@@ -193,3 +193,24 @@ def test_migrasi_v526_tabel_baru_kosong_rls_dan_pembalik_gagal_keras():
     assert not re.search(r"\b(ALTER TABLE (?!bank_transaction_pending)|UPDATE |DELETE |INSERT )", m)      # nol baris/tabel lama berubah
     rb = (APP.parents[1] / "migrations" / "V526__bank_transaction_pending_ROLLBACK.sql").read_text()
     assert "RAISE EXCEPTION" in rb and "DROP TABLE IF EXISTS bank_transaction_pending" in rb
+
+
+def test_kode_galat_posting_terbaca_dari_galatberkode_dan_httpexception_dict(monkeypatch):
+    """GalatBerkode = HTTPException(detail=STRING) + .code; dulu cabang HTTPException hanya membaca detail-dict -> kode selalu 'POSTING_GAGAL' (uji nyata C6b-6)."""
+    from app.services.galat_berkode import GalatBerkode
+    assert KP._kode_pesan(GalatBerkode(400, "KAS_MINUS", "kas tak cukup")) == ("KAS_MINUS", "kas tak cukup")
+    assert KP._kode_pesan(HTTPException(409, detail={"code": "REKON_TERKUNCI", "message": "terkunci"})) == ("REKON_TERKUNCI", "terkunci")
+    assert KP._kode_pesan(HTTPException(500, detail="x")) == (None, "x")
+    ar = {"id": uuid4(), "document_type": KP.TIPE_TX, "document_id": PID}
+    async def gagal(conn, ctx, pid): raise GalatBerkode(400, "KAS_MINUS", "kas tak cukup")
+    monkeypatch.setattr(KP, "_posting_tx", gagal)
+    c = _C()
+    h = run(KP.proses_setelah_setuju(c, {"tenant_id": T, "user_id": "u2"}, ar))
+    assert h["code"] == "KAS_MINUS" and any(isinstance(x, tuple) and x[0] == KP.SQL_CATAT and "AUTO_POST_GAGAL:KAS_MINUS" in x[1][1] for x in c.log)
+    # C6a (transfer) memakai pembantu yang sama
+    import app.routers.bank_transfers as BT_
+    async def gagal_t(conn, ctx, tid): raise GalatBerkode(400, "KAS_MINUS", "kas tak cukup")
+    monkeypatch.setattr(BT_, "_post_transfer", gagal_t)
+    c = _C()
+    h = run(KP.proses_setelah_setuju(c, {"tenant_id": T, "user_id": "u2"}, {"id": uuid4(), "document_type": KP.TIPE, "document_id": PID}))
+    assert h["code"] == "KAS_MINUS"

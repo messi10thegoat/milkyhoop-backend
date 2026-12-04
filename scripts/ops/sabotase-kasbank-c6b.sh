@@ -42,4 +42,5 @@ sab s10-endpoint-tak-menahan $B '                if _wf is not None:
 sab s11-ambil-tanpa-kunci-baris $P 'WHERE id = $1 AND tenant_id = $2 FOR UPDATE"""' 'WHERE id = $1 AND tenant_id = $2"""'
 sab s12-pembalik-tanpa-pagar-berisi ../migrations/V526__bank_transaction_pending_ROLLBACK.sql "    RAISE EXCEPTION 'V526 rollback: bank_transaction_pending sudah berisi data -- hentikan';" '    NULL;'
 sab s13-migrasi-tanpa-rls ../migrations/V526__bank_transaction_pending.sql 'ALTER TABLE bank_transaction_pending FORCE ROW LEVEL SECURITY;' '-- (tanpa RLS)'
+sab s14-kode-galatberkode-hilang-lagi $P '    kode = getattr(e, "code", None) or (d.get("code") if isinstance(d, dict) else None)' '    kode = d.get("code") if isinstance(d, dict) else None'
 printf "%-46s %s\n" "pulih:" "$(run)"
