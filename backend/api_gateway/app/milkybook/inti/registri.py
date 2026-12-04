@@ -82,6 +82,16 @@ class Tool:
     # WRITE: lampiran sesi (berkas yang diunggah pengguna) dipasang sesudah Setuju sukses: fn(hasil_server) -> jalur POST
     # multipart (mis. /api/bills/{id}/attachments) atau None. Gagal pasang = dokumen TETAP tersimpan + pesan jujur.
     lampiran_ke: Optional[Callable[[Any], Optional[str]]] = None
+    # Flag tenant PER TOOL (v5, 4 Des): tool hanya ditawarkan bila `flag` ada di fitur tenant; `kecuali_flag` = tool DISEMBUNYIKAN bila
+    # flag itu ada (tool lama digantikan tool berflag). fitur None (tes/alat) = flag dianggap MATI (perilaku lama persis).
+    flag: Optional[str] = None
+    kecuali_flag: Optional[str] = None
+    # WRITE: payload kartu -> badan pratinjau (bentuk berbeda dari payload, mis. draf v5 -> /bills/calculate). None = payload apa adanya.
+    badan_pratinjau: Optional[Callable[[dict], dict]] = None
+
+    def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
+        f = set(fitur or ())
+        return (self.flag is None or self.flag in f) and (self.kecuali_flag is None or self.kecuali_flag not in f)
 
     def param_jalur(self) -> List[str]:
         return _PARAM_JALUR.findall(self.jalur)
@@ -257,8 +267,11 @@ class Registri:
         """
         mendarat = set(gap_mendarat)
         kandidat: List[Tool] = []
-        for p in self.aktif(getattr(izin_fn, "fitur", None)):
+        fitur = getattr(izin_fn, "fitur", None)
+        for p in self.aktif(fitur):
             for t in p.tools:
+                if not t.berlaku(fitur):
+                    continue
                 belum = [g for g in t.butuh if g not in mendarat]
                 if belum and t.kelas == Kelas.WRITE:
                     t = turunkan_ke_nav(t, f"menunggu {', '.join(belum)}")

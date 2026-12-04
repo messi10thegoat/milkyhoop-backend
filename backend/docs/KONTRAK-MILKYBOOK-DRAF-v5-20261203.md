@@ -165,7 +165,8 @@ Stub WAJIB dari amplop §1–§4 apa adanya (STUB-DARI-BE: berkas kontrak ini @s
 ## 12. Rencana sambung BE (MILKYBOOK, 4 Des) — urutan langkah
 
 Langkah 1 ✅ `paket/draf_v5.py` modul murni + 13 uji (3b109a0c5): terapkan_ubah (pagar b), saran_harga (pagar a), bentuk_amplop, akan_dibuat, kunci_langkah.
-Langkah 2 tool paket pembelian `usul_faktur_v5` (hanya bila flag `milkybook_draf_v5`): payload = draf (§1) — pemasok/barang boleh `baru`;
+Langkah 2 ✅ (4 Des; uji test_pembelian_v5 5 + sabotase pagar a/b, baris-tanpa-harga, Setuju-tak-diblok MERAH) tool paket pembelian `usul_faktur_v5`. CATATAN UKUR: posting faktur me-resolve akun debit dari master/peran (tagihan_aksi.blok_posting + _bill_preview_debit_lines), BUKAN per pilihan draf → jurnal_rencana diambil APA ADANYA dari `POST /api/bills/preview-journal` (badan sama); baris barang BARU masuk sink persediaan sampai master dibuat (langkah 4). Setuju v5 diblok `SETUJU_V5_BELUM` (cek_tulis, nol tulis) s.d. langkah 4. Tool lama `buat_faktur_pembelian_draf` disembunyikan bila flag v5 nyala (Tool.kecuali_flag); flag mati = persis lama.
+  Rencana awal: (hanya bila flag `milkybook_draf_v5`): payload = draf (§1) — pemasok/barang boleh `baru`;
   `periksa_payload` v5 tak mewajibkan vendor_id/product_id untuk entri `baru` (gold ref 30 Nov tetap utk flag MATI: tool lama tak berubah).
   Pratinjau = `/api/bills/calculate` untuk baris BERHARGA saja (barang baru → product_id sementara tak dikirim; kalkulasi per baris memakai
   qty/price/tax yang sama) + resolve akun (`/api/items/{id}` akun barang lama; kategori/`dicatat_sebagai` utk baru) → `Kartu.amplop` = bentuk_amplop.

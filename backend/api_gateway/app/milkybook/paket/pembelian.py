@@ -223,6 +223,157 @@ def _objek_tulis(m, j):
     return (isi.get("data") or {}).get("invoice_number") if isinstance(isi.get("data"), dict) else isi.get("invoice_number")
 
 
+# ---------------------------------------------------------------- v5 (KONTRAK-MILKYBOOK-DRAF-v5 §12 langkah 2; flag milkybook_draf_v5, gelap)
+# Satu kartu draf-tinjau/1: pemasok/barang boleh BARU (dibuat saat Setuju, langkah 4). Flag MATI = tool lama di atas persis (gold ref 30 Nov).
+from . import draf_v5 as V5  # noqa: E402
+
+_JENIS_ENUM = {"type": "string", "enum": sorted(V5.KODE_JENIS),
+               "description": "Hanya untuk barang BARU (tanpa product_id): persediaan | non_inventory_kirim | non_inventory | biaya"}
+_BARIS_V5 = _obj({
+    "product_id": {"type": "string", "description": "UUID hasil cari_barang bila barang SUDAH ADA; kosongkan bila barang baru"},
+    "nama": S("Nama barang (master bila ada; selain itu seperti di nota)"),
+    "pendek": S("Label ringkas 1-2 kata, mis. 'Krah'"),
+    "qty": N("Jumlah, > 0"),
+    "satuan": S("Satuan, mis. kg / pcs"),
+    "harga": N("Harga satuan rupiah PERSIS dari nota; KOSONGKAN bila tak terbaca (jangan menebak)"),
+    "dicatat_sebagai": _JENIS_ENUM,
+    "alasan": S("Alasan pendek pilihan jenis barang baru"),
+}, ["nama", "qty"])
+
+SKEMA_V5 = _obj({
+    "pemasok": _obj({"vendor_id": {"type": "string", "description": "UUID hasil cari_vendor bila SUDAH ADA; kosongkan bila baru"},
+                     "nama": S("Nama pemasok di kop/cap nota")}, ["nama"]),
+    "no_nota": S("Nomor nota/faktur pemasok"),
+    "tanggal": TGL,
+    "jatuh_tempo": TGL,
+    "pajak": {"type": "string", "enum": [k for k, _ in V5.PAJAK], "description": "tanpa | ppn11"},
+    "tax_code_id": S("Id kode pajak MASUKAN dari opsi_pajak; wajib bila pajak=ppn11"),
+    "total_nota": N("Total tertulis di nota; kosongkan bila tak terbaca"),
+    "pajak_nota": N("Pajak tertulis di nota; kosongkan bila tidak ada"),
+    "baris": {"type": "array", "items": _BARIS_V5},
+    "lampiran_ids": {"type": "array", "items": {"type": "string"},
+                     "description": "Id dokumen sumber faktur INI saja (dari [lampiran_id: ...] di pesan). Satu faktur per dokumen."},
+}, ["pemasok", "jatuh_tempo", "baris"])
+
+
+def periksa_v5(p: dict) -> Optional[str]:
+    baris = p.get("baris") or []
+    if not baris:
+        return "Minimal satu baris barang."
+    if len(baris) > MAKS_BARIS:
+        return f"Maksimal {MAKS_BARIS} baris per faktur."
+    if not ((p.get("pemasok") or {}).get("nama") or "").strip():
+        return "Nama pemasok wajib (dari kop/cap nota)."
+    for i, b in enumerate(baris):
+        if not b.get("product_id") and b.get("dicatat_sebagai") not in V5.KODE_JENIS:
+            return f"Baris {i + 1} barang baru: isi dicatat_sebagai."
+        if b.get("harga") is not None and (V5.F.angka(b.get("harga")) or 0) <= 0:
+            return f"Baris {i + 1}: harga harus lebih dari 0 atau dikosongkan."
+    if p.get("pajak") == "ppn11" and not p.get("tax_code_id"):
+        return "Pajak PPN: isi tax_code_id dari opsi_pajak (masukan)."
+    return None
+
+
+def badan_v5(p: dict) -> dict:
+    """Draf v5 -> badan /api/bills/calculate & /preview-journal (bentuk /bills/v2). Baris TANPA harga tidak dikirim (belum dijurnal);
+    barang baru tanpa product_id (master belum ada). NOL rumus di sini."""
+    pajak = p.get("pajak") == "ppn11"
+    items = []
+    for b in p.get("baris") or []:
+        if b.get("harga") in (None, ""):
+            continue
+        it = {"product_name": b.get("nama"), "qty": b.get("qty"), "price": b.get("harga")}
+        if b.get("product_id"):
+            it["product_id"] = b["product_id"]
+        if b.get("satuan"):
+            it["unit"] = b["satuan"]
+        if pajak:
+            it.update(tax_code_id=p.get("tax_code_id"), tax_rate=11)
+        items.append(it)
+    out = {"status": "draft", "items": items, "tax_rate": 11 if pajak else 0}
+    for k_draf, k_bill in (("no_nota", "ref_no"), ("tanggal", "issue_date"), ("jatuh_tempo", "due_date")):
+        if p.get(k_draf):
+            out[k_bill] = p[k_draf]
+    if pajak:
+        out["tax_code_id"] = p.get("tax_code_id")
+    vid = (p.get("pemasok") or {}).get("vendor_id")
+    if vid:
+        out["vendor_id"] = vid
+    return out
+
+
+def _jenis_master(m: dict) -> str:
+    """Jenis barang LAMA dibaca dari master (pagar b: bukan dari model)."""
+    t = str((m or {}).get("item_type") or "").lower()
+    if t == "goods":
+        return "persediaan"
+    if t == "non_inventory":
+        return "non_inventory_kirim" if m.get("bisa_dikirim") else "non_inventory"
+    return "biaya"
+
+
+async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
+    """(dokumen{draf, hitung, akun}, masalah). Pemasok/barang LAMA = nama+jenis dari master (GET); id tak terbaca = tanpa kartu.
+    Angka = /bills/calculate apa adanya; jurnal = /bills/preview-journal (pemetaan akun posting)."""
+    d = _data(pratinjau)
+    pem = dict(payload.get("pemasok") or {})
+    if pem.get("vendor_id"):
+        jv = await pelaksana.kirim("GET", f"/api/vendors/{pem['vendor_id']}")
+        v = _data(jv.isi)
+        if jv.status >= 400 or not isinstance(v, dict) or not v.get("name"):
+            return None, "Pemasok tidak ditemukan di data usaha ini."
+        pemasok = {"id": pem["vendor_id"], "nama": v.get("name"), "baru": False}
+    else:
+        pemasok = {"id": None, "nama": pem.get("nama"), "baru": True}
+    baris, cache = [], {}
+    for i, b in enumerate(payload.get("baris") or []):
+        pid = b.get("product_id")
+        if pid:
+            if pid not in cache:
+                jb = await pelaksana.kirim("GET", f"/api/items/{pid}")
+                cache[pid] = (jb.status, _data(jb.isi))
+            st, m = cache[pid]
+            nama = ((m or {}).get("name") or (m or {}).get("nama_produk")) if isinstance(m, dict) else None
+            if st >= 400 or not nama:
+                return None, f"Barang baris {i + 1} tidak ditemukan di data usaha ini."
+            barang, jenis, alasan = {"id": pid, "nama": nama, "baru": False}, _jenis_master(m), "Mengikuti master barang."
+        else:
+            barang, jenis, alasan = {"id": None, "nama": b.get("nama"), "baru": True}, b.get("dicatat_sebagai"), b.get("alasan") or ""
+        baris.append({"barang": barang, "pendek": b.get("pendek") or barang["nama"], "qty": b.get("qty"), "satuan": b.get("satuan"),
+                      "harga": b.get("harga"), "dicatat_sebagai": jenis, "alasan": alasan})
+    jj = await pelaksana.kirim("POST", "/api/bills/preview-journal", badan=badan_kanonik_v5(payload))
+    if jj.status >= 400 or not isinstance(jj.isi, dict):
+        return None, "Pratinjau jurnal gagal dibaca."
+    peringatan = [p for p in (d.get("peringatan") or []) if isinstance(p, dict)]
+    if pemasok["id"]:
+        dup = await _cek_duplikat({"vendor_id": pemasok["id"], "ref_no": payload.get("no_nota")}, pelaksana)
+        if dup:
+            peringatan.append(dup)
+    draf = {"versi": 1, "dokumen": {"pemasok": pemasok, "no_nota": payload.get("no_nota"), "tanggal": payload.get("tanggal"),
+                                    "jatuh_tempo": payload.get("jatuh_tempo"), "pajak": payload.get("pajak") or "tanpa"},
+            "baris": baris, "total_nota": payload.get("total_nota"), "pajak_nota": payload.get("pajak_nota"), "peringatan": peringatan}
+    hitung = {"items": d.get("items") or [], "subtotal": d.get("subtotal"), "tax_amount": d.get("tax_amount"),
+              "total_amount": d.get("total_amount", d.get("grand_total"))}
+    return {"draf": draf, "hitung": hitung, "akun": {"journal_lines": jj.isi.get("journal_lines") or []}}, None
+
+
+def badan_kanonik_v5(payload: dict) -> bytes:
+    from ..inti.kartu import badan_kanonik
+    return badan_kanonik(badan_v5(payload))
+
+
+def amplop_v5(dok: dict, lampiran: list) -> dict:
+    """draf-tinjau/1; kartu_id diisi inti sesudah kartu lahir (putaran._tempel_kartu_id)."""
+    a = V5.bentuk_amplop(dok["draf"], dok["hitung"], dok["akun"], kartu_id=None)
+    a["lampiran"] = [{"id": x} for x in (lampiran or [])]
+    return a
+
+
+async def cek_tulis_v5(payload: dict, pelaksana) -> Optional[dict]:
+    """Langkah 2: Setuju v5 BELUM ada (langkah 4: pemasok -> barang -> faktur -> lampiran, idempoten per kunci draf). NOL tulis."""
+    return {"kode": "SETUJU_V5_BELUM", "pesan": "Menyimpan dari draf ini belum tersedia; tidak ada yang disimpan."}
+
+
 TOOLS = [
     Tool("cari_vendor", Kelas.READ, "Cari vendor (pemasok) menurut nama/kode/kontak. Wajib sebelum membuat faktur pembelian.",
          _obj({"search": S("Kata kunci (nama di kop/cap dokumen)"), "limit": {"type": "integer"}}, ["search"]),
@@ -234,7 +385,17 @@ TOOLS = [
          SKEMA_DRAF, "POST", "/api/bills/v2", pratinjau="pratinjau_faktur_pembelian",
          halaman="/pembelian/faktur", judul_kartu="Faktur Pembelian draf",
          periksa=periksa_payload, dokumen_pratinjau=dokumen_pembelian, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
-         amplop=amplop_pembelian, kunci_tulis=kunci_tulis_faktur, cek_tulis=cek_tulis_faktur),
+         amplop=amplop_pembelian, kunci_tulis=kunci_tulis_faktur, cek_tulis=cek_tulis_faktur, kecuali_flag=V5.FLAG),
+    Tool("pratinjau_faktur_v5", Kelas.PREVIEW, "Pratinjau angka draf faktur pembelian v5 dari server (tanpa menyimpan).",
+         SKEMA_V5, "POST", "/api/bills/calculate", tampil_ke_model=False, flag=V5.FLAG),
+    Tool("usul_faktur_v5", Kelas.WRITE,
+         "Usulkan SATU kartu Tinjau Faktur Pembelian DRAF dari nota. Pemasok/barang yang belum ada di master boleh langsung "
+         "dimasukkan (tanpa vendor_id/product_id; isi dicatat_sebagai untuk barang baru) — TIDAK perlu buat_vendor/buat_barang dulu. "
+         "Harga yang tak terbaca DIKOSONGKAN; pengguna melengkapinya di kartu.",
+         SKEMA_V5, "POST", "/api/bills/v2", pratinjau="pratinjau_faktur_v5",
+         halaman="/pembelian/faktur", judul_kartu="Faktur pembelian",
+         periksa=periksa_v5, dokumen_pratinjau=dokumen_v5, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
+         amplop=amplop_v5, cek_tulis=cek_tulis_v5, flag=V5.FLAG, badan_pratinjau=badan_v5),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",
