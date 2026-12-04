@@ -18,6 +18,7 @@ import asyncpg
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services import kontak_daftar as KD  # B1 4 Nov 2026: daftar/ringkasan Pelanggan + Vendor satu penentu
 from ..services import kontak_riwayat as KR  # B4: riwayat + /activity satu sumber
+from ..services.saldo_awal_patch import saring_saldo_awal
 from ..services import kontak_detail as KDT  # B2 detail + aksi_tersedia + rename-impact (satu penentu dua modul)
 from ..services import vendor_unik as VU  # VENDOR-DUPLIKAT (1 Nov 2026): 409 berkode satu bentuk dengan pelanggan
 from ..services import idem_buat  # VENDOR-IDEM (25 Okt 2026): X-Idempotency-Key buat/status/hapus/gabung
@@ -1185,6 +1186,9 @@ async def _siapkan_ubah_vendor(conn, tid: str, vendor_id, body: UpdateVendorRequ
     anak_dikirim = {k for k in ("shipping_address", "contacts") if k in update_data}
     for k in ("shipping_address", "contacts", "contacts_replace"):
         update_data.pop(k, None)
+    # T13: saldo awal hanya lewat POST /opening-balance (berjurnal); sama = dibuang, beda = 409
+    saring_saldo_awal(update_data, existing, {"opening_balance": "opening_balance"},
+                      {"opening_balance_date": "opening_balance_date"})
     if update_data.get("nik"):
         tipe_efektif = update_data.get("vendor_type") or existing["vendor_type"]
         if tipe_efektif != "ORANG_PRIBADI":

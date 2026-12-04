@@ -24,6 +24,7 @@ from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services import dh_pelanggan_massal as DHM  # BUG-255 pasang daftar harga massal
 from ..services import kontak_daftar as KD  # B1 4 Nov 2026: daftar/ringkasan Pelanggan + Vendor satu penentu
 from ..services import kontak_riwayat as KR  # B4: riwayat + /activity satu sumber
+from ..services.saldo_awal_patch import saring_saldo_awal
 from ..services import kontak_detail as KDT  # B2 detail + aksi_tersedia + rename-impact (satu penentu dua modul)
 from ..services import alamat_pelanggan as _alamat  # V428 alamat terstruktur
 from ..services import histori_harga_pelanggan as histori_harga  # BUG-257 histori harga per pelanggan
@@ -1122,6 +1123,9 @@ async def _siapkan_ubah_pelanggan(conn, tid: str, customer_id, body: UpdateCusto
             body.nomor_dokumen if "nomor_dokumen" in body.model_fields_set else current["nomor_dokumen"],
         )
     update_data = body.model_dump(exclude_unset=True)
+    # T13: saldo awal hanya lewat POST /opening-balance (berjurnal); sama = dibuang, beda = 409
+    saring_saldo_awal(update_data, current, {"ar_opening_balance": "ar_opening_balance"},
+                      {"opening_balance_date": "opening_balance_date"})
     if not update_data:
         return current, update_data
     # DAFTAR-HARGA: daftar harga wajib milik usaha ini dan aktif (null = kembali ke daftar bawaan tenant)
