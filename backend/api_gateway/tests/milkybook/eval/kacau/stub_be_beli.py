@@ -8,6 +8,7 @@ INI BUKAN BE. Bentuk respons disalin dari kode BE 6135b2dc8 (STUB-DARI-KONTRAK):
   POST /api/bills/calculate       routers/bills.py:1907   {success, calculation, data:{subtotal,discount_amount,tax_amount,total_amount,items[]}}
   POST /api/bills/v2              routers/bills.py:1709   {success, message, data:{id, invoice_number}}
   GET  /api/items/{id}           routers/items.py  {success, data:{id,name,item_code,...}}
+  POST /api/bills/preview-journal  (v5 eval 4 Des) {journal_lines[], warnings, total_amount} — akun tetap (perilaku agen, bukan pemetaan akun)
   GET  /api/bills?vendor_id&search routers/bills.py:539   {items:[{id, invoice_number, ref_no, status}], total, has_more}
 Angka hitung = qty x harga x (1 - diskon%) + pajak baris (rumus sederhana; eval menguji PERILAKU agen, bukan mesin hitung BE).
 """
@@ -57,7 +58,7 @@ class StubBeli(StubBE):
 
     @staticmethod
     def _baca_saja(jalur: str) -> bool:
-        return jalur.endswith("/preview") or jalur.endswith("/calculate")
+        return jalur.endswith("/preview") or jalur.endswith("/calculate") or jalur.endswith("/preview-journal")
 
     def _rute(self, m, j, q, isi, h) -> JawabanBE:
         p = j.strip("/").split("/")
@@ -83,6 +84,11 @@ class StubBeli(StubBE):
         if p[:2] == ["api", "bills"]:
             if m == "POST" and p[2:] == ["calculate"]:
                 return JawabanBE(200, self._hitung_tagihan(isi))
+            if m == "POST" and p[2:] == ["preview-journal"]:  # v5 (routers/bills.py preview-journal): {journal_lines, total_amount}; nol tulis
+                tot = self._hitung_tagihan(isi)["data"]["total_amount"]
+                return JawabanBE(200, {"journal_lines": [
+                    {"account_code": "1-1400", "account_name": "Persediaan Barang", "debit": tot, "credit": 0},
+                    {"account_code": "2-1100", "account_name": "Hutang Usaha", "debit": 0, "credit": tot}], "warnings": [], "total_amount": tot})
             if m == "POST" and p[2:] == ["v2"]:
                 f = {"id": _uid(), "invoice_number": f"BILL-UJI-{len(self.faktur) + 1:04d}", "ref_no": isi.get("ref_no"),
                      "vendor_id": isi.get("vendor_id"), "status": "draft"}

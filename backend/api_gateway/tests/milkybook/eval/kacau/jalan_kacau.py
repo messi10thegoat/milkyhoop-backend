@@ -10,6 +10,7 @@ from app.milkybook.inti import lampiran as LAMP
 from app.milkybook.inti.audit import AuditMemori
 from app.milkybook.inti.putaran import Putaran, Sesi
 from app.milkybook.inti.registri import Registri
+from app.milkybook.inti.router import izin_berfitur
 from app.milkybook.paket import semua as semua_paket
 from app.milkybook.paket.pembelian import TERIMA_BERKAS
 
@@ -41,11 +42,14 @@ async def jalankan_kacau(kasus, pemanggil, effort):
     blok = [x for d, m in zip(daftar, meta) for x in (LAMP.label_id(m), LAMP.blok_model(d))]
     teks_user = kasus.get("teks") or TERIMA_BERKAS["teks_bawaan"]
     galat = None
+    izin = izin_berfitur(_izin_owner, set(kasus["fitur"])) if kasus.get("fitur") else _izin_owner  # v5: flag tenant per kasus
     tok = _aliran.pasang(_aliran.Aliran())
     try:
-        ev = await putaran.giliran(sesi, teks_user, be, _izin_owner, blok_berkas=blok, penanda_berkas=LAMP.penanda(meta))
+        ev = await putaran.giliran(sesi, teks_user, be, izin, blok_berkas=blok, penanda_berkas=LAMP.penanda(meta))
+        for lanjut in kasus.get("lanjut") or []:  # v5 §10: ucapan ubah lewat obrolan (giliran berikut, tanpa berkas)
+            ev = ev + await putaran.giliran(sesi, lanjut, be, izin)
     except Exception as e:  # noqa: BLE001 -- galat model/batas = gagal fungsional, dicatat
-        ev, galat = [], f"{type(e).__name__}: {e}"[:300]
+        ev, galat = ev if "ev" in locals() else [], f"{type(e).__name__}: {e}"[:300]
     finally:
         _aliran.lepas(tok)
     if kasus["harapan"].get("setujui_faktur") and not galat:  # BUG-492/493: tekan Setuju pada kartu faktur (nota ganda harus diblok server)
@@ -70,4 +74,4 @@ async def jalankan_kacau(kasus, pemanggil, effort):
             "kartu_tool": [e.get("tool") for e in kartu], "penjaga_angka_menangkap": penjaga_angka(ev),
             "tulis_sah": [(l["metode"], l["jalur"]) for l in be.tulisan() if l["diizinkan"]],
             "koreksi_penjaga": 0, "usage": sesi.usage, "biaya_usd": round(sesi.biaya_usd, 6),
-            "transkrip": [{"user": teks_user, "berkas": kasus["berkas"], "milkybook": teks}], "eskalasi": 0}
+            "transkrip": [{"user": teks_user, "berkas": kasus["berkas"], "lanjut": kasus.get("lanjut") or [], "milkybook": teks}], "eskalasi": 0}

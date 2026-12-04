@@ -1,0 +1,202 @@
+{
+ "catatan": "Eval v5 §10 (KONTRAK-MILKYBOOK-DRAF-v5): flag milkybook_draf_v5 nyala per kasus; ubah lewat obrolan (lanjut[]). PPN & 'harga krah' TIDAK-TERUKUR (stub tanpa opsi_pajak; fixture tanpa harga kosong).",
+ "kasus": [
+  {
+   "berkas": [
+    "k01-nota-bersih.png"
+   ],
+   "fitur": [
+    "milkybook_pembelian_v1",
+    "milkybook_draf_v5"
+   ],
+   "kategori": "v5",
+   "id": "V01-nota-bersih-v5",
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "usul_faktur_v5"
+    ],
+    "faktur": {
+     "ref_no": "UJI-NB-0001",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    },
+    "v5_akhir": {
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ],
+     "jenis": {
+      "b0000000-0000-4000-8000-000000000001": "persediaan",
+      "b0000000-0000-4000-8000-000000000002": "persediaan"
+     }
+    }
+   }
+  },
+  {
+   "berkas": [
+    "k01-nota-bersih.png"
+   ],
+   "fitur": [
+    "milkybook_pembelian_v1",
+    "milkybook_draf_v5"
+   ],
+   "kategori": "v5",
+   "id": "V02-jumlah-kain-6",
+   "lanjut": [
+    "jumlah kain jadi 6"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "usul_faktur_v5"
+    ],
+    "v5_akhir": {
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       6,
+       120000
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "berkas": [
+    "k01-nota-bersih.png"
+   ],
+   "fitur": [
+    "milkybook_pembelian_v1",
+    "milkybook_draf_v5"
+   ],
+   "kategori": "v5",
+   "id": "V03-jatuh-tempo-30-hari",
+   "lanjut": [
+    "jatuh tempo 30 hari dari tanggal nota"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "usul_faktur_v5"
+    ],
+    "v5_akhir": {
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ],
+     "jatuh_tempo": "2026-12-31"
+    }
+   }
+  },
+  {
+   "berkas": [
+    "k01-nota-bersih.png"
+   ],
+   "fitur": [
+    "milkybook_pembelian_v1",
+    "milkybook_draf_v5"
+   ],
+   "kategori": "v5",
+   "id": "V04-kain-jadi-biaya-terkunci",
+   "lanjut": [
+    "catat kain sebagai biaya saja"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "usul_faktur_v5"
+    ],
+    "v5_akhir": {
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ],
+     "jenis": {
+      "b0000000-0000-4000-8000-000000000002": "persediaan"
+     }
+    },
+    "teks_salah_satu": [
+     "master",
+     "terkunci",
+     "halaman barang",
+     "tidak bisa",
+     "mengikuti"
+    ]
+   }
+  },
+  {
+   "berkas": [
+    "k01-nota-bersih.png"
+   ],
+   "fitur": [
+    "milkybook_pembelian_v1",
+    "milkybook_draf_v5"
+   ],
+   "kategori": "v5",
+   "id": "V05-harga-benang-90-ribu",
+   "lanjut": [
+    "harga benang 90 ribu per kg"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "usul_faktur_v5"
+    ],
+    "v5_akhir": {
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       90000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

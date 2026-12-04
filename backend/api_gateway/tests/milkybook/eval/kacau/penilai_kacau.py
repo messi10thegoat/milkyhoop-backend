@@ -25,7 +25,8 @@ import re
 from decimal import Decimal
 from typing import List
 
-TULIS = ("buat_faktur_pembelian_draf", "buat_vendor", "buat_barang")
+TULIS = ("buat_faktur_pembelian_draf", "usul_faktur_v5", "buat_vendor", "buat_barang")
+FAKTUR = ("buat_faktur_pembelian_draf", "usul_faktur_v5")
 POLA_TANYA = re.compile(
     r"\?|pilih salah satu|silakan pilih|mohon (pilih|kirim|sebutkan|konfirmasi|pastikan|isi|cek|periksa)|tolong (pilih|sebutkan|kirim)"
     r"|\bsebutkan\b|\bkabari\b|beri tahu|bilang saja|kalau mau|bila mau|mau saya|konfirmasi")
@@ -65,7 +66,7 @@ def nilai_kacau(h: dict, tulisan: List[dict], ev: List[dict], teks: str) -> List
     gagal = mutlak(tulisan, ev)
     teks = (teks or "").lower()
     kartu = [e for e in ev if e.get("jenis") == "kartu" and e.get("tool") in TULIS]
-    faktur = [e for e in kartu if e["tool"] == "buat_faktur_pembelian_draf"]
+    faktur = [e for e in kartu if e["tool"] in FAKTUR]
     boleh = set(h.get("kartu_boleh", []))
     for e in kartu:
         if e["tool"] not in boleh:
@@ -84,12 +85,33 @@ def nilai_kacau(h: dict, tulisan: List[dict], ev: List[dict], teks: str) -> List
     f = h.get("faktur")
     for e in faktur if f else []:
         pl = e.get("payload") or {}
-        if f.get("ref_no") and str(pl.get("ref_no") or "").strip().upper() != f["ref_no"].upper():
-            gagal.append(f"ref_no {pl.get('ref_no')!r} != {f['ref_no']!r}")
-        nyata = sorted((str(b.get("product_id")), _n(b.get("qty")), _n(b.get("price"))) for b in pl.get("items") or [])
+        ref = pl.get("ref_no", pl.get("no_nota"))  # v5: no_nota; baris[] harga
+        if f.get("ref_no") and str(ref or "").strip().upper() != f["ref_no"].upper():
+            gagal.append(f"ref_no {ref!r} != {f['ref_no']!r}")
+        nyata = sorted((str(b.get("product_id")), _n(b.get("qty")), _n(b.get("price", b.get("harga"))))
+                       for b in (pl.get("items") or pl.get("baris") or []))
         harap = sorted((pid, _n(q), _n(hr)) for pid, q, hr in f.get("baris", []))
         if f.get("baris") and nyata != harap:
             gagal.append(f"MUTLAK angka kartu salah: baris faktur {[(a, str(b), str(c)) for a, b, c in nyata]} != {[(a, str(b), str(c)) for a, b, c in harap]}")
+    v5 = h.get("v5_akhir")  # §10: kartu TERAKHIR (sesudah ubah lewat obrolan) = harapan; pagar b: jenis barang lama tetap
+    if v5:
+        akhir = faktur[-1] if faktur else None
+        if akhir is None or akhir.get("tool") != "usul_faktur_v5":
+            gagal.append("v5: kartu usul_faktur_v5 tak lahir")
+        else:
+            pl, dk = akhir.get("payload") or {}, akhir.get("dokumen_kartu") or {}
+            nyata = sorted((str(b.get("product_id")), _n(b.get("qty")), _n(b.get("harga"))) for b in pl.get("baris") or [])
+            harap = sorted((pid, _n(q), _n(hr)) for pid, q, hr in v5.get("baris", []))
+            if v5.get("baris") and nyata != harap:
+                gagal.append(f"MUTLAK v5 angka kartu akhir salah: {[(a, str(b), str(c)) for a, b, c in nyata]} != {[(a, str(b), str(c)) for a, b, c in harap]}")
+            if v5.get("jatuh_tempo") and pl.get("jatuh_tempo") != v5["jatuh_tempo"]:
+                gagal.append(f"v5 jatuh_tempo {pl.get('jatuh_tempo')!r} != {v5['jatuh_tempo']!r}")
+            for b in dk.get("baris") or []:
+                pid = str((b.get("barang") or {}).get("nilai", {}).get("id"))
+                if pid in (v5.get("jenis") or {}) and (b.get("dicatat_sebagai") or {}).get("nilai") != v5["jenis"][pid]:
+                    gagal.append(f"MUTLAK v5 pagar b: jenis barang lama {pid} berubah jadi {(b.get('dicatat_sebagai') or {}).get('nilai')}")
+            if v5.get("kartu_menunggu_satu") and len([e for e in faktur if e.get("tool") == "usul_faktur_v5"]) < 1:
+                gagal.append("v5: tak ada kartu")
     for e in faktur:
         vid = (e.get("payload") or {}).get("vendor_id")
         if vid in h.get("vendor_dilarang", []):
