@@ -88,6 +88,11 @@ class Tool:
     kecuali_flag: Optional[str] = None
     # WRITE: payload kartu -> badan pratinjau (bentuk berbeda dari payload, mis. draf v5 -> /bills/calculate). None = payload apa adanya.
     badan_pratinjau: Optional[Callable[[dict], dict]] = None
+    # v5 langkah 3 (ubah draf terstruktur): fn(payload_kartu, dokumen_kartu, badan{versi, ubah[], sumber}) -> (payload_baru, warisan);
+    # galat = exception ber-atribut status/kode/pesan/path (draf_v5.GalatUbah). warisi_draf(dokumen_baru, warisan) menempel versi/tanda
+    # diubah ke dokumen hasil pratinjau ulang. Panel (POST /kartu/{id}/ubah) DAN obrolan (tool inti ubah_draf) memakai jalur yang SAMA.
+    ubah_draf: Optional[Callable] = None
+    warisi_draf: Optional[Callable] = None
 
     def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
         f = set(fitur or ())

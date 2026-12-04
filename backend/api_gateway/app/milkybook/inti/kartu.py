@@ -59,8 +59,11 @@ class Kartu:
     # R1 (gold reference 1 Des): amplop berversi "dokumen-kartu/1" (kolom dari server, angka {nilai,teks}, peringatan[]); ADITIF di
     # samping `dokumen` lama; None = tool tanpa pembentuk amplop.
     dokumen_kartu: Optional[dict] = None
+    # v5: kunci DRAF stabil lintas kartu/versi (ubah = kartu baru, kunci_draf DIWARISKAN) -> idempotensi Setuju berlangkah per draf.
+    kunci_draf: Optional[str] = None
 
     def __post_init__(self):
+        self.kunci_draf = self.kunci_draf or self.kunci
         self.badan: bytes = badan_kanonik(self.payload)
         self.payload_hash: str = hash_payload(self.payload)
 
