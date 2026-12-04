@@ -334,3 +334,16 @@ async def test_nota_ganda_kartu_terblokir_setuju_nonaktif_ubah_nomor_membuka():
     ev = await _ubah(p, s, be, kartu[0]["kartu_id"], {"versi": 1, "ubah": [{"op": "set", "path": "dokumen.no_nota", "nilai": "OH-BARU-1"}]})
     a2 = next(e for e in ev if e.get("jenis") == "kartu")["dokumen_kartu"]
     assert a2["siap_simpan"] is True and a2["blok"] == []
+
+
+async def test_pratinjau_jurnal_barang_baru_membawa_jenis_hanya_di_preview_journal():
+    """BE2 2b9d71003: preview-journal baris tanpa product_id menerima item_type/track_inventory -> jurnal = akun bawaan jenis itu."""
+    d = json.loads(json.dumps(DRAF))
+    d["baris"][1].update(dicatat_sebagai="non_inventory", harga=126000)
+    _p, _s, be, _k = await _kartu(d)
+    pj = json.loads([c for c in be.panggilan if c["jalur"] == "/api/bills/preview-journal"][-1]["badan"])["items"]
+    baru = next(i for i in pj if not i.get("product_id"))
+    assert baru["item_type"] == "non_inventory" and baru["track_inventory"] is False
+    assert all("item_type" not in i for i in pj if i.get("product_id"))
+    calc = json.loads([c for c in be.panggilan if c["jalur"] == "/api/bills/calculate"][-1]["badan"])["items"]
+    assert all("item_type" not in i for i in calc)

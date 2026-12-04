@@ -18,6 +18,7 @@ import json
 import os
 from typing import Optional
 
+from ..inti.kartu import badan_kanonik
 from ..inti.registri import Kelas, Paket, Tool
 from .penawaran import ID, TGL, N, S, _obj, _objek_kata
 
@@ -345,7 +346,7 @@ async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
             barang, jenis, alasan = {"id": None, "nama": b.get("nama"), "baru": True}, b.get("dicatat_sebagai"), b.get("alasan") or ""
         baris.append({"barang": barang, "pendek": b.get("pendek") or barang["nama"], "qty": b.get("qty"), "satuan": b.get("satuan"),
                       "harga": b.get("harga"), "dicatat_sebagai": jenis, "alasan": alasan})
-    jj = await pelaksana.kirim("POST", "/api/bills/preview-journal", badan=badan_kanonik_v5(payload))
+    jj = await pelaksana.kirim("POST", "/api/bills/preview-journal", badan=badan_kanonik(badan_jurnal_v5(payload, baris)))
     if jj.status >= 400 or not isinstance(jj.isi, dict):
         return None, "Pratinjau jurnal gagal dibaca."
     peringatan = [p for p in (d.get("peringatan") or []) if isinstance(p, dict)]
@@ -364,6 +365,18 @@ async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
     hitung = {"items": d.get("items") or [], "subtotal": d.get("subtotal"), "tax_amount": d.get("tax_amount"),
               "total_amount": d.get("total_amount", d.get("grand_total"))}
     return {"draf": draf, "hitung": hitung, "akun": {"journal_lines": jj.isi.get("journal_lines") or []}}, None
+
+
+def badan_jurnal_v5(payload: dict, baris: list) -> dict:
+    """Badan /bills/preview-journal = badan_v5 + (BE2 2b9d71003 LIVE) untuk baris BARU tanpa product_id: item_type/track_inventory dari
+    dicatat_sebagai -> jurnal rencana memakai akun bawaan jenis itu (sama dgn posting sesudah barang dibuat). HANYA pratinjau."""
+    out = badan_v5(payload)
+    berharga = [b for b in baris if b.get("harga") not in (None, "")]
+    for it, b in zip(out["items"], berharga):
+        if not it.get("product_id") and b.get("dicatat_sebagai") in _ITEM_V5:
+            j = _ITEM_V5[b["dicatat_sebagai"]]
+            it.update(item_type=j["item_type"], track_inventory=j["track_inventory"])
+    return out
 
 
 def badan_kanonik_v5(payload: dict) -> bytes:
