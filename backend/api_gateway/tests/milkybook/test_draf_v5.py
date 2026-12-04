@@ -30,9 +30,16 @@ def test_jenis_barang_lama_terkunci_409_nol_perubahan():
     assert d["baris"][0]["dicatat_sebagai"] == "persediaan"
 
 
-def test_jenis_barang_baru_bebas():
-    d2 = D.terapkan_ubah(_draf(), [{"op": "set", "path": "baris[1].dicatat_sebagai", "nilai": "biaya"}])
-    assert d2["baris"][1]["dicatat_sebagai"] == "biaya" and d2["versi"] == 2
+def test_jenis_barang_baru_bebas_kecuali_biaya():
+    d2 = D.terapkan_ubah(_draf(), [{"op": "set", "path": "baris[1].dicatat_sebagai", "nilai": "non_inventory"}])
+    assert d2["baris"][1]["dicatat_sebagai"] == "non_inventory" and d2["versi"] == 2
+    # pemilik LANGSUNG 4 Des: fokus pembelian, "Langsung biaya" disembunyikan untuk barang baru
+    with pytest.raises(D.GalatUbah) as e:
+        D.terapkan_ubah(_draf(), [{"op": "set", "path": "baris[1].dicatat_sebagai", "nilai": "biaya"}])
+    assert e.value.kode == "NILAI_TAK_SAH"
+    a = D.bentuk_amplop(_draf(), {"items": [], "total_amount": 0}, {}, "k")
+    baru = [b for b in a["baris"] if not b["dicatat_sebagai"]["terkunci"]]
+    assert baru and all("biaya" not in [x["nilai"] for x in b["dicatat_sebagai"]["pilihan"]] for b in baru)
 
 
 def test_amplop_menandai_terkunci_barang_lama():

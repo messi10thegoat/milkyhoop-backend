@@ -229,7 +229,7 @@ def _objek_tulis(m, j):
 from . import draf_v5 as V5  # noqa: E402
 
 _JENIS_ENUM = {"type": "string", "enum": sorted(V5.KODE_JENIS),
-               "description": "Hanya untuk barang BARU (tanpa product_id): persediaan | non_inventory_kirim | non_inventory | biaya"}
+               "description": "Hanya untuk barang BARU (tanpa product_id): persediaan | non_inventory_kirim | non_inventory (biaya BELUM tersedia)"}
 _BARIS_V5 = _obj({
     "product_id": {"type": "string", "description": "UUID hasil cari_barang bila barang SUDAH ADA; kosongkan bila barang baru"},
     "nama": S("Nama barang (master bila ada; selain itu seperti di nota)"),
@@ -266,7 +266,10 @@ def periksa_v5(p: dict) -> Optional[str]:
     if not ((p.get("pemasok") or {}).get("nama") or "").strip():
         return "Nama pemasok wajib (dari kop/cap nota)."
     for i, b in enumerate(baris):
-        if not b.get("product_id") and b.get("dicatat_sebagai") not in V5.KODE_JENIS:
+        if not b.get("product_id") and b.get("dicatat_sebagai") == "biaya":
+            return (f"Baris {i + 1} barang baru: 'biaya' belum tersedia di sini (fokus pembelian barang). Pilih persediaan atau "
+                    "non_inventory; biaya operasional dicatat lewat menu Biaya.")
+        if not b.get("product_id") and b.get("dicatat_sebagai") not in V5.KODE_JENIS_BARU:
             return f"Baris {i + 1} barang baru: isi dicatat_sebagai."
         if b.get("harga") is not None and (V5.F.angka(b.get("harga")) or 0) <= 0:
             return f"Baris {i + 1}: harga harus lebih dari 0 atau dikosongkan."

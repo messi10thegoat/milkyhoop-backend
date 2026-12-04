@@ -308,3 +308,10 @@ def test_peta_izin_urungkan_salin_rute_kartu():
     pola = [x for x in PM.__dict__.values() if isinstance(x, (list, tuple))]
     teks = repr(pola)
     assert "setuju|tolak|ubah|urungkan" in teks
+
+
+async def test_barang_baru_biaya_ditolak_tanpa_kartu_fokus_pembelian():
+    d = json.loads(json.dumps(DRAF))
+    d["baris"][1]["dicatat_sebagai"] = "biaya"
+    _p, _s, be, kartu = await _kartu(d)
+    assert kartu == [] and not [c for c in be.panggilan if c["jalur"] == "/api/bills/calculate"]
