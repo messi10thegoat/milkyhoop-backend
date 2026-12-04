@@ -574,6 +574,11 @@ class Putaran:
                          "pesan": "Kartu ini sudah disetujui dan tersimpan sebelumnya; tidak ada tulisan baru."}]
             return [{"jenis": "galat", "kode": "kartu_tidak_menunggu", "kartu_id": k.kartu_id,
                      "pesan": f"Kartu sudah {k.status.value}; tidak ada tulisan baru."}]
+        t_kartu = self.registri.ambil(k.tool)
+        if t_kartu is not None and t_kartu.siapkan_setuju is not None and not (k.dokumen_kartu or {}).get("siap_simpan"):
+            blk = ((k.dokumen_kartu or {}).get("blok") or [{}])[0]
+            return [{"jenis": "galat", "kode": "BELUM_SIAP", "kartu_id": k.kartu_id,
+                     "pesan": f"{blk.get('pesan') or 'Lengkapi kartu dulu'}; tidak ada yang disimpan."}]
         # BUG-490: jejak keputusan WAJIB tercatat SEBELUM tulis uang (fail-closed). Gagal = nol tulisan, kartu tetap menunggu.
         tulis_wajib = getattr(self.audit, "tulis_wajib", None) or self.audit.tulis
         try:
@@ -588,16 +593,36 @@ class Putaran:
         jb: Optional[JawabanBE] = None
         galat = None
         blok = None  # BUG-492/493: pagar paket sebelum tulis (mis. nota ganda) -> NOL tulis
-        t_kartu = self.registri.ambil(k.tool)
-        kunci_t = t_kartu.kunci_tulis(k.payload) if t_kartu is not None and t_kartu.kunci_tulis else None
+        payload_tulis, badan_tulis, kunci_idem = k.payload, k.badan, k.kunci
+        if t_kartu is not None and t_kartu.siapkan_setuju is not None:  # v5: master baru dulu (idempoten per kunci draf)
+            jenis, isi = await t_kartu.siapkan_setuju(k, pelaksana, self._kirim_idem(pelaksana))
+            if jenis == "sebagian":
+                k.status = StatusKartu.MENUNGGU  # Setuju ulang melanjutkan dari langkah gagal
+                await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_setuju", tool=k.tool, kelas="WRITE",
+                                                  payload_hash=k.payload_hash, kunci_idempotensi=k.kunci, kartu_id=k.kartu_id,
+                                                  disetujui_oleh=sesi.user_id, hasil=f"sebagian:{(isi.get('gagal') or {}).get('langkah')}"))
+                ev = {"jenis": "setuju_sebagian", "kartu_id": k.kartu_id, "status": "sebagian", **isi}
+                aliran.pancar(ev)
+                sesi.messages.append({"role": "user", "content": (
+                    f"[sistem] Setuju kartu {k.kartu_id} BERHENTI di langkah {(isi.get('gagal') or {}).get('langkah')}: "
+                    f"{(isi.get('gagal') or {}).get('pesan')}. Yang sudah dibuat tetap ada: {_ringkas(isi.get('selesai'))}. "
+                    "Faktur BELUM dibuat. Kartu masih menunggu; Setuju lagi melanjutkan tanpa menggandakan.")})
+                return [ev]
+            if jenis == "blok":
+                blok = isi
+            else:
+                payload_tulis = isi
+                badan_tulis = badan_kanonik(isi)
+                kunci_idem = t_kartu.kunci_dokumen(k) if t_kartu.kunci_dokumen else k.kunci
+        kunci_t = t_kartu.kunci_tulis(payload_tulis) if t_kartu is not None and t_kartu.kunci_tulis and blok is None else None
         try:
             async with (self.kunci_tulis(sesi.tenant_id, kunci_t) if kunci_t else _tanpa_kunci()):
-                if t_kartu is not None and t_kartu.cek_tulis:
-                    blok = await t_kartu.cek_tulis(k.payload, pelaksana)
+                if blok is None and t_kartu is not None and t_kartu.cek_tulis:
+                    blok = await t_kartu.cek_tulis(payload_tulis, pelaksana)
                 if blok is None:
                     for _ in range(1 + MAKS_COBA_ULANG):
                         try:
-                            jb = await pelaksana.kirim(k.metode, k.jalur, badan=k.badan, header={"X-Idempotency-Key": k.kunci})
+                            jb = await pelaksana.kirim(k.metode, k.jalur, badan=badan_tulis, header={"X-Idempotency-Key": kunci_idem})
                         except Exception as e:  # timeout / koneksi: ulang dengan kunci SAMA
                             galat, jb = type(e).__name__, None
                             continue
@@ -649,6 +674,23 @@ class Putaran:
             return peristiwa + self._tolak_batas(sesi)
         return peristiwa + await self._putar(sesi, pelaksana, izin_fn,
                                              sesudah_setuju=k.status == StatusKartu.SELESAI)
+
+    @staticmethod
+    def _kirim_idem(pelaksana: Pelaksana):
+        """Kirim tulis langkah dengan kunci idempotensi TETAP; ulang kunci SAMA saat timeout/5xx. -> JawabanBE | None (status tak diketahui)."""
+        async def kirim(metode: str, jalur: str, badan: dict, kunci: str) -> Optional[JawabanBE]:
+            jb = None
+            for _ in range(1 + MAKS_COBA_ULANG):
+                try:
+                    jb = await pelaksana.kirim(metode, jalur, badan=badan_kanonik(badan), header={"X-Idempotency-Key": kunci})
+                except Exception:  # noqa: BLE001
+                    jb = None
+                    continue
+                if jb.status >= 500:
+                    continue
+                return jb
+            return jb
+        return kirim
 
     async def _pasang_lampiran(self, sesi: Sesi, k: Kartu, pelaksana: Pelaksana):
         """Sesudah tulis SUKSES: pasang lampiran sesi ke dokumen lewat rute lampiran BE yang sama dengan FE. Gagal = dokumen
@@ -798,7 +840,8 @@ class Putaran:
                                           tool=k.tool, kartu_id=k.kartu_id, payload_hash=k.payload_hash, hasil=sumber))
         baru = Kartu(sesi_id=sesi.sesi_id, tool=k.tool, metode=k.metode, jalur=jalur, payload=sisa, pratinjau=jbp.isi,
                      judul=k.judul, tool_use_id=None, dokumen=dokumen, lampiran=list(k.lampiran),
-                     dokumen_kartu=_amplop(t, dokumen, list(k.lampiran)), kunci_draf=k.kunci_draf)
+                     dokumen_kartu=_amplop(t, dokumen, list(k.lampiran)), kunci_draf=k.kunci_draf,
+                     langkah_selesai=dict(k.langkah_selesai))
         _tempel_kartu_id(baru)
         sesi.kartu[baru.kartu_id] = baru
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_lahir", tool=k.tool, kelas="WRITE",

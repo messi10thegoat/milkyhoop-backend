@@ -61,6 +61,8 @@ class Kartu:
     dokumen_kartu: Optional[dict] = None
     # v5: kunci DRAF stabil lintas kartu/versi (ubah = kartu baru, kunci_draf DIWARISKAN) -> idempotensi Setuju berlangkah per draf.
     kunci_draf: Optional[str] = None
+    # v5 Setuju berlangkah: langkah yang SUDAH sukses {langkah: id server} (pemasok, barang:i) -> Setuju ulang melanjutkan, tak menggandakan.
+    langkah_selesai: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.kunci_draf = self.kunci_draf or self.kunci
