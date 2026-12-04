@@ -85,6 +85,9 @@ class UpdateBankAccountRequest(BaseModel):
     is_active: Optional[bool] = None
     is_default: Optional[bool] = None
     notes: Optional[str] = None
+    # TIDAK PERNAH ditulis lewat ubah: dideklarasikan supaya angka yang BERBEDA ditolak 422 SALDO_AWAL_LEWAT_ALUR (dulu dibuang diam-diam)
+    opening_balance: Optional[float] = Field(None, description="Hanya dibaca untuk menolak perubahan saldo awal; nilai 0/sama diabaikan")
+    current_balance: Optional[float] = Field(None, description="Hanya dibaca untuk menolak perubahan saldo; nilai 0/sama diabaikan")
 
 
 class AdjustBalanceRequest(BaseModel):

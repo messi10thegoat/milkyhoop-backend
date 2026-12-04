@@ -119,6 +119,25 @@ async def rencana_buat_rekening(conn, tid: str, body, pratinjau: bool) -> dict:
     return hasil
 
 
+def _saldo_awal_lewat_alur(bl, ba, body) -> None:
+    """Saldo awal/saldo tak pernah ditulis lewat ubah rekening (pola T13 kontak). 0/kosong/sama = diabaikan: form ubah FE mengirim ulang
+    opening_balance (0 bila kosong) di SETIAP simpan. Angka lain = 422."""
+    for medan, kolom in (("opening_balance", ("opening_balance",)), ("current_balance", ("current_balance", "saldo"))):
+        v = getattr(body, medan, None)
+        if v is None or Decimal(str(v)) == 0:
+            continue
+        if any(Decimal(str(v)) == Decimal(str(ba[k] or 0)) for k in kolom):
+            continue
+        bl.galat("SALDO_AWAL_LEWAT_ALUR", 422, "Saldo awal tidak bisa diubah dari form ubah rekening. "
+                 "Pakai Sesuaikan saldo (hitung fisik) supaya tercatat di jurnal.")
+        return
+
+
+async def _sudah_bertransaksi(conn, tid: str, ba) -> bool:
+    """Mutasi selain saldo awal ATAU akun CoA rekening sudah dipakai jurnal (termasuk saldo awal): ikut Accurate, jenis terkunci."""
+    return await KD.jumlah_mutasi_nyata(conn, tid, ba["id"]) > 0 or await KD.coa_terbukukan(conn, tid, ba)
+
+
 async def rencana_ubah_rekening(conn, tid: str, ba_id, body, pratinjau: bool) -> dict:
     """PATCH /{id} (+/preview). Blok = pemeriksaan penulis lama; catatan = perubahan; peringatan bukan blok."""
     bl = Blok(pratinjau)
@@ -129,6 +148,7 @@ async def rencana_ubah_rekening(conn, tid: str, ba_id, body, pratinjau: bool) ->
         return hasil
     hasil["ba"] = ba
     dikirim = body.model_fields_set
+    _saldo_awal_lewat_alur(bl, ba, body)
     if "account_name" in dikirim and not (body.account_name or "").strip():
         bl.galat("NAMA_REKENING_KOSONG", 422, "account_name tidak boleh kosong")
     elif body.account_name is not None and await conn.fetchval(
@@ -141,6 +161,9 @@ async def rencana_ubah_rekening(conn, tid: str, ba_id, body, pratinjau: bool) ->
             perlu = "LIABILITY" if body.account_type == KARTU else "ASSET"
             if await conn.fetchval("SELECT account_type FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2", ba["coa_id"], tid) != perlu:
                 bl.galat("TIPE_COA_TIDAK_KONSISTEN", 400, f"Tipe akun tidak konsisten dengan CoA tertaut (butuh {perlu})")
+            elif body.account_type != ba["account_type"] and await _sudah_bertransaksi(conn, tid, ba):
+                bl.galat("JENIS_TERKUNCI_ADA_TRANSAKSI", 409, "Jenis rekening tidak bisa diubah karena sudah ada transaksi atau jurnal. "
+                         "Buat rekening baru dengan jenis yang benar, lalu pindahkan saldonya lewat Transfer.")
     for m in LABEL_MEDAN:
         if m not in dikirim or getattr(body, m) is None and m not in MEDAN_TEKS:
             continue
