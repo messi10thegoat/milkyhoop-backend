@@ -3,7 +3,8 @@
 AccountLockoutMiddleware hanya mengunci per IP dan di memori proses: penyerang yang memutar IP (atau mengenai worker berbeda)
 bisa menebak sandi SATU akun tanpa batas. Di sini penghitung per email (sha256, email mentah tak disimpan) di Redis, bersama
 untuk semua worker: MAKS_GAGAL kali kredensial salah dalam JENDELA_DTK -> akun dikunci KUNCI_DTK (429 ACCOUNT_LOCKED, Retry-After).
-Login sukses mengosongkan penghitung. Redis tak terjangkau = gagal-terbuka (dicatat), supaya Redis mati tak mengunci semua orang.
+Login sukses mengosongkan penghitung. HANYA dipasang di POST /api/auth/login: jalur reset/ganti sandi (kelak) TIDAK ikut
+terkunci, supaya pemilik akun yang terkunci tetap bisa memulihkan akunnya (syarat MASTER 4 Des; dijaga tes). Redis tak terjangkau = gagal-terbuka (dicatat), supaya Redis mati tak mengunci semua orang.
 """
 from __future__ import annotations
 
@@ -52,8 +53,8 @@ async def cek(email: str) -> None:
         raise galat_terkunci(sisa)
 
 
-async def gagal(email: str) -> None:
-    """Kredensial salah (401 saja; galat layanan 5xx tak dihitung)."""
+async def gagal(email: str) -> bool:
+    """Kredensial salah (401 saja; galat layanan 5xx tak dihitung). -> True bila percobaan ini MENGUNCI akun (pemanggil mencatat audit)."""
     h = _id(email)
     try:
         r = await _redis()
@@ -64,8 +65,10 @@ async def gagal(email: str) -> None:
             await r.set(f"login:kunci:{h}", "1", ex=KUNCI_DTK)
             await r.delete(f"login:gagal:{h}")
             logger.warning("kunci_login_akun: akun %s… dikunci %d dtk", h[:8], KUNCI_DTK)
+            return True
     except Exception as e:
         logger.warning("kunci_login_akun: redis tak terjangkau saat catat gagal (%s)", type(e).__name__)
+    return False
 
 
 async def berhasil(email: str) -> None:

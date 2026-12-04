@@ -358,8 +358,11 @@ async def login_user(request: LoginRequest, http_request: Request):
                 "AUTH_SERVICE_UNAVAILABLE": status.HTTP_503_SERVICE_UNAVAILABLE,
                 "AUTH_INTERNAL_ERROR": status.HTTP_500_INTERNAL_SERVER_ERROR,
             }.get(_ec, status.HTTP_401_UNAUTHORIZED)
-            if _status == status.HTTP_401_UNAUTHORIZED:
-                await KLA.gagal(request.email)  # kontrol-akun: hanya kredensial salah yang dihitung
+            if _status == status.HTTP_401_UNAUTHORIZED and await KLA.gagal(request.email):  # kontrol-akun: hanya kredensial salah
+                await log_auth_event(  # audit: percobaan ini MENGUNCI akun (yang ditolak saat terkunci tercatat di except di bawah)
+                    event_type=AuditEventType.FAILED_LOGIN, ip_address=get_client_ip(http_request),
+                    user_agent=http_request.headers.get("user-agent"), success=False, error_message="ACCOUNT_LOCKED",
+                    metadata={"email": request.email, "akun_dikunci": True, "durasi_dtk": KLA.KUNCI_DTK})
             raise HTTPException(
                 status_code=_status,
                 detail={

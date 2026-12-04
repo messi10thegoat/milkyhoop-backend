@@ -86,5 +86,20 @@ def test_login_memanggil_pagar_di_tempat_benar():
     t = (Path(__file__).resolve().parents[2] / "app/routers/auth.py").read_text()
     s = t[t.index("async def login_user("):t.index("\n@router", t.index("async def login_user("))]
     assert s.index("KLA.cek(request.email)") < s.index("auth_client.login_user(")
-    assert "if _status == status.HTTP_401_UNAUTHORIZED:\n                await KLA.gagal(request.email)" in s
+    assert "if _status == status.HTTP_401_UNAUTHORIZED and await KLA.gagal(request.email):" in s
+    assert '"akun_dikunci": True' in s and "AuditEventType.FAILED_LOGIN" in s
     assert "await KLA.berhasil(request.email)" in s
+
+
+def test_gagal_mengembalikan_true_hanya_saat_mengunci(r):
+    hasil = [_j(K.gagal("x@y.id")) for _ in range(K.MAKS_GAGAL)]
+    assert hasil == [False] * (K.MAKS_GAGAL - 1) + [True]
+
+
+def test_pagar_hanya_di_login_bukan_jalur_reset_sandi():
+    app = Path(__file__).resolve().parents[2] / "app"
+    pemakai = sorted(str(f.relative_to(app)) for f in app.rglob("*.py")
+                     if "kunci_login_akun" in f.read_text(errors="ignore") and f.name != "kunci_login_akun.py")
+    assert pemakai == ["routers/auth.py"], pemakai
+    t = (app / "routers/auth.py").read_text()
+    assert t.count("KLA.cek(") == 1 and t.count("KLA.gagal(") == 1
