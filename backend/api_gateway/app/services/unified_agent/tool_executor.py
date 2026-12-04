@@ -3782,8 +3782,13 @@ class ToolExecutor:
 
         # Auto-detect format from extension
         ext = os.path.splitext(nama_berkas)[1].lower()
+        from ..rekon_format_berkas import ditolak as _fmt_ditolak  # diag-bankfeed-parser-r1 butir 2: tak ada lagi jatuh-ke-csv untuk ekstensi tak dikenal
+
+        _pesan_fmt = _fmt_ditolak(nama_berkas)
+        if _pesan_fmt:
+            return _error("FORMAT_TAK_DIDUKUNG", _pesan_fmt)
         if not config.get("format"):
-            format_map = {".csv": "csv", ".xlsx": "xlsx", ".xls": "xlsx", ".ofx": "ofx"}
+            format_map = {".csv": "csv", ".txt": "csv", ".xlsx": "xlsx", ".ofx": "ofx"}
             config["format"] = format_map.get(ext, "csv")
 
         try:

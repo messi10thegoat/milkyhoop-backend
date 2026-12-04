@@ -782,6 +782,10 @@ async def import_statement(
 
         file_format = import_config.get("format", "csv").lower()
         filename = file.filename.lower() if file.filename else ""
+        from ..services import rekon_format_berkas as _fb  # TIKET diag-bankfeed-parser-r1 butir 2: ekstensi tak didukung = 400 ramah (dulu 500)
+        _tolak_fmt = _fb.ditolak(filename)
+        if _tolak_fmt:
+            raise HTTPException(status_code=400, detail=_tolak_fmt)
 
         # Detect format from filename if not specified
         if not file_format or file_format == "auto":
