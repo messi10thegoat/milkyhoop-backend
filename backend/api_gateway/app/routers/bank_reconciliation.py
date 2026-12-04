@@ -915,6 +915,8 @@ async def import_statement(
                 balance_column = import_config.get("balance_column")
                 date_format = import_config.get("date_format", "%d/%m/%Y")
                 skip_rows = import_config.get("skip_rows", 0)
+                from ..services import angka_koran as _ak  # decimal_separator ',' dihormati (dulu diabaikan: nominal salah diam-diam)
+                _pemisah = import_config.get("decimal_separator")
 
                 # Convert date format from DD/MM/YYYY to Python strptime format
                 py_date_format = (
@@ -925,7 +927,8 @@ async def import_statement(
                 )
 
                 try:
-                    df = pd.read_csv(io.BytesIO(content), skiprows=skip_rows)
+                    df = pd.read_csv(io.BytesIO(content), skiprows=skip_rows,
+                                     dtype=_ak.dtype_teks(_pemisah, amount_column, debit_column, credit_column, balance_column))
                 except Exception as e:
                     raise HTTPException(
                         status_code=400, detail=f"Failed to parse CSV: {str(e)}"
@@ -964,7 +967,7 @@ async def import_statement(
                         is_credit = False
 
                         if amount_column:
-                            amount_str = str(row.get(amount_column, "0"))
+                            amount_str = str(_ak.normalisasi(row.get(amount_column, "0"), _pemisah))
                             amount_str = amount_str.replace(",", "").replace(" ", "")
                             try:
                                 amount_float = Decimal(amount_str)
@@ -984,12 +987,12 @@ async def import_statement(
                                 continue
                         elif debit_column and credit_column:
                             debit_str = (
-                                str(row.get(debit_column, "0"))
+                                str(_ak.normalisasi(row.get(debit_column, "0"), _pemisah))
                                 .replace(",", "")
                                 .replace(" ", "")
                             )
                             credit_str = (
-                                str(row.get(credit_column, "0"))
+                                str(_ak.normalisasi(row.get(credit_column, "0"), _pemisah))
                                 .replace(",", "")
                                 .replace(" ", "")
                             )
@@ -1037,7 +1040,7 @@ async def import_statement(
                         if balance_column:
                             bal_val = row.get(balance_column)
                             if pd.notna(bal_val):
-                                bal_str = str(bal_val).replace(",", "").replace(" ", "")
+                                bal_str = str(_ak.normalisasi(bal_val, _pemisah)).replace(",", "").replace(" ", "")
                                 try:
                                     running_balance = _sen(Decimal(bal_str))
                                 except ValueError:
@@ -1116,8 +1119,12 @@ async def import_statement(
                 balance_column = import_config.get("balance_column")
                 skip_rows = import_config.get("skip_rows", 0)
 
+                from ..services import angka_koran as _ak  # sel angka tetap; sel TEKS id-ID dinormalkan
+                _pemisah = import_config.get("decimal_separator")
+
                 try:
-                    df = pd.read_excel(io.BytesIO(content), skiprows=skip_rows)
+                    df = pd.read_excel(io.BytesIO(content), skiprows=skip_rows,
+                                       dtype=_ak.dtype_asli(_pemisah, amount_column, debit_column, credit_column, balance_column))
                 except Exception as e:
                     raise HTTPException(
                         status_code=400, detail=f"Failed to parse Excel: {str(e)}"
@@ -1172,13 +1179,13 @@ async def import_statement(
                         is_credit = False
 
                         if amount_column:
-                            amount_val = row.get(amount_column, 0)
+                            amount_val = _ak.normalisasi(row.get(amount_column, 0), _pemisah)
                             if pd.notna(amount_val):
                                 amount = _sen(abs(Decimal(str(amount_val))))
                                 is_credit = Decimal(str(amount_val)) > 0
                         elif debit_column and credit_column:
-                            debit = row.get(debit_column, 0)
-                            credit = row.get(credit_column, 0)
+                            debit = _ak.normalisasi(row.get(debit_column, 0), _pemisah)
+                            credit = _ak.normalisasi(row.get(credit_column, 0), _pemisah)
                             debit = (
                                 Decimal(str(debit)) if pd.notna(debit) else Decimal("0")
                             )
@@ -1204,7 +1211,7 @@ async def import_statement(
                         # Parse running balance
                         running_balance = None
                         if balance_column:
-                            bal_val = row.get(balance_column)
+                            bal_val = _ak.normalisasi(row.get(balance_column), _pemisah)
                             if pd.notna(bal_val):
                                 running_balance = _sen(Decimal(str(bal_val)))
 
