@@ -456,6 +456,7 @@ async def get_session(request: Request, session_id: UUID):
             _tercocok = await conn.fetchval(RS.SQL_TERCOCOK_BERTANDA, session_id, ctx["tenant_id"])
             _sel = RS.hitung(row["statement_beginning_balance"], row["statement_ending_balance"], _tercocok)
             _st = RS.status_selesai(_sel)
+            _stc = RS.saldo_tercocok(row["statement_beginning_balance"], _tercocok)
 
             # Saldo buku = SATU definisi dgn /bank-accounts (jurnal efektif + tenant eksplisit, Law 16); Decimal sampai sen
             ledger_balance = Decimal(str(await conn.fetchval(
@@ -480,6 +481,9 @@ async def get_session(request: Request, session_id: UUID):
                     "cleared_balance_signed": float(_sen(_tercocok)),
                     "difference": None if _sel is None else float(_sel),
                     "difference_text": None if _sel is None else uang_text(_sel),
+                    # awal + Σ tercocok bertanda (rumus tunggal services/rekon_selisih; difference = akhir − saldo_tercocok)
+                    "saldo_tercocok": None if _stc is None else float(_stc),
+                    "saldo_tercocok_text": None if _stc is None else uang_text(_stc),
                     **_st,
                     "ledger_balance": float(ledger_balance),
                     "ledger_balance_text": uang_text(ledger_balance),

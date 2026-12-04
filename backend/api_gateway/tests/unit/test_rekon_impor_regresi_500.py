@@ -100,3 +100,14 @@ def test_unified_chat_tandai_cocok_memakai_fungsi_stats_bukan_kolom_fiktif():
     uc = (APP / "routers" / "unified_chat.py").read_text()
     assert "SET matched_count" not in uc and "unmatched_count = (" not in uc and "UPDATE reconciliation_sessions" not in uc
     assert "update_reconciliation_session_stats as _upd_stats" in uc and "await _upd_stats(pool, uuid_mod.UUID(_sess_id))" in uc
+
+
+def test_saldo_tercocok_rumus_tunggal_dan_ada_di_respons_sesi():
+    from app.services import rekon_selisih as RS
+    assert RS.saldo_tercocok(D("500"), D("100")) == D("600.00")
+    assert RS.saldo_tercocok(D("0"), None) == D("0.00") and RS.saldo_tercocok(None, D("1")) is None
+    # satu rumus: selisih = akhir − saldo_tercocok
+    assert RS.hitung(D("500"), D("700"), D("100")) == D("700") - RS.saldo_tercocok(D("500"), D("100"))
+    g = SRC.split("async def get_session")[1].split("@router")[0]
+    assert '"saldo_tercocok": None if _stc is None else float(_stc)' in g and '"saldo_tercocok_text"' in g
+    assert '_stc = RS.saldo_tercocok(row["statement_beginning_balance"], _tercocok)' in g

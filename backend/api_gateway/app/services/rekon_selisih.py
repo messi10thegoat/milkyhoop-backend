@@ -25,6 +25,14 @@ def hitung(awal, akhir, tercocok) -> Optional[Decimal]:
     return _d(akhir) - (_d(awal) + _d(tercocok or 0))
 
 
+def saldo_tercocok(awal, tercocok) -> Optional[Decimal]:
+    """Saldo buku yang sudah tercocok = saldo awal rekening koran + Σ baris tercocok BERTANDA (rumus TUNGGAL yang sama dengan hitung():
+    selisih = akhir − saldo_tercocok). Sumber untuk header FE; kolom lama cleared_balance BUKAN sumber. None bila saldo awal belum ada."""
+    if awal is None:
+        return None
+    return _d(awal) + _d(tercocok or 0)
+
+
 def status_selesai(selisih: Optional[Decimal]) -> dict:
     """{can_complete, blocked_code, blocked_message} -- penentu SAMA untuk respons dan /complete."""
     if selisih is None:

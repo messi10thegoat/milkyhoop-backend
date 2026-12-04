@@ -39,4 +39,6 @@ async def create_transaction_from_line(request: Request, session_id: UUID):
 sab s10-permission-peta-rute-hidup-lagi app/middleware/permission_middleware.py '    (r"^/api/bank-reconciliation/sessions/[^/]+/match$", ["POST"], "kas_bank", "P"),' '    (r"^/api/bank-reconciliation/sessions/[^/]+/match$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-reconciliation/sessions/[^/]+/transactions$", ["POST"], "kas_bank", "C"),'
 sab s11-unified-chat-kolom-fiktif-kembali app/routers/unified_chat.py '                        await _upd_stats(pool, uuid_mod.UUID(_sess_id))' '                        await pool.execute("UPDATE reconciliation_sessions SET matched_count = 0 WHERE id = $1", uuid_mod.UUID(_sess_id))'
+sab s12-saldo-tercocok-dari-kolom-lama $X '"saldo_tercocok": None if _stc is None else float(_stc),' '"saldo_tercocok": row["cleared_balance"],'
+sab s13-saldo-tercocok-tanpa-saldo-awal app/services/rekon_selisih.py '    return _d(awal) + _d(tercocok or 0)' '    return _d(tercocok or 0)'
 printf "%-44s %s\n" "pulih:" "$(run)"
