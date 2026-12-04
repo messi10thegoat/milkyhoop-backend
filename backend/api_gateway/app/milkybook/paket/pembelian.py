@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 from typing import Optional
 
@@ -369,6 +370,42 @@ def amplop_v5(dok: dict, lampiran: list) -> dict:
     return a
 
 
+def ubah_draf_v5(payload: dict, dokumen: Optional[dict], badan: dict) -> tuple:
+    """Langkah 3: Ubah[] (panel/obrolan, bentuk SAMA) atas draf kartu -> (payload baru, draf baru sebagai warisan).
+    Pagar b + versi basi + validasi = V5.terapkan_ubah (GalatUbah -> inti 409/422, NOL perubahan). Payload baru dipratinjau ulang inti."""
+    draf = (dokumen or {}).get("draf")
+    if not isinstance(draf, dict):
+        raise V5.GalatUbah("DRAF_TAK_ADA", 409, "Draf kartu ini tidak bisa diubah. Usulkan ulang.")
+    baru = V5.terapkan_ubah(draf, badan.get("ubah") or [], badan.get("versi"))
+    p = json.loads(json.dumps(payload))
+    for i, b in enumerate(baru["baris"]):
+        if i < len(p.get("baris") or []):
+            pb = p["baris"][i]
+            pb["qty"], pb["harga"] = b.get("qty"), b.get("harga")
+            if not pb.get("product_id"):  # barang LAMA: jenis milik master (pagar b), tak pernah dari draf
+                pb["dicatat_sebagai"] = b.get("dicatat_sebagai")
+    for medan in ("no_nota", "tanggal", "jatuh_tempo", "pajak"):
+        nilai = baru["dokumen"].get(medan)
+        if nilai is None:
+            p.pop(medan, None)
+        else:
+            p[medan] = nilai
+    return p, baru
+
+
+def warisi_v5(dokumen: dict, warisan: dict) -> None:
+    """Draf hasil pratinjau ulang (versi 1, tanpa tanda) <- versi + tanda 'diubah' dari draf hasil ubah (asal = pengguna di amplop)."""
+    d = dokumen.get("draf")
+    if not isinstance(d, dict):
+        return
+    d["versi"] = warisan.get("versi") or d.get("versi")
+    if warisan.get("dokumen_diubah"):
+        d["dokumen_diubah"] = list(warisan["dokumen_diubah"])
+    for b, w in zip(d.get("baris") or [], warisan.get("baris") or []):
+        if w.get("diubah"):
+            b["diubah"] = list(w["diubah"])
+
+
 async def cek_tulis_v5(payload: dict, pelaksana) -> Optional[dict]:
     """Langkah 2: Setuju v5 BELUM ada (langkah 4: pemasok -> barang -> faktur -> lampiran, idempoten per kunci draf). NOL tulis."""
     return {"kode": "SETUJU_V5_BELUM", "pesan": "Menyimpan dari draf ini belum tersedia; tidak ada yang disimpan."}
@@ -395,7 +432,8 @@ TOOLS = [
          SKEMA_V5, "POST", "/api/bills/v2", pratinjau="pratinjau_faktur_v5",
          halaman="/pembelian/faktur", judul_kartu="Faktur pembelian",
          periksa=periksa_v5, dokumen_pratinjau=dokumen_v5, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
-         amplop=amplop_v5, cek_tulis=cek_tulis_v5, flag=V5.FLAG, badan_pratinjau=badan_v5),
+         amplop=amplop_v5, cek_tulis=cek_tulis_v5, flag=V5.FLAG, badan_pratinjau=badan_v5,
+         ubah_draf=ubah_draf_v5, warisi_draf=warisi_v5),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",

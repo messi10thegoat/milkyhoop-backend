@@ -113,3 +113,96 @@ async def test_pemasok_baru_tanpa_vendor_id_masuk_akan_dibuat():
     a = kartu[0]["dokumen_kartu"]
     assert a["akan_dibuat"]["pemasok"] == ["Knitto Cabang Holis"]
     assert "vendor_id" not in json.loads([c for c in be.panggilan if c["jalur"] == "/api/bills/calculate"][0]["badan"])
+
+
+# ---------------------------------------------------------------- langkah 3: ubah draf (panel & obrolan = jalur SAMA)
+def _tanpa_id(a):
+    return {k: v for k, v in a.items() if k != "kartu_id"}
+
+
+async def _ubah(p, s, be, kartu_id, badan):
+    tok = aliran.pasang(aliran.Aliran())
+    try:
+        return await p.ubah_kartu(s, kartu_id, badan, be, NYALA)
+    finally:
+        aliran.lepas(tok)
+
+
+async def test_ubah_panel_harga_kartu_baru_kunci_draf_diwariskan():
+    p, s, be, kartu = await _kartu()
+    lama = s.kartu[kartu[0]["kartu_id"]]
+    n_calc = len([c for c in be.panggilan if c["jalur"] == "/api/bills/calculate"])
+    ev = await _ubah(p, s, be, lama.kartu_id, {"versi": 1, "ubah": [{"op": "set", "path": "baris[1].harga", "nilai": 126000}], "sumber": "panel"})
+    baru = next(e for e in ev if e.get("jenis") == "kartu")
+    k2 = s.kartu[baru["kartu_id"]]
+    assert lama.status.value == "basi" and baru["menggantikan"] == lama.kartu_id
+    assert k2.kunci_draf == lama.kunci_draf and k2.kunci != lama.kunci
+    a = baru["dokumen_kartu"]
+    assert a["versi"] == 2 and a["kartu_id"] == k2.kartu_id
+    assert a["baris"][1]["harga"]["nilai"] == 126000 and a["baris"][1]["harga"]["asal"] == "pengguna"
+    calc = [c for c in be.panggilan if c["jalur"] == "/api/bills/calculate"]
+    assert len(calc) == n_calc + 1  # pratinjau ulang server (angka bukan rumus paket)
+    assert [i["price"] for i in json.loads(calc[-1]["badan"])["items"]] == [120000, 126000]
+    assert a["perlu_diisi"] == []
+
+
+async def test_ubah_pagar_b_barang_lama_409_nol_perubahan():
+    p, s, be, kartu = await _kartu()
+    kid = kartu[0]["kartu_id"]
+    n = len(be.panggilan)
+    ev = await _ubah(p, s, be, kid, {"versi": 1, "ubah": [{"op": "set", "path": "baris[0].dicatat_sebagai", "nilai": "biaya"}]})
+    g = next(e for e in ev if e.get("jenis") == "galat")
+    assert g["kode"] == "JENIS_BARANG_LAMA" and g["status_http"] == 409
+    assert s.kartu[kid].status.value == "menunggu" and len(s.kartu) == 1 and len(be.panggilan) == n
+
+
+async def test_ubah_versi_basi_409():
+    p, s, be, kartu = await _kartu()
+    ev = await _ubah(p, s, be, kartu[0]["kartu_id"], {"versi": 7, "ubah": [{"op": "set", "path": "dokumen.no_nota", "nilai": "X"}]})
+    assert next(e for e in ev if e.get("jenis") == "galat")["kode"] == "VERSI_BASI"
+
+
+async def test_pakai_saran_mengisi_harga_hanya_lewat_aksi():
+    p, s, be, kartu = await _kartu()
+    a = kartu[0]["dokumen_kartu"]
+    sar = a["perlu_diisi"][0]["saran"][0]
+    ev = await _ubah(p, s, be, kartu[0]["kartu_id"], {"versi": 1, "ubah": [{"op": "pakai_saran", "saran_id": sar["id"]}]})
+    a2 = next(e for e in ev if e.get("jenis") == "kartu")["dokumen_kartu"]
+    assert a2["baris"][1]["harga"]["nilai"] == sar["nilai"]
+
+
+async def test_ubah_obrolan_sama_dengan_panel():
+    ubah = [{"op": "set", "path": "baris[1].harga", "nilai": 126000}]
+    p, s, be, kartu = await _kartu()
+    ev = await _ubah(p, s, be, kartu[0]["kartu_id"], {"versi": 1, "ubah": ubah, "sumber": "panel"})
+    panel = next(e for e in ev if e.get("jenis") == "kartu")["dokumen_kartu"]
+
+    be2 = be_v5()
+    p2 = Putaran(Registri(semua()), ModelPalsu([panggil(("usul_faktur_v5", DRAF)), teks("Kartu siap."),
+                                               panggil(("ubah_draf", {"ubah": ubah})), teks("Harga krah 126 ribu.")]), AuditMemori())
+    s2 = Sesi(sesi_id="s2", tenant_id="t", user_id="u")
+    tok = aliran.pasang(aliran.Aliran())
+    try:
+        await p2.giliran(s2, "catat nota ini", be2, NYALA)
+        ev2 = await p2.giliran(s2, "harga krah 126 ribu", be2, NYALA)
+    finally:
+        aliran.lepas(tok)
+    model2 = p2.pemanggil
+    assert "ubah_draf" in {t["name"] for t in model2.permintaan[2]["tools"]}  # ditawarkan saat kartu v5 menunggu
+    assert "ubah_draf" not in {t["name"] for t in model2.permintaan[0]["tools"]}
+    obrolan = next(e for e in ev2 if e.get("jenis") == "kartu")["dokumen_kartu"]
+    assert _tanpa_id(obrolan) == _tanpa_id(panel)
+    menunggu = [k for k in s2.kartu.values() if k.status.value == "menunggu"]
+    assert len(menunggu) == 1 and len({k.kunci_draf for k in s2.kartu.values()}) == 1
+
+
+async def test_tool_ubah_draf_tak_ditawarkan_tanpa_kartu_v5():
+    p = Putaran(Registri(semua()), ModelPalsu([teks("Halo.")]), AuditMemori())
+    s = Sesi(sesi_id="s3", tenant_id="t", user_id="u")
+    tok = aliran.pasang(aliran.Aliran())
+    try:
+        await p.giliran(s, "halo", be_v5(), NYALA)
+    finally:
+        aliran.lepas(tok)
+    nama = {t["name"] for t in p.pemanggil.permintaan[-1]["tools"]} if hasattr(p, "pemanggil") else set()
+    assert "ubah_draf" not in nama

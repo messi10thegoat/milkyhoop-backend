@@ -61,6 +61,19 @@ TOOL_TUTUP_KARTU = {
     "description": "Tutup kartu Tinjau yang sedang menunggu karena pengguna tidak jadi / membatalkan usulan. Tidak menulis apa pun ke buku.",
     "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
 }
+# v5 langkah 3: ubah draf kartu yang menunggu lewat obrolan = jalur ubah panel yang SAMA (Tool.ubah_draf). Hanya ditawarkan bila kartu
+# menunggu punya Tool.ubah_draf (mis. usul_faktur_v5 di balik flag milkybook_draf_v5).
+TOOL_UBAH_DRAF = {
+    "name": "ubah_draf",
+    "description": "Ubah isian kartu Tinjau yang sedang menunggu sesuai ucapan pengguna (mis. 'harga krah 126 ribu' -> "
+                   "{op:'set', path:'baris[1].harga', nilai:126000}; 'jatuh tempo 30 hari' -> hitung_tanggal lalu set "
+                   "dokumen.jatuh_tempo; 'pakai saran' -> {op:'pakai_saran', saran_id}). Path = path di amplop kartu. "
+                   "Tidak menyimpan apa pun; kartu baru menunggu Setuju.",
+    "input_schema": {"type": "object", "properties": {"ubah": {"type": "array", "items": {"type": "object", "properties": {
+        "op": {"type": "string", "enum": ["set", "pakai_saran"]}, "path": {"type": "string"}, "nilai": {},
+        "saran_id": {"type": "string"}}, "required": ["op"], "additionalProperties": False}}},
+        "required": ["ubah"], "additionalProperties": False},
+}
 # Tool inti untuk giliran BACA (model murah): satu-satunya jalan ke tulis = minta dialihkan ke model penulis.
 TOOL_PERLU_PENULIS = {
     "name": "perlu_penulis",
@@ -694,6 +707,10 @@ class Putaran:
         if k.status != StatusKartu.MENUNGGU:
             return 409, "kartu_tidak_menunggu", f"Kartu sudah {k.status.value}."
         t = self.registri.ambil(k.tool)
+        if t is not None and t.ubah_draf is not None:  # v5: badan {versi, ubah[]} (pagar & validasi di paket)
+            if not isinstance(payload, dict) or not isinstance(payload.get("ubah"), list) or not payload["ubah"]:
+                return 422, "masukan_tidak_sah", [{"path": "", "pesan": "Isi daftar perubahan."}]
+            return None
         param = t.param_dari_jalur(k.jalur) if t else None
         if t is None or param is None or not isinstance(payload, dict):
             return 422, "masukan_tidak_sah", [{"path": "", "pesan": "Isian kartu tidak sah."}]
@@ -713,18 +730,34 @@ class Putaran:
                 del sesi.ubah_idem[lama]
         return hasil
 
-    async def _ubah_kartu(self, sesi, kartu_id, payload, pelaksana, izin_fn) -> List[dict]:
+    def _kartu_draf(self, sesi: Sesi) -> Optional[Kartu]:
+        k = sesi.kartu_menunggu()
+        t = self.registri.ambil(k.tool) if k is not None else None
+        return k if t is not None and t.ubah_draf is not None else None
+
+    async def _ubah_kartu(self, sesi, kartu_id, payload, pelaksana, izin_fn, efektif=None, dari_obrolan=False) -> List[dict]:
         selesai = self._selesai(sesi)
         cek = self.periksa_ubah(sesi, kartu_id, payload)  # ulang di bawah kunci (balapan)
         if cek:
             return [{"jenis": "galat", "kode": cek[1], "pesan": "Isian kartu tidak bisa dipakai." if cek[0] == 422 else cek[2],
                      "detail": cek[2] if cek[0] == 422 else None, "kartu_id": kartu_id}, selesai]
         k = sesi.kartu[kartu_id]
-        efektif = {x.nama: x for x in await self.registri.tools_untuk(izin_fn, self.gap_mendarat)}
+        if efektif is None:
+            efektif = {x.nama: x for x in await self.registri.tools_untuk(izin_fn, self.gap_mendarat)}
         t = efektif.get(k.tool)
         if t is None or t.kelas != Kelas.WRITE:  # izin/tiket berubah sejak kartu lahir
             return [{"jenis": "galat", "kode": "tidak_diizinkan", "pesan": "Tindakan ini tidak tersedia untuk Anda.",
                      "kartu_id": kartu_id}, selesai]
+        warisan = None
+        if t.ubah_draf is not None:  # v5: Ubah[] -> payload baru (pagar a/b, versi basi) di paket; galat = NOL perubahan
+            try:
+                payload, warisan = t.ubah_draf(k.payload, k.dokumen, payload)
+            except Exception as ex:  # noqa: BLE001 -- GalatUbah paket (status/kode/pesan/path)
+                if not hasattr(ex, "kode"):
+                    raise
+                return [{"jenis": "galat", "kode": ex.kode, "status_http": getattr(ex, "status", 422), "kartu_id": kartu_id,
+                         "pesan": f"{ex.pesan} Kartu lama tetap menunggu.",
+                         "detail": [{"path": ex.path, "pesan": ex.pesan}] if getattr(ex, "path", None) else None}, selesai]
         masukan = buang_null({**_uk.normalkan_angka(t.skema, payload), **t.param_dari_jalur(k.jalur)})  # id dari kartu lama
         jalur, sisa = t.jalur_konkret(masukan)
         dok_sekarang = None
@@ -757,17 +790,20 @@ class Putaran:
                          "pesan": f"{masalah} Kartu lama tetap menunggu."}, selesai]
         else:
             dokumen = await self._dokumen_kartu(t, masukan, pelaksana, dok_sekarang)
+        if warisan is not None and t.warisi_draf is not None and dokumen:
+            t.warisi_draf(dokumen, warisan)
+        sumber = "ubah_obrolan" if dari_obrolan else "ubah_di_kartu"
         k.status = StatusKartu.BASI
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_basi",
-                                          tool=k.tool, kartu_id=k.kartu_id, payload_hash=k.payload_hash, hasil="ubah_di_kartu"))
+                                          tool=k.tool, kartu_id=k.kartu_id, payload_hash=k.payload_hash, hasil=sumber))
         baru = Kartu(sesi_id=sesi.sesi_id, tool=k.tool, metode=k.metode, jalur=jalur, payload=sisa, pratinjau=jbp.isi,
                      judul=k.judul, tool_use_id=None, dokumen=dokumen, lampiran=list(k.lampiran),
-                     dokumen_kartu=_amplop(t, dokumen, list(k.lampiran)))
+                     dokumen_kartu=_amplop(t, dokumen, list(k.lampiran)), kunci_draf=k.kunci_draf)
         _tempel_kartu_id(baru)
         sesi.kartu[baru.kartu_id] = baru
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_lahir", tool=k.tool, kelas="WRITE",
                                           payload_hash=baru.payload_hash, kunci_idempotensi=baru.kunci, kartu_id=baru.kartu_id,
-                                          hasil="ubah_di_kartu"))
+                                          hasil=sumber))
         sesi.sumber_angka += [sisa, jbp.isi]
         _tambah_teks_pengguna(sesi, (
             f"[sistem] Pengguna mengubah isian kartu {k.kartu_id} ({k.tool}) langsung di layar. Kartu lama tidak berlaku; "
@@ -801,6 +837,8 @@ class Putaran:
             tl = [t for t in tools_semua if not baca or t.kelas in (Kelas.READ, Kelas.PREVIEW, Kelas.NAV)]
             api = [t.untuk_api() for t in tl] + [TOOL_HITUNG_TANGGAL, TOOL_HARGA_SASARAN]
             api += [TOOL_PERLU_PENULIS] if baca else [TOOL_TUTUP_KARTU]
+            if not baca and self._kartu_draf(sesi) is not None:
+                api.append(TOOL_UBAH_DRAF)
             if not baca and _ada_staging(sesi):
                 api.append(tool_jenis_dokumen(self.registri.jenis_berkas_semua()))
             return {t.nama: t for t in tl}, api
@@ -950,7 +988,7 @@ class Putaran:
                     alihkan = True
                     hasil_tool.append({"type": "tool_result", "tool_use_id": c.id, "content": PESAN_ALIH})
                     continue
-                if baca and c.nama == TOOL_TUTUP_KARTU["name"]:
+                if baca and c.nama in (TOOL_TUTUP_KARTU["name"], TOOL_UBAH_DRAF["name"]):
                     hasil_tool.append({"type": "tool_result", "tool_use_id": c.id, "is_error": True,
                                        "content": "Tool tidak tersedia di mode baca."})
                     continue
@@ -1089,6 +1127,26 @@ class Putaran:
                 return "Tidak ada kartu yang menunggu.", False, write_dipakai
             peristiwa += await self.tolak(sesi, k.kartu_id, catat_pesan=False)
             return json.dumps({"ditutup": k.kartu_id, "tool": k.tool, "catatan": "Tidak ada yang tersimpan."}), False, write_dipakai
+        if c.nama == TOOL_UBAH_DRAF["name"]:
+            k = self._kartu_draf(sesi)
+            if k is None:
+                return "Tidak ada kartu draf yang menunggu.", True, write_dipakai
+            ubah = (c.masukan or {}).get("ubah")
+            if not isinstance(ubah, list) or not ubah:
+                return "Masukan tidak sah: isi `ubah`.", True, write_dipakai
+            versi = (k.dokumen_kartu or {}).get("versi")
+            ev = await self._ubah_kartu(sesi, k.kartu_id, {"versi": versi, "ubah": ubah, "sumber": "obrolan"}, pelaksana, None,
+                                        efektif=peta, dari_obrolan=True)
+            ev = [e for e in ev if e.get("jenis") != "selesai"]
+            peristiwa += ev
+            galat = next((e for e in ev if e.get("jenis") == "galat"), None)
+            if galat:
+                return json.dumps({"galat": galat.get("kode"), "pesan": galat.get("pesan"), "detail": galat.get("detail")}), True, write_dipakai
+            baru = next(e for e in ev if e.get("jenis") == "kartu")
+            dk = baru.get("dokumen_kartu") or {}
+            return json.dumps({"kartu_baru": baru["kartu_id"], "versi": dk.get("versi"), "siap_simpan": dk.get("siap_simpan"),
+                               "angka": dk.get("angka"), "perlu_diisi": dk.get("perlu_diisi"),
+                               "catatan": "Kartu diperbarui; tunggu Setuju pengguna. Balas ringkas (<=2 kalimat)."}), False, write_dipakai
         t: Optional[Tool] = peta.get(c.nama)
         if t is None:
             return "Tool tidak tersedia untuk pengguna ini (izin atau fitur belum aktif).", True, write_dipakai
