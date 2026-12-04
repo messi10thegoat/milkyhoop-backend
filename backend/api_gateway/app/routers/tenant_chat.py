@@ -354,26 +354,20 @@ async def get_tenant_info(tenant_id: str):
     Purpose: Fetch tenant display_name, menu_items for dynamic UI
     Authentication: NOT required (public endpoint)
     """
-    import asyncpg
-
     try:
-        # Connect to local PostgreSQL
-        conn = await asyncpg.connect(
-            **settings.get_db_config(),  # #41: sandi dari env, bukan literal
-        )
+        # TIKET keamanan B8 (isolasi-tenant-8 / authz-peran-9 / gateway-logika-audit-8): pakai POOL bersama (dulu asyncpg.connect baru per permintaan anonim ->
+        # banjir permintaan menghabiskan max_connections dan menjatuhkan semua tenant). 404 tanpa memantulkan slug. Rute TETAP publik (landing/chat pelanggan
+        # GenericTenantLanding/GenericTenantChat memakainya); membatasi isi / mewajibkan login = keputusan produk, diajukan ke MASTER.
+        from ..services.db_pool import get_db_pool
 
-        # Query tenant data
-        row = await conn.fetchrow(
+        pool = await get_db_pool()
+        row = await pool.fetchrow(
             'SELECT id, alias, display_name, menu_items, status FROM "Tenant" WHERE id = $1',
             tenant_id,
         )
 
-        await conn.close()
-
         if not row:
-            raise HTTPException(
-                status_code=404, detail=f"Tenant '{tenant_id}' not found"
-            )
+            raise HTTPException(status_code=404, detail="Usaha tidak ditemukan.")
 
         return {
             "status": "success",

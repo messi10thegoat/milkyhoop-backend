@@ -44,6 +44,8 @@ class TenantValidationMiddleware(BaseHTTPMiddleware):
         "/chat",  # /{tenant_id}/chat is public customer endpoint
     }
 
+    PROFILE_PATHS = {"/api/tenant/profile", "/api/tenant/profile/logo"}
+
     def __init__(self, app):
         super().__init__(app)
 
@@ -59,8 +61,9 @@ class TenantValidationMiddleware(BaseHTTPMiddleware):
         # Pattern: /{tenant_id}/chat (no /api prefix)
         if re.match(r'^/[^/]+/chat/?$', path):
             return True
-        # /api/tenant/profile/* is NOT a tenant-scoped path (profile is a route, not tenant_id)
-        if path.startswith("/api/tenant/profile"):
+        # TIKET keamanan B8 (isolasi-tenant-5): rute profil = persis /profile, /profile/logo, /profile/logo/{filename} (bukan tenant_id).
+        # Dulu startswith("/api/tenant/profile") -> tenant ber-id 'profile-xyz' melewati validasi tenant (IDOR) untuk SEMUA rute /api/tenant/profile-xyz/....
+        if path in self.PROFILE_PATHS or path.startswith("/api/tenant/profile/logo/"):
             return True
         return False
 
