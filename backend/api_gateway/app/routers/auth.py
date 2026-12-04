@@ -1,6 +1,7 @@
 import logging
 import uuid
 import jwt
+from ..services import kunci_login_akun as KLA
 from typing import Dict, Any, Optional
 from fastapi import APIRouter, HTTPException, status, Request
 from fastapi.responses import Response
@@ -161,6 +162,7 @@ async def login_user(request: LoginRequest, http_request: Request):
     """
     try:
         logger.info(f"Login request for email: {request.email}")
+        await KLA.cek(request.email)  # kontrol-akun: akun terkunci -> 429 sebelum sandi diperiksa
 
         # Generate device_id BEFORE calling auth_service
         # This ensures device_id is embedded in JWT
@@ -178,6 +180,7 @@ async def login_user(request: LoginRequest, http_request: Request):
         )
 
         if result["success"]:
+            await KLA.berhasil(request.email)
             # ===== DEVICE REGISTRATION (BLOCKING) =====
             # Register device FIRST to send WebSocket force_logout to existing sessions
             # Pass the same device_id so DB record ID matches JWT/Redis/WebSocket
@@ -355,6 +358,8 @@ async def login_user(request: LoginRequest, http_request: Request):
                 "AUTH_SERVICE_UNAVAILABLE": status.HTTP_503_SERVICE_UNAVAILABLE,
                 "AUTH_INTERNAL_ERROR": status.HTTP_500_INTERNAL_SERVER_ERROR,
             }.get(_ec, status.HTTP_401_UNAUTHORIZED)
+            if _status == status.HTTP_401_UNAUTHORIZED:
+                await KLA.gagal(request.email)  # kontrol-akun: hanya kredensial salah yang dihitung
             raise HTTPException(
                 status_code=_status,
                 detail={
