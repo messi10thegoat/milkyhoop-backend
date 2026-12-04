@@ -1817,21 +1817,25 @@ async def create_match(
                     match_type = "one_to_many"
 
                 # Create match record
+                # reconciliation_matches.transaction_id NOT NULL: SATU baris per (baris koran, transaksi buku). match_id respons = baris pertama;
+                # lepas (remove_match) menghapus SEMUA baris baris-koran itu.
                 match_id = uuid.uuid4()
-                await conn.execute(
-                    """
-                    INSERT INTO reconciliation_matches (
-                        id, tenant_id, session_id, statement_line_id,
-                        match_type, confidence, created_by, created_at
-                    ) VALUES ($1, $2, $3, $4, $5, 'manual', $6, NOW())
-                    """,
-                    match_id,
-                    ctx["tenant_id"],
-                    session_id,
-                    UUID(body.statement_line_id),
-                    match_type,
-                    ctx["user_id"],
-                )
+                for _i, _tx in enumerate(tx_ids):
+                    await conn.execute(
+                        """
+                        INSERT INTO reconciliation_matches (
+                            id, tenant_id, session_id, statement_line_id, transaction_id,
+                            match_type, confidence, created_by, created_at
+                        ) VALUES ($1, $2, $3, $4, $5, $6, 'manual', $7, NOW())
+                        """,
+                        match_id if _i == 0 else uuid.uuid4(),
+                        ctx["tenant_id"],
+                        session_id,
+                        UUID(body.statement_line_id),
+                        _tx,
+                        match_type,
+                        ctx["user_id"],
+                    )
 
                 # Update transactions
                 now = datetime.utcnow()
@@ -1946,7 +1950,10 @@ async def remove_match(
 
             # Delete match
             await conn.execute(
-                "DELETE FROM reconciliation_matches WHERE id = $1", match_id
+                "DELETE FROM reconciliation_matches WHERE session_id = $1 AND statement_line_id = $2 AND tenant_id = $3",
+                session_id,
+                match["statement_line_id"],
+                ctx["tenant_id"],
             )
 
             # Update session stats
