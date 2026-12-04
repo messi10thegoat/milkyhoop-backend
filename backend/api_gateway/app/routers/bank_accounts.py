@@ -1827,6 +1827,55 @@ async def create_manual_transaction(
 
 
 # ── C6b: permintaan Uang Masuk/Keluar yang tertahan persetujuan (tabel bank_transaction_pending, V526) ──
+# ── BUG-508 (flag kasbank_draf_v1): Uang Masuk/Keluar "Simpan sebagai Draf" — tanpa jurnal sampai diposting (services/kasbank_draf) ──
+@router.post("/{bank_account_id}/drafts")
+async def create_draft_transaction(request: Request, bank_account_id: UUID, body: CreateManualTransactionRequest, response: Response = None):
+    from ..services import kasbank_draf as KD
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", ctx["tenant_id"])
+            _kp, _sd, _lama = await idem_buat.mulai_aksi(conn, ctx, idem_buat.kunci_dari(request), "BANK_TX_DRAFT",
+                                                         bank_account_id, lambda: body.model_dump(mode="json"), response)
+            if _lama is not None:
+                return _lama
+            d = await KD.simpan(conn, ctx, bank_account_id, body)
+            return await idem_buat.simpan(conn, ctx, _kp, _sd, "BANK_TX_DRAFT", {"success": True, "data": d}, uuid_module.UUID(d["id"]))
+
+
+@router.get("/{bank_account_id}/drafts")
+async def list_draft_transactions(request: Request, bank_account_id: UUID, status: Optional[str] = None):
+    from ..services import kasbank_draf as KD
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute("SELECT set_config('app.tenant_id', $1, true)", ctx["tenant_id"])
+        return {"success": True, "data": await KD.daftar(conn, ctx["tenant_id"], bank_account_id, status)}
+
+
+@router.post("/{bank_account_id}/drafts/{draft_id}/post")
+async def post_draft_transaction(request: Request, bank_account_id: UUID, draft_id: UUID):
+    from ..services import kasbank_draf as KD
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", ctx["tenant_id"])
+            return {"success": True, "data": await KD.posting(conn, ctx, bank_account_id, draft_id)}
+
+
+@router.delete("/{bank_account_id}/drafts/{draft_id}")
+async def discard_draft_transaction(request: Request, bank_account_id: UUID, draft_id: UUID):
+    from ..services import kasbank_draf as KD
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.tenant_id', $1, true)", ctx["tenant_id"])
+            return {"success": True, "data": await KD.buang(conn, ctx, bank_account_id, draft_id)}
+
+
 @router.get("/{bank_account_id}/pending-transactions")
 async def list_pending_transactions(request: Request, bank_account_id: UUID, status: Optional[str] = None):
     """Daftar permintaan tertahan rekening ini + status persetujuan terakhirnya (menunggu|diposting|dibuang)."""
@@ -1835,6 +1884,7 @@ async def list_pending_transactions(request: Request, bank_account_id: UUID, sta
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute("SELECT set_config('app.tenant_id', $1, true)", ctx["tenant_id"])
+        await AR.wajib(conn, ctx["tenant_id"], [bank_account_id])   # B5: daftar pengajuan ikut akses rekening (BUG-508 unit)
         rows = await conn.fetch(KP.SQL_TUNDA_DAFTAR, ctx["tenant_id"], bank_account_id, status)
     return {"success": True, "data": [
         {"id": str(r["id"]), "nomor": r["nomor"], "direction": r["direction"], "transaction_date": r["transaction_date"].isoformat(),
