@@ -740,6 +740,7 @@ async def post_journal(request: Request, journal_id: UUID):
                                            journal_id, ctx["tenant_id"])
                 if kini != "DRAFT":
                     raise HTTPException(status_code=409, detail="Jurnal sudah diposting.")
+                await JD.tolak_timpang(conn, ctx["tenant_id"], journal_id)
                 if journal["source_type"] == "MANUAL":  # K2 kas-negatif: sama dgn jalur buat-langsung-posting
                     await KT.tolak_kas_minus_baris(conn, ctx["tenant_id"], [tuple(b) for b in await conn.fetch(
                         "SELECT account_id, debit, credit FROM journal_lines WHERE journal_id = $1", journal_id)])
