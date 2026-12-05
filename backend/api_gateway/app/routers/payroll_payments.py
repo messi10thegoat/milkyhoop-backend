@@ -52,7 +52,7 @@ async def create_payment(request: Request, body: CreatePayrollPaymentRequest):
         await conn.execute(f"SET LOCAL app.tenant_id = '{ctx['tenant_id']}'")
         # Audit pay-group PG2 (26 Sep 2026): pembayaran gaji mengikuti cakupan run-nya.
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), body.payroll_id):
-            raise HTTPException(404, detail="Payroll run not found")
+            raise HTTPException(404, detail="Penggajian tidak ditemukan.")
 
         run = await conn.fetchrow(
             "SELECT * FROM payroll_runs WHERE id = $1 AND tenant_id = $2 AND status = 'posted'",
@@ -60,7 +60,7 @@ async def create_payment(request: Request, body: CreatePayrollPaymentRequest):
             ctx["tenant_id"],
         )
         if not run:
-            raise HTTPException(400, detail="Payroll run must be posted before payment")
+            raise HTTPException(400, detail="Terbitkan penggajian dulu sebelum membayar.")
 
         # Calculate amount based on payment type. For salary, split the net by per-employee
         # method (TF/CASH, V284): employees.payment_method with a bank-presence default. The
@@ -113,7 +113,7 @@ async def create_payment(request: Request, body: CreatePayrollPaymentRequest):
 
         amount = float(amount or 0)
         if amount <= 0:
-            raise HTTPException(400, detail="Payment amount must be positive")
+            raise HTTPException(400, detail="Jumlah pembayaran harus lebih dari nol.")
 
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
         async with conn.transaction():  # BG-1: cek pembayaran aktif + INSERT atomik per (run, jenis)
@@ -157,7 +157,7 @@ async def post_payment(request: Request, payment_id: UUID):
         )
         if _run_pay is None or not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), _run_pay):
             # Audit pay-group PG2 (26 Sep 2026): pembayaran gaji mengikuti cakupan run-nya.
-            raise HTTPException(404, detail="Payment not found")
+            raise HTTPException(404, detail="Pembayaran tidak ditemukan.")
 
         async with conn.transaction():
             await conn.execute(
@@ -171,9 +171,9 @@ async def post_payment(request: Request, payment_id: UUID):
                 ctx["tenant_id"],
             )
             if not payment:
-                raise HTTPException(404, detail="Payment not found")
+                raise HTTPException(404, detail="Pembayaran tidak ditemukan.")
             if payment["status"] != "draft":
-                raise HTTPException(400, detail="Can only post draft payments")
+                raise HTTPException(400, detail="Hanya pembayaran berstatus draf yang bisa diterbitkan.")
 
             from ..services import payroll_bayar_pagar as BG  # BG-1: run harus masih posted; tak ada pembayaran lain terbit utk (run, jenis)
             await BG.kunci(conn, payment["payroll_id"], payment["payment_type"])
@@ -194,7 +194,7 @@ async def post_payment(request: Request, payment_id: UUID):
                     ctx["tenant_id"],
                 )
                 if not r or not r["coa_id"]:
-                    raise HTTPException(400, detail="Bank account has no linked CoA")
+                    raise HTTPException(400, detail="Rekening ini belum tertaut ke akun buku besar.")
                 return r["coa_id"]
 
             # Build journal lines: debit the payable(s), credit the settlement account(s).
@@ -333,7 +333,7 @@ async def post_payment(request: Request, payment_id: UUID):
 
         return {
             "success": True,
-            "message": "Payment posted",
+            "message": "Pembayaran diterbitkan",
             "journal_id": str(journal_id),
         }
 
@@ -375,7 +375,7 @@ async def void_payment(request: Request, payment_id: UUID, body: VoidPayrollRequ
         )
         if _run_pay is None or not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), _run_pay):
             # Audit pay-group PG2 (26 Sep 2026): pembayaran gaji mengikuti cakupan run-nya.
-            raise HTTPException(404, detail="Payment not found")
+            raise HTTPException(404, detail="Pembayaran tidak ditemukan.")
 
         payment = await conn.fetchrow(
             "SELECT * FROM payroll_payments WHERE id = $1 AND tenant_id = $2",
@@ -383,9 +383,9 @@ async def void_payment(request: Request, payment_id: UUID, body: VoidPayrollRequ
             ctx["tenant_id"],
         )
         if not payment:
-            raise HTTPException(404, detail="Payment not found")
+            raise HTTPException(404, detail="Pembayaran tidak ditemukan.")
         if payment["status"] != "posted":
-            raise HTTPException(400, detail="Can only void posted payments")
+            raise HTTPException(400, detail="Hanya pembayaran yang sudah diterbitkan yang bisa dibatalkan.")
 
         async with conn.transaction():
             await conn.execute(
@@ -457,7 +457,7 @@ async def void_payment(request: Request, payment_id: UUID, body: VoidPayrollRequ
                 body.reason,
             )
 
-        return {"success": True, "message": "Payment voided"}
+        return {"success": True, "message": "Pembayaran dibatalkan"}
 
 
 @router.get("/by-payroll/{payroll_id}")
@@ -468,7 +468,7 @@ async def list_payments(request: Request, payroll_id: UUID):
         await conn.execute(f"SET LOCAL app.tenant_id = '{ctx['tenant_id']}'")
         # Audit pay-group PG2 (26 Sep 2026): pembayaran gaji mengikuti cakupan run-nya.
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), payroll_id):
-            raise HTTPException(404, detail="Payroll run not found")
+            raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         rows = await conn.fetch(
             "SELECT * FROM payroll_payments WHERE payroll_id = $1 AND tenant_id = $2 ORDER BY created_at",
             payroll_id,

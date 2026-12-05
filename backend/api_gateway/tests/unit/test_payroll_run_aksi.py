@@ -109,7 +109,7 @@ def test_kait_pratinjau_di_dalam_transaksi_sesudah_semua_tulisan():
     i = s.index("await RA.lempar_pratinjau(")
     assert i > s.index("INSERT INTO withholding_tax_records") > s.index("async with conn.transaction():")
     assert '\n            if getattr(request.state, "pratinjau_terbit", False):' in s  # 12 spasi = masih di blok transaksi
-    assert i < s.index('return {"success": True, "message": "Posted"')
+    assert i < s.index('return {"success": True, "message": "Diterbitkan"')
 
 
 def test_susun_jurnal_seimbang():

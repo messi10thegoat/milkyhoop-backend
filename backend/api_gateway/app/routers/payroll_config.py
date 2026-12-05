@@ -90,7 +90,7 @@ async def update_bpjs_config(request: Request, body: UpdateBpjsConfigRequest):
                     if isinstance(cfg["effective_date"], str)
                     else cfg["effective_date"],
                 )
-        return {"success": True, "message": "BPJS config updated"}
+        return {"success": True, "message": "Pengaturan BPJS tersimpan"}
 
 
 async def _run_bulan(conn, ctx, year: int, month: int):
@@ -122,7 +122,7 @@ async def monthly_recap(
             return {
                 "success": True,
                 "data": None,
-                "message": "No posted payroll for this period",
+                "message": "Belum ada penggajian terbit pada periode ini.",
             }
         employees = await conn.fetch(RB.SQL_KARYAWAN.format(saring=saring), *params)
         totals = dict(await conn.fetchrow(RB.SQL_TOTAL.format(saring=saring), *params))

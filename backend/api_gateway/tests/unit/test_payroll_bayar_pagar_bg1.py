@@ -130,7 +130,7 @@ def test_buat_pembayaran_kedua_ditolak_409_tanpa_insert(monkeypatch):
     c = _Conn(aktif={"id": uuid4(), "status": "posted"})
     with pytest.raises(HTTPException) as e:
         _create(c, monkeypatch)
-    assert e.value.status_code == 409 and _kode(e) == "PEMBAYARAN_GAJI_GANDA" and "salary" in e.value.detail["message"]
+    assert e.value.status_code == 409 and _kode(e) == "PEMBAYARAN_GAJI_GANDA" and "Pembayaran gaji " in e.value.detail["message"]
     assert not any(x[0] == "INSERT" for x in c.log)
 
 
@@ -145,7 +145,7 @@ def test_terbit_ditolak_bila_run_sudah_void(monkeypatch):
     _pasang(monkeypatch, c)
     with pytest.raises(HTTPException) as e:
         asyncio.run(PP.post_payment(_Req(), PAY))
-    assert e.value.status_code == 409 and _kode(e) == "RUN_GAJI_TIDAK_TERBIT" and "voided" in e.value.detail["message"]
+    assert e.value.status_code == 409 and _kode(e) == "RUN_GAJI_TIDAK_TERBIT" and "dibatalkan" in e.value.detail["message"]
     assert not any("journal" in s.lower() for s, _ in c.log if isinstance(s, str))  # berhenti SEBELUM jurnal apa pun
 
 
@@ -164,7 +164,7 @@ def test_terbit_pembayaran_bukan_draf_tetap_400_lama(monkeypatch):
     _pasang(monkeypatch, c)
     with pytest.raises(HTTPException) as e:
         asyncio.run(PP.post_payment(_Req(), PAY))
-    assert e.value.status_code == 400 and e.value.detail == "Can only post draft payments"
+    assert e.value.status_code == 400 and e.value.detail == "Hanya pembayaran berstatus draf yang bisa diterbitkan."
 
 
 def test_void_run_menutup_draf_pembayaran_sebelum_jurnal_pembalik(monkeypatch):

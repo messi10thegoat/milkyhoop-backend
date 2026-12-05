@@ -53,7 +53,7 @@ def test_void_dengan_pembayaran_terbit_400_berkalimat_tanpa_tulis(monkeypatch):
     with pytest.raises(HTTPException) as e:
         asyncio.run(R.void_payroll(req, RUN, SimpleNamespace(reason="uji")))
     d = json.loads(json.dumps(e.value.detail))
-    assert e.value.status_code == 400 and d["error"] == "VOID_BLOCKED_BY_PAYMENTS" and "Void semua payment" in d["message"]
+    assert e.value.status_code == 400 and d["error"] == "VOID_BLOCKED_BY_PAYMENTS" and d["message"] == "Pay-run belum bisa dibatalkan: masih ada 1 pembayaran aktif. Batalkan pembayarannya dulu."
     assert d["active_payments"] == [{"id": str(BAYAR), "payment_type": "salary", "status": "posted"}]
     assert conn.tulis == []
 
