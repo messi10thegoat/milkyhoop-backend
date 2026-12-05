@@ -93,76 +93,82 @@ async def update_bpjs_config(request: Request, body: UpdateBpjsConfigRequest):
         return {"success": True, "message": "BPJS config updated"}
 
 
+async def _run_bulan(conn, ctx, year: int, month: int):
+    """Run TERBIT bulan itu + saringan grup gaji pemanggil -> (runs, params, potongan_sql)."""
+    from ..services import payroll_rekap_bulanan as RB
+    from ..services.pay_group_access import accessible_pay_group_filter
+    runs = await conn.fetch(RB.SQL_RUN, ctx["tenant_id"], year, month)
+    if not runs:
+        return [], [], ""
+    isall, acc = await accessible_pay_group_filter(conn, ctx["tenant_id"], ctx["user_id"])
+    params = [ctx["tenant_id"], [r["id"] for r in runs]]
+    if isall:
+        return runs, params, ""
+    return runs, params + [acc or []], RB.SARING
+
+
 @router.get("/reports/monthly-recap")
 async def monthly_recap(
     request: Request,
     year: int = Query(...),
     month: int = Query(..., ge=1, le=12),
 ):
+    from ..services import payroll_rekap_bulanan as RB
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute(f"SET LOCAL app.tenant_id = '{ctx['tenant_id']}'")
-
-        run = await conn.fetchrow(
-            """SELECT id, payroll_number, period_start, period_end, status,
-                      total_basic_salary, total_net_salary, employee_count
-               FROM payroll_runs
-               WHERE tenant_id = $1 AND EXTRACT(YEAR FROM period_start) = $2
-                 AND EXTRACT(MONTH FROM period_start) = $3 AND status = 'posted'
-               LIMIT 1""",
-            ctx["tenant_id"],
-            year,
-            month,
-        )
-        if not run:
+        runs, params, saring = await _run_bulan(conn, ctx, year, month)
+        if not runs:
             return {
                 "success": True,
                 "data": None,
                 "message": "No posted payroll for this period",
             }
-
-        from ..services.pay_group_access import accessible_pay_group_filter
-        _isall, _acc = await accessible_pay_group_filter(conn, ctx["tenant_id"], ctx["user_id"])
-        _acc = _acc or []
-        _pgf = "" if _isall else " AND e.pay_group_id = ANY($2::uuid[])"
-        _pgp = [run["id"]] if _isall else [run["id"], _acc]
-        # Per-employee breakdown
-        employees = await conn.fetch(
-            f"""SELECT e.name, e.employee_code, e.position, e.department,
-                      SUM(CASE WHEN psl.component_type = 'earning' THEN psl.amount ELSE 0 END) as gross,
-                      SUM(CASE WHEN psl.component_type = 'deduction' THEN psl.amount ELSE 0 END) as deductions,
-                      SUM(CASE WHEN psl.component_category = 'pph21' THEN psl.amount ELSE 0 END) as pph21,
-                      SUM(CASE WHEN psl.component_type = 'employer_cost' THEN psl.amount ELSE 0 END) as employer_cost
-               FROM payroll_slip_lines psl
-               JOIN employees e ON e.id = psl.employee_id
-               WHERE psl.payroll_id = $1""" + _pgf + """
-               GROUP BY e.id, e.name, e.employee_code, e.position, e.department
-               ORDER BY e.name""",
-            *_pgp,
-        )
-
-        # Totals
-        totals = await conn.fetchrow(
-            """SELECT
-                  SUM(CASE WHEN component_type = 'earning' THEN amount ELSE 0 END) as total_gross,
-                  SUM(CASE WHEN component_type = 'deduction' THEN amount ELSE 0 END) as total_deductions,
-                  SUM(CASE WHEN component_category = 'pph21' THEN amount ELSE 0 END) as total_pph21,
-                  SUM(CASE WHEN component_type = 'employer_cost' THEN amount ELSE 0 END) as total_employer_cost
-               FROM payroll_slip_lines WHERE payroll_id = $1""" + ("" if _isall else " AND employee_id IN (SELECT id FROM employees WHERE tenant_id = '' AND pay_group_id = ANY($2::uuid[]))").replace("tenant_id = \'\'", "tenant_id = $3") ,
-            *( [run["id"]] if _isall else [run["id"], _acc, ctx["tenant_id"]] ),
-        )
-
+        employees = await conn.fetch(RB.SQL_KARYAWAN.format(saring=saring), *params)
+        totals = dict(await conn.fetchrow(RB.SQL_TOTAL.format(saring=saring), *params))
+        jumlah = totals.pop("jumlah_karyawan")
         return {
             "success": True,
             "data": {
-                "payroll_number": run["payroll_number"],
+                "payroll_number": ", ".join(r["payroll_number"] for r in runs),
+                "payroll_numbers": [r["payroll_number"] for r in runs],
                 "period": f"{year}-{month:02d}",
-                "employee_count": run["employee_count"],
+                # satu run: angka run apa adanya (perilaku lama); lebih dari satu: karyawan unik
+                "employee_count": runs[0]["employee_count"] if len(runs) == 1 else jumlah,
                 "employees": [dict(e) for e in employees],
-                "totals": dict(totals) if totals else {},
+                "totals": totals,
             },
         }
+
+
+async def _rincian(request: Request, year: int, month: int) -> dict:
+    from ..services import payroll_rekap_bulanan as RB
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if await conn.fetchval(RB.SQL_FLAG, ctx["tenant_id"], RB.FLAG_RINCIAN) is not True:
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+        runs, params, saring = await _run_bulan(conn, ctx, year, month)
+        rows = await conn.fetch(RB.SQL_KOMPONEN.format(saring=saring), *params) if runs else []
+    return {**RB.susun_rincian(rows, year, month), "payroll_numbers": [r["payroll_number"] for r in runs]}
+
+
+@router.get("/reports/rincian-bulanan")
+async def rincian_bulanan(request: Request, year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12)):
+    """Rincian gaji per komponen (flag gelap gaji_rincian_v1)."""
+    return {"success": True, "data": await _rincian(request, year, month)}
+
+
+@router.get("/reports/rincian-bulanan/export")
+async def rincian_bulanan_export(request: Request, year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12),
+                                 format: str = Query("xlsx")):
+    from ..services import ekspor_kasbank as EK
+    from ..services import payroll_rekap_bulanan as RB
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv.", "field": "format"})
+    lap = await _rincian(request, year, month)
+    kolom, baris, bawah = RB.tabel_rincian(lap)
+    return EK.respons_ekspor(format, "rincian-gaji", f"rincian-gaji-{lap['periode']}", kolom, baris, bawah)
 
 
 @router.get("/reports/rekap-tahunan")
