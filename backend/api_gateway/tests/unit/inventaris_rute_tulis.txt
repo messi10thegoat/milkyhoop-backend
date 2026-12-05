@@ -253,6 +253,7 @@ POST /api/approval-workflows
 POST /api/approval-workflows/{workflow_id}/levels
 POST /api/audit/cleanup
 POST /api/audit/sensitive-access
+POST /api/auth/forgot-password
 POST /api/auth/google
 POST /api/auth/login
 POST /api/auth/login/mfa
@@ -264,6 +265,7 @@ POST /api/auth/mfa/validate
 POST /api/auth/mfa/verify
 POST /api/auth/refresh
 POST /api/auth/register
+POST /api/auth/reset-password
 POST /api/auth/signup/complete-setup
 POST /api/auth/signup/register
 POST /api/auth/signup/resend-code
