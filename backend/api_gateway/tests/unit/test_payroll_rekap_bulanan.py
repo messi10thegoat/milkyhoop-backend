@@ -124,3 +124,12 @@ def test_izin_salinan_monthly_recap():
     m = (APP / "middleware/permission_middleware.py").read_text()
     for rute in ("rincian\\-bulanan", "rincian\\-bulanan/export"):
         assert f'(r"^/api/payroll\\-config/reports/{rute}$", ["GET"], "payroll", "R")' in m
+
+
+@pytest.mark.parametrize("rute", ["layar", "ekspor"])
+def test_rincian_dan_ekspor_disaring_grup_gaji(monkeypatch, rute):
+    c = Conn([RUN1])
+    req = _pasang(monkeypatch, c, (False, ["g1"]))
+    asyncio.run(R.rincian_bulanan(req, 2026, 9) if rute == "layar" else R.rincian_bulanan_export(req, 2026, 9, "csv"))
+    sql, a = c.q[-1]
+    assert "component_name" in sql and "e.pay_group_id = ANY($3::uuid[])" in sql and a == ("t1", ["r1"], ["g1"])
