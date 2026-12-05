@@ -142,10 +142,32 @@ Hanya sebelum `urungkan_sampai` dan hanya bila faktur masih DRAF tanpa turunan: 
 **Syarat MASTER 3 Des:** aksi PENGGUNA atas drafnya; hanya status DRAF tanpa jurnal (selain itu 409 `URUNGKAN_BUKAN_DRAF`); hanya pembuat draf ATAU peran
 berizin hapus faktur (permission yang sama dengan hapus draf faktur; selain itu 403); jejak audit (milkybook audit + riwayat dokumen) tercatat.
 
-## 9. Pengingat (TAHAP 3, bukan v1)
+## 9. Pengingat jatuh tempo (TAHAP 3) — rinci 5 Des (GO migrasi pemilik LANGSUNG 5 Des 19:2x; syarat MASTER)
 
-`tawaran_pengingat` di respons Setuju: `{"teks": "Jatuh tempo hari ini. Mau diingatkan?", "pilihan": [{"id": "rem_besok", "label": "Ingatkan besok 09.00 bila belum lunas"}]}`.
-Penjadwal notifikasi BE = unit sendiri.
+Flag BARU gelap `milkybook_pengingat_v1` (kaos dulu). TERPISAH dari `milkybook_draf_v5` (nyala di grapgrap) → tawaran, rute, dan penjadwal
+SEMUA mati di tenant tanpa flag ini. Kanal = di dalam aplikasi saja (tanpa WA/email).
+
+**Migrasi V529** `milkybook_pengingat` (kosong; ROLLBACK gagal keras bila berisi; apply_mig.sh):
+`id uuid PK · tenant_id text · bill_id uuid FK bills · kapan timestamptz · status menunggu|tampil|lunas|batal · dibuat_oleh uuid · created_at ·
+tampil_at · dibaca_at · UNIQUE(tenant_id, bill_id, kapan)`; RLS ENABLE+FORCE `tenant_id = current_setting('app.tenant_id')`.
+
+**Tawaran** — peristiwa `tawaran_pengingat` sesudah `kartu_status` SELESAI kartu v5 (faktur ber-`due_date`, flag nyala):
+`{"jenis":"tawaran_pengingat","kartu_id","bill_id","teks":"Jatuh tempo 12 Des 2026. Mau diingatkan?",
+ "pilihan":[{"id":"rem_h1","label":"Ingatkan 11 Des 09.00 bila belum lunas"}]}` — teks/label/waktu dari SERVER.
+Aturan waktu (WIB): kapan = 09.00 pada max(due_date − 1 hari, besok). due_date lewat/hari ini → id `rem_besok` ("Ingatkan besok 09.00 …").
+
+**Rute** (izin = menyalin izin rute milkybook v2 yang ada, butir 6):
+- `POST /api/milkybook/v2/pengingat` `{bill_id, pilihan_id}` → 201 `{id, kapan, kapan_text, teks}`; ulang = baris SAMA (UNIQUE) 200; flag mati 404.
+- `GET /api/milkybook/v2/pengingat?status=tampil` → `{items:[{id, bill_id, nomor, vendor, sisa_text, jatuh_tempo_text, teks}]}` (sisa = compute_ap_rincian, journal-derived; FE tak menghitung).
+- `POST /api/milkybook/v2/pengingat/{id}/baca` → 200 (dibaca_at).
+
+**Penjadwal** (lifespan, poller 5 mnt, tahan restart, nol state di memori): hanya tenant ber-flag `milkybook_pengingat_v1`
+(kueri flag DULU, lalu per tenant set_config + transaksi). Baris menunggu & kapan ≤ now → sisa tagihan (compute_ap_rincian) = 0 → `lunas`;
+faktur void/hapus → `batal`; selain itu → `tampil` (+ pg_notify realtime). Tak pernah menulis uang/jurnal.
+
+Uji wajib: (k1) tenant tanpa flag berisi baris jatuh tempo → penjadwal NOL ubah (kontrol merah: abaikan cek flag → MERAH);
+(k2) lunas → `lunas`, bukan `tampil`; (k3) ulang POST = satu baris; (k4) tawaran absen bila flag mati / tanpa due_date; (k5) RLS lintas tenant 0 baris.
+Rollback: matikan flag (perilaku persis lama) · kode dibalik · V529 ROLLBACK (gagal keras bila berisi).
 
 ## 10. Uji wajib (BE)
 
