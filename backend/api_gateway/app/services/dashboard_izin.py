@@ -63,6 +63,8 @@ RUTE_MODUL: Dict[str, Tuple[str, ...]] = {
     "/reconciliation-status": ("purchase_invoice",),
     # saldo kas + piutang + hutang sekaligus -> ketiganya (hak paling sempit)
     "/cash-flow-projection": ("kas_bank", "sales_invoice", "purchase_invoice"),
+    # rute turunan (rincian + horizon): salinan persis izin induknya
+    "/cash-flow-projection/rinci": ("kas_bank", "sales_invoice", "purchase_invoice"),
     "/sales-daily": ("sales_invoice",),
     "/sales-today": ("sales_invoice",),
 }

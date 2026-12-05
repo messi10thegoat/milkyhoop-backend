@@ -6,7 +6,7 @@ Pure Ledger: All financial data queries journal_entries + journal_lines
 """
 from fastapi import APIRouter, HTTPException, Request, Query, Depends
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Literal, Optional
 import logging
 from datetime import datetime, timedelta, date, timezone
 
@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 # dilewati PermissionMiddleware (SKIP_PATTERNS `^/api/dashboard`), jadi tanpa
 # baris ini ia tak punya pagar sama sekali.
 from ..services.kasbank_proyeksi import proyeksi_efektif_aktif
+from ..services import kasbank_proyeksi as PR
+from ..services.galat_berkode import GalatBerkode
 
 router = APIRouter(dependencies=[Depends(require_active_membership)])
 
@@ -1907,25 +1909,7 @@ async def get_cash_flow_projection(request: Request):
             # #10b-3a: hari ini = tanggal bisnis tenant ($2), bukan UTC CURRENT_DATE
             hari_ini = await tanggal_dokumen(conn, tenant_id)
             # 1. Get current kas + bank balance (same as /summary)
-            kas_bank_query = """
-                SELECT
-                    COALESCE(SUM(b.debit_balance - b.credit_balance), 0) as total_balance
-                FROM chart_of_accounts c
-                LEFT JOIN (
-                    SELECT
-                        jl.account_id,
-                        COALESCE(SUM(jl.debit), 0) as debit_balance,
-                        COALESCE(SUM(jl.credit), 0) as credit_balance
-                    FROM journal_lines jl
-                    JOIN journal_entries je ON je.id = jl.journal_id
-                    WHERE je.status = 'POSTED'
-                      {efektif}
-                    GROUP BY jl.account_id
-                ) b ON b.account_id = c.id
-                WHERE c.tenant_id = $1
-                  AND c.account_code LIKE '1-1%'
-                  AND (c.account_code LIKE '1-101%' OR c.account_code LIKE '1-102%')
-            """
+            kas_bank_query = PR.SQL_SALDO
             # G9 (flag gelap kasbank_proyeksi_efektif_v1): saldo awal ikut jurnal EFEKTIF, sama dgn /balance Kas&Bank (is_effective_journal).
             _efektif = "AND is_effective_journal(je.id)" if await proyeksi_efektif_aktif(conn, tenant_id) else ""
             current_balance = await conn.fetchval(kas_bank_query.replace("{efektif}", _efektif), tenant_id) or 0
@@ -1949,56 +1933,7 @@ async def get_cash_flow_projection(request: Request):
 
             # 3. Get expected outflows (AP/bills due in next 7 days)
             # Pure Ledger: expected outflows from journal-based AP outstanding
-            ap_query = """
-                WITH ap_journal_outstanding AS (
-                    SELECT
-                        b.id as bill_id,
-                        b.invoice_number,
-                        b.vendor_name,
-                        b.due_date,
-                        b.status,
-                        b.status_v2,
-                        COALESCE((
-                            SELECT SUM(jl2.credit)
-                            FROM journal_lines jl2
-                            JOIN journal_entries je2 ON je2.id = jl2.journal_id
-                            JOIN chart_of_accounts coa2 ON coa2.id = jl2.account_id
-                            WHERE je2.source_id = b.id
-                              AND je2.source_type = 'BILL'
-                              AND je2.tenant_id = $1
-                              AND je2.status = 'POSTED'
-                              AND coa2.account_code LIKE '2-101%%'
-                        ), 0) as bill_credit,
-                        COALESCE((
-                            SELECT SUM(bpa.amount_applied)
-                            FROM bill_payment_allocations bpa
-                            JOIN bill_payments_v2 bpv2 ON bpv2.id = bpa.payment_id
-                            WHERE bpa.bill_id = b.id
-                              AND bpv2.tenant_id = $1
-                              AND bpv2.status = 'posted'
-                              AND bpv2.journal_id IS NOT NULL
-                        ), 0) as payment_debit,
-                        COALESCE((
-                            SELECT SUM(jl2.debit)
-                            FROM journal_lines jl2
-                            JOIN journal_entries je2 ON je2.id = jl2.journal_id
-                            JOIN chart_of_accounts coa2 ON coa2.id = jl2.account_id
-                            WHERE je2.source_id = b.id
-                              AND je2.source_type = 'ADJUSTMENT'
-                              AND je2.tenant_id = $1
-                              AND je2.status = 'POSTED'
-                              AND coa2.account_code LIKE '2-101%%'
-                        ), 0) as adjustment_debit
-                    FROM bills b
-                    WHERE b.tenant_id = $1
-                      AND b.status_v2 NOT IN ('draft', 'void', 'paid')
-                ),
-                ap_with_outstanding AS (
-                    SELECT *,
-                        (bill_credit - payment_debit - adjustment_debit) as outstanding
-                    FROM ap_journal_outstanding
-                    WHERE (bill_credit - payment_debit - adjustment_debit) > 0
-                )
+            ap_query = PR.SQL_AP_CTE + """
                 SELECT due_date, SUM(outstanding) as expected
                 FROM ap_with_outstanding
                 WHERE due_date BETWEEN $2::date AND $2::date + INTERVAL '7 days'
@@ -2078,6 +2013,25 @@ async def get_cash_flow_projection(request: Request):
         raise HTTPException(
             status_code=500, detail="Failed to get cash flow projection"
         )
+
+
+@router.get(
+    "/cash-flow-projection/rinci",
+    dependencies=[Depends(wajib_baca_rute("/cash-flow-projection/rinci"))],
+)
+async def get_cash_flow_projection_rinci(request: Request, hari: Literal["7", "14", "30", "60", "90"] = Query("30")):
+    """Proyeksi arus kas dengan horizon + rincian dokumen per hari (flag gelap kasbank_proyeksi_rinci_v1). Baca saja.
+    Izin = salinan /cash-flow-projection. Giro menunggu cair tampil sebagai informasi, TIDAK dijumlahkan ke saldo proyeksi."""
+    if not getattr(request.state, "user", None) or not request.state.user.get("tenant_id"):
+        raise HTTPException(status_code=401, detail="Silakan masuk terlebih dahulu.")
+    tenant_id = request.state.user["tenant_id"]
+    pool = await get_db_pool()
+    async with pool.acquire() as conn:
+        if not await PR.rinci_aktif(conn, tenant_id):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Rincian proyeksi arus kas belum diaktifkan untuk usaha ini.")
+        async with conn.transaction(readonly=True):
+            await conn.execute("SET LOCAL statement_timeout = '5000'")
+            return {"success": True, "data": await PR.rinci(conn, tenant_id, await tanggal_dokumen(conn, tenant_id), int(hari))}
 
 
 # ─── Sales Daily Trends ────────────────────────────────────────────────────────

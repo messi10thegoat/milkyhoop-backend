@@ -4,12 +4,11 @@ Dulu ekstensi tak dikenal DIJATUHKAN jadi 'csv' (tool_executor) / dibaca apa ada
 .pdf dibaca sebagai CSV -> UnicodeDecodeError -> 500. Kini ditolak 400 dengan kalimat yang memberi jalan keluar. Satu fungsi dipakai rute impor DAN pemanggil agen."""
 import os
 
-DIDUKUNG = (".csv", ".txt", ".xlsx", ".ofx")
+DIDUKUNG = (".csv", ".txt", ".xlsx", ".ofx", ".qfx")
 PESAN_KHUSUS = {
     ".xls": "Format Excel lama (.xls) belum didukung. Simpan berkas sebagai .xlsx atau CSV lalu unggah lagi.",
     ".pdf": "Impor dari PDF belum didukung di jalur ini. Unduh mutasi dalam format CSV, XLSX, atau OFX dari bank Anda.",
     ".qif": "Format QIF belum didukung. Gunakan CSV, XLSX, atau OFX.",
-    ".qfx": "Format QFX belum didukung. Gunakan berkas OFX, CSV, atau XLSX.",
 }
 
 

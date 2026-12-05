@@ -3788,7 +3788,7 @@ class ToolExecutor:
         if _pesan_fmt:
             return _error("FORMAT_TAK_DIDUKUNG", _pesan_fmt)
         if not config.get("format"):
-            format_map = {".csv": "csv", ".txt": "csv", ".xlsx": "xlsx", ".ofx": "ofx"}
+            format_map = {".csv": "csv", ".txt": "csv", ".xlsx": "xlsx", ".ofx": "ofx", ".qfx": "ofx"}
             config["format"] = format_map.get(ext, "csv")
 
         try:

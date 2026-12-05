@@ -793,7 +793,7 @@ async def import_statement(
                 file_format = "csv"
             elif filename.endswith((".xlsx", ".xls")):
                 file_format = "xlsx"
-            elif filename.endswith(".ofx"):
+            elif filename.endswith((".ofx", ".qfx")):  # QFX = OFX milik Quicken (pembaca sama, ikut Bank Feed)
                 file_format = "ofx"
             else:
                 file_format = "csv"

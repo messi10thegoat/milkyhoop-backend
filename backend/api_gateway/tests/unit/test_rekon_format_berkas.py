@@ -10,14 +10,14 @@ APP = pathlib.Path(__file__).resolve().parents[2] / "app"
 
 
 def test_didukung_lolos_termasuk_huruf_besar_dan_tanpa_ekstensi():
-    for n in ("mutasi.csv", "MUTASI.CSV", "a.xlsx", "x.ofx", "catatan.txt", "tanpa-ekstensi", "", None, "  b.Csv  "):
+    for n in ("mutasi.csv", "MUTASI.CSV", "a.xlsx", "x.ofx", "x.QFX", "catatan.txt", "tanpa-ekstensi", "", None, "  b.Csv  "):
         assert FB.ditolak(n) is None, n
 
 
 def test_ditolak_dengan_jalan_keluar():
     assert "xlsx" in FB.ditolak("lama.xls") and ".xls" in FB.ditolak("lama.xls")
     assert "PDF" in FB.ditolak("estatement.pdf") and "CSV" in FB.ditolak("estatement.pdf")
-    for n, k in (("a.qif", "QIF"), ("a.qfx", "QFX"), ("a.zip", ".zip"), ("a.docx", ".docx"), ("tar.gz", ".gz")):
+    for n, k in (("a.qif", "QIF"), ("a.zip", ".zip"), ("a.docx", ".docx"), ("tar.gz", ".gz")):
         assert k in FB.ditolak(n), n
 
 
