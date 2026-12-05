@@ -15,6 +15,7 @@ from decimal import Decimal
 from ..services import teks_galat as tg
 from ..services import kasbank_tulis as KT
 from ..services import jurnal_daftar as JD  # standar SO (7 Nov): satu penentu kunci aksi/teks posisi/aksi tersedia
+from ..services import jurnal_draf as JDR
 from ..utils.idempotency import ambil_replay_klien, hash_payload, kunci_idempotensi_klien, simpan_replay_klien
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.journals import (
@@ -388,7 +389,7 @@ async def get_journal(request: Request, journal_id: UUID):
             je_row = await conn.fetchrow(
                 f"""
                 SELECT je.*, fp.period_name, jb.d AS baris_debit, jb.k AS baris_kredit,
-                       rb.journal_number AS nomor_pembalik, ro.journal_number AS nomor_asal,
+                       rb.journal_number AS nomor_pembalik, ro.journal_number AS nomor_asal, rb.reversal_reason AS alasan_pembalik,
                        (SELECT p.status FROM fiscal_periods p WHERE p.tenant_id = je.tenant_id
                          AND je.journal_date BETWEEN p.start_date AND p.end_date ORDER BY p.start_date DESC LIMIT 1) AS status_periode
                 FROM journal_entries je
@@ -462,6 +463,8 @@ async def get_journal(request: Request, journal_id: UUID):
                     if je_row["status"] == "POSTED"
                     else None,
                     posted_by=None,
+                    reversed_at=je_row.get("reversed_at") if je_row["reversed_by_id"] else None,
+                    reversal_reason=je_row.get("alasan_pembalik") or je_row.get("reversal_reason"),
                     aksi_semua=JD.aksi_semua(je_row),
                     position_text=JD.position_text(je_row),
                     aksi_tersedia=JD.aksi_tersedia(je_row, je_row["status_periode"] in ("CLOSED", "LOCKED")),
@@ -473,6 +476,47 @@ async def get_journal(request: Request, journal_id: UUID):
     except Exception as e:
         logger.error(f"Get journal error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to get journal")
+
+
+@router.get("/{journal_id}/history")
+async def get_journal_history(request: Request, journal_id: UUID, limit: int = Query(200, ge=1, le=500)):
+    """Riwayat jurnal, bentuk SAMA dgn /sales-orders/{id}/history (services/jurnal_draf)."""
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        data = await JDR.riwayat(conn, ctx["tenant_id"], journal_id, limit)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Jurnal tidak ditemukan.")
+    return {"success": True, "data": data}
+
+
+@router.get("/{journal_id}/documents")
+async def get_journal_documents(request: Request, journal_id: UUID):
+    """Bundel dokumen {anchor, default, groups}: jurnal ini + jurnal asal/pembaliknya."""
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        data = await JDR.dokumen(conn, ctx["tenant_id"], journal_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Jurnal tidak ditemukan.")
+    return {"success": True, "data": data}
+
+
+@router.put("/{journal_id}", response_model=JournalDetailResponse)
+async def update_draft_journal(request: Request, journal_id: UUID, body: CreateJournalRequest):
+    """BUG-526: ubah jurnal MANUAL berstatus DRAFT (nomor tetap, tetap draf). Terposting → 409; koreksi lewat /reverse."""
+    try:
+        ctx = get_user_context(request)
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await JDR.ubah(conn, ctx, journal_id, body)
+        return await get_journal(request, journal_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Update draft journal error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Gagal menyimpan jurnal.")
 
 
 # =============================================================================

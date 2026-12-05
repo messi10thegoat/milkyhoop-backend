@@ -520,6 +520,8 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/journals/reclassify-bill-inventory$", ["POST"], "journal", "C"),
     (r"^/api/journals/reclassify-bill-cogs-class$", ["POST"], "journal", "C"),  # RECLASS-COGS-CLASS 30 Okt 2026 (+ OWNER di handler)
     (r"^/api/journals/[^/]+$", ["GET"], "journal", "R"),
+    (r"^/api/journals/[^/]+$", ["PUT"], "journal", "C"),                    # ubah DRAF (BUG-526): salinan persis POST /api/journals (butir 6)
+    (r"^/api/journals/[^/]+/(history|documents)$", ["GET"], "journal", "R"),  # salinan GET /api/journals/{id}
     (r"^/api/journals/[^/]+/post$", ["POST"], "journal", "P"),
     (r"^/api/journals/[^/]+/reverse$", ["POST"], "journal", "V"),
     # =========================================================================

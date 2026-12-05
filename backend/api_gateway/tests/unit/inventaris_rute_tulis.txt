@@ -64,6 +64,7 @@ DELETE /api/items/categories
 DELETE /api/items/{item_id}
 DELETE /api/items/{item_id}/image
 DELETE /api/journals/{journal_id}
+PUT /api/journals/{journal_id}
 DELETE /api/onboarding/conversation/{session_id}
 DELETE /api/pay-groups/{group_id}
 DELETE /api/price-lists/{price_list_id}

@@ -77,7 +77,7 @@ def test_alasan_balik_satu_penentu_dan_dipakai_router():
 
 def test_aksi_tersedia_bentuk_bersama():
     a = JD.aksi_tersedia(_j(status="DRAFT"))
-    assert list(a) == ["posting", "hapus", "balik"]
+    assert list(a) == ["posting", "hapus", "balik", "ubah"]
     for v in a.values():
         AksiTersedia.model_validate(v)
     assert a["posting"] == {"tersedia": True, "alasan": None} and a["hapus"]["tersedia"] and not a["balik"]["tersedia"]

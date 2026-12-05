@@ -145,6 +145,8 @@ class JournalResponse(BaseModel):
     created_at: datetime
     posted_at: Optional[datetime] = None
     posted_by: Optional[str] = None
+    reversed_at: Optional[datetime] = None          # jurnal ini sudah dibalik: kapan
+    reversal_reason: Optional[str] = None           # alasan pembalikan (milik pembaliknya, atau milik jurnal ini bila ia pembalik)
     # Standar SO (7 Nov 2026): teks posisi + kunci aksi + aksi tersedia dari server (services/jurnal_daftar)
     position_text: Optional[str] = None
     aksi_semua: List[str] = []
