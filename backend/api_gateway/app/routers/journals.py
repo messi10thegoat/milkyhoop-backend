@@ -432,10 +432,14 @@ async def get_journal(request: Request, journal_id: UUID):
                 for line in lines
             ]
 
+            asal = await JD.dokumen_asal(conn, ctx["tenant_id"], je_row["source_type"], je_row["source_id"])
+            je_row = {**dict(je_row), "dokumen_asal": asal}
+
             return {
                 "success": True,
                 "data": JournalResponse(
                     id=str(je_row["id"]),
+                    dokumen_asal=asal,
                     journal_number=je_row["journal_number"],
                     entry_date=je_row["journal_date"],
                     period_id=str(je_row["period_id"]) if je_row["period_id"] else None,
@@ -801,7 +805,8 @@ async def reverse_journal(
                 raise HTTPException(status_code=404, detail="Journal not found")
 
             # SATU penentu dengan aksi_tersedia.balik (kalimat sama); sudah dibalik = 409, lainnya 400
-            alasan = JD.alasan_tak_bisa_balik(dict(journal))
+            asal = await JD.dokumen_asal(conn, ctx["tenant_id"], journal["source_type"], journal["source_id"])
+            alasan = JD.alasan_tak_bisa_balik({**dict(journal), "dokumen_asal": asal})
             if alasan:
                 raise HTTPException(status_code=409 if journal["reversed_by_id"] else 400, detail=alasan)
 
@@ -856,7 +861,7 @@ async def reverse_journal(
                     """SELECT je.status, je.reversed_by_id, je.reversal_of_id, je.source_type, rb.journal_number AS nomor_pembalik
                        FROM journal_entries je LEFT JOIN journal_entries rb ON rb.id = je.reversed_by_id AND rb.tenant_id = je.tenant_id
                        WHERE je.id = $1 AND je.tenant_id = $2 FOR UPDATE OF je""", journal_id, ctx["tenant_id"])
-                alasan = JD.alasan_tak_bisa_balik(dict(kini))
+                alasan = JD.alasan_tak_bisa_balik({**dict(kini), "dokumen_asal": asal})
                 if alasan:
                     raise HTTPException(status_code=409 if kini["reversed_by_id"] else 400, detail=alasan)
 

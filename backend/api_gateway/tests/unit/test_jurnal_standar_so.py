@@ -68,7 +68,7 @@ def test_alasan_balik_satu_penentu_dan_dipakai_router():
     assert JD.alasan_tak_bisa_balik(_j()) is None
     assert JD.alasan_tak_bisa_balik(_j(reversed_by_id="x", nomor_pembalik="JV-1")) == "Jurnal sudah dibalik oleh JV-1."
     assert "pembalikan atas pembalikan" in JD.alasan_tak_bisa_balik(_j(reversal_of_id="x"))
-    assert JD.alasan_tak_bisa_balik(_j(source_type="INVOICE")).endswith("batalkan fakturnya (void invoice).")
+    assert JD.alasan_tak_bisa_balik(_j(source_type="INVOICE")) == "Jurnal faktur penjualan — batalkan lewat Penjualan."
     assert JD.alasan_tak_bisa_balik(_j(status="DRAFT")).startswith("Jurnal draf")
     src = inspect.getsource(RJ.reverse_journal)
     assert src.count("JD.alasan_tak_bisa_balik(") == 2      # sebelum DAN sesudah lock

@@ -117,6 +117,14 @@ class JournalLineResponse(BaseModel):
     credit: Decimal
 
 
+class DokumenAsal(BaseModel):
+    """Dokumen pemilik jurnal (penggajian/faktur/biaya) untuk ditautkan FE."""
+    jenis: str
+    id: str
+    nomor: str
+    url: str
+
+
 class JournalResponse(BaseModel):
     """Response for single journal entry."""
 
@@ -151,6 +159,7 @@ class JournalResponse(BaseModel):
     position_text: Optional[str] = None
     aksi_semua: List[str] = []
     aksi_tersedia: Optional[AksiTersediaPeta] = None
+    dokumen_asal: Optional[DokumenAsal] = None
 
 
 class JournalListItem(BaseModel):
