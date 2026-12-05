@@ -32,6 +32,7 @@ from decimal import Decimal
 
 from ..services import teks_galat as tg
 from ..services import kasbank_daftar as KD
+from ..services import kasbank_aksi_daftar as KAD
 from ..services import bankfeed_daftar as BFD       # BF-1e: perlu_ditinjau per rekening
 from ..services import kasbank_ringkas as KR
 from ..services import kasbank_riwayat as KRW
@@ -312,7 +313,9 @@ async def ringkasan_kas_bank(request: Request):
                                 + " FROM bank_accounts ba WHERE ba.tenant_id = $1" + AR.saring(izin_rek, "ba.id", 2),
                                 ctx["tenant_id"], *([list(izin_rek)] if izin_rek is not None else []))
         data = KR.ringkasan(baris, await tanggal_dokumen(conn, ctx["tenant_id"]))
-        return {"success": True, "data": {**data, **{f"{x}_count": int(k[f"{x}_count"]) for x in KD.SEMUA_KUNCI_REKENING}}}
+        aksi = await KAD.aksi_daftar(conn, ctx["tenant_id"], request.state.user)
+        return {"success": True, "data": {**data, **{f"{x}_count": int(k[f"{x}_count"]) for x in KD.SEMUA_KUNCI_REKENING},
+                                          "aksi_tersedia": aksi}}
 
 
 @router.get("/tanpa-rekening")
