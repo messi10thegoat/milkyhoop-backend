@@ -210,6 +210,7 @@ async def calculate_employee_slip(
     ytd_data: Optional[dict] = None,
     piece_lines: Optional[List[dict]] = None,
     ter_year: Optional[int] = None,
+    pmk168: bool = False,
 ) -> Dict[str, Any]:
     """Calculate a single employee's payroll slip. ter_year (BG-5, flag gaji_validasi_v1): tahun TER dari periode + galat bila tabelnya kosong; None = lama (2024 tetap)."""
 
@@ -375,81 +376,6 @@ async def calculate_employee_slip(
             }
         )
 
-    # PPh 21
-    if period_month <= 11:
-        if ter_year is not None:
-            from .payroll_validasi import tolak_bila_ter_kosong
-            await tolak_bila_ter_kosong(conn, ter_year)
-        ter_rate = await lookup_ter_rate(
-            conn, employee.get("ptkp_status", "TK0"), gross, **({"year": ter_year} if ter_year is not None else {})
-        )
-        pph21 = round2(gross * ter_rate)
-    else:
-        ytd = ytd_data or {}
-        annual_gross = d(ytd.get("gross_ytd", 0)) + gross
-        biaya_jabatan = min(annual_gross * Decimal("0.05"), Decimal("6000000"))
-        iuran_pensiun = d(ytd.get("jp_ee_ytd", 0)) + bpjs_jp_ee
-        neto = annual_gross - biaya_jabatan - iuran_pensiun
-        ptkp = await get_ptkp_amount(conn, employee.get("ptkp_status", "TK0"))
-        pkp = max(neto - ptkp, Decimal("0"))
-        pph21_annual = await calc_pasal17(conn, pkp)
-        pph21 = max(pph21_annual - d(ytd.get("pph21_ytd", 0)), Decimal("0"))
-        pph21 = round2(pph21)
-
-    tax_method = employee.get("tax_method", "gross")
-    if tax_method == "nett":
-        pph21_deduction = Decimal("0")
-        employer_pph21 = pph21
-    else:
-        pph21_deduction = pph21
-        employer_pph21 = Decimal("0")
-
-    if pph21_deduction > 0:
-        deductions.append(
-            {
-                "component_id": None,
-                "component_name": "PPh 21",
-                "component_type": "deduction",
-                "component_category": "pph21",
-                "amount": float(pph21_deduction),
-                "is_taxable": False,
-                "sort_order": 110,
-            }
-        )
-
-    # Salary-config DEDUCTION components (e.g. kasbon / uang muka installment). The amount is
-    # per-run via variable_inputs -- the owner types how much to deduct THIS run in the same
-    # per-employee structure as days_worked/overtime_hours -- falling back to the configured
-    # esc.amount for a standing installment. amount <= 0 -> not deducted this run (optional,
-    # not fail-loud like a daily earning). The component KEEPS its own category (e.g. 'kasbon')
-    # so post_payroll routes it to the employee-advance ledger (Cr EMPLOYEE_ADVANCE, FIFO).
-    # calculate DELETE-rebuilds the slip lines, so recompute REPLACES this line, never doubles.
-    for cfg in salary_config:
-        comp = components_map.get(str(cfg["component_id"]))
-        if not comp or comp["type"] != "deduction":
-            continue
-        vi = variable_inputs.get(str(comp["id"]), {}) if isinstance(variable_inputs, dict) else {}
-        amount = d(vi["amount"]) if vi.get("amount") is not None else d(cfg["amount"])
-        amount = round2(amount)
-        if amount <= 0:
-            continue
-        deductions.append(
-            {
-                "component_id": str(comp["id"]),
-                "component_name": comp["name"],
-                "component_type": "deduction",
-                "component_category": comp["category"],
-                "amount": float(amount),
-                "quantity": None,
-                "rate": None,
-                "is_taxable": comp["is_taxable"],
-                "sort_order": comp["sort_order"],
-            }
-        )
-
-    total_deductions = round2(sum(d(dd["amount"]) for dd in deductions))
-    net = round2(gross - total_deductions)
-
     # Employer costs
     employer_costs = []
     bpjs_er_total = Decimal("0")
@@ -524,7 +450,92 @@ async def calculate_employee_slip(
         }
     )
 
-    if employer_pph21 > 0:
+    # PPh 21
+    if pmk168:  # PP 58 + PMK 168 (flag gaji_pph21_pmk168_v1)
+        from . import payroll_pph168 as P168
+        bruto_pajak = gross + sum(d(ec["amount"]) for ec in employer_costs if ec["component_category"] in P168.PREMI_BRUTO)
+        if P168.masa_terakhir(employee.get("resign_date"), period_start, period_end):
+            pph21 = await P168.pph_masa_terakhir(conn, tenant_id, employee, period_start, bruto_pajak, bpjs_jp_ee + bpjs_jht_ee)
+        else:
+            if ter_year is not None:
+                from .payroll_validasi import tolak_bila_ter_kosong
+                await tolak_bila_ter_kosong(conn, ter_year)
+            pph21 = await P168.pph_ter(conn, employee.get("ptkp_status", "TK0"), bruto_pajak, ter_year or 2024)
+    elif period_month <= 11:
+        if ter_year is not None:
+            from .payroll_validasi import tolak_bila_ter_kosong
+            await tolak_bila_ter_kosong(conn, ter_year)
+        ter_rate = await lookup_ter_rate(
+            conn, employee.get("ptkp_status", "TK0"), gross, **({"year": ter_year} if ter_year is not None else {})
+        )
+        pph21 = round2(gross * ter_rate)
+    else:
+        ytd = ytd_data or {}
+        annual_gross = d(ytd.get("gross_ytd", 0)) + gross
+        biaya_jabatan = min(annual_gross * Decimal("0.05"), Decimal("6000000"))
+        iuran_pensiun = d(ytd.get("jp_ee_ytd", 0)) + bpjs_jp_ee
+        neto = annual_gross - biaya_jabatan - iuran_pensiun
+        ptkp = await get_ptkp_amount(conn, employee.get("ptkp_status", "TK0"))
+        pkp = max(neto - ptkp, Decimal("0"))
+        pph21_annual = await calc_pasal17(conn, pkp)
+        pph21 = max(pph21_annual - d(ytd.get("pph21_ytd", 0)), Decimal("0"))
+        pph21 = round2(pph21)
+
+    tax_method = employee.get("tax_method", "gross")
+    if tax_method == "nett":
+        pph21_deduction = Decimal("0")
+        employer_pph21 = pph21
+    else:
+        pph21_deduction = pph21
+        employer_pph21 = Decimal("0")
+
+    if pph21_deduction != 0:  # negatif hanya mungkin pada pmk168 (pengembalian)
+        deductions.append(
+            {
+                "component_id": None,
+                "component_name": "PPh 21" if pph21_deduction > 0 else "Pengembalian PPh 21",
+                "component_type": "deduction",
+                "component_category": "pph21",
+                "amount": float(pph21_deduction),
+                "is_taxable": False,
+                "sort_order": 110,
+            }
+        )
+
+    # Salary-config DEDUCTION components (e.g. kasbon / uang muka installment). The amount is
+    # per-run via variable_inputs -- the owner types how much to deduct THIS run in the same
+    # per-employee structure as days_worked/overtime_hours -- falling back to the configured
+    # esc.amount for a standing installment. amount <= 0 -> not deducted this run (optional,
+    # not fail-loud like a daily earning). The component KEEPS its own category (e.g. 'kasbon')
+    # so post_payroll routes it to the employee-advance ledger (Cr EMPLOYEE_ADVANCE, FIFO).
+    # calculate DELETE-rebuilds the slip lines, so recompute REPLACES this line, never doubles.
+    for cfg in salary_config:
+        comp = components_map.get(str(cfg["component_id"]))
+        if not comp or comp["type"] != "deduction":
+            continue
+        vi = variable_inputs.get(str(comp["id"]), {}) if isinstance(variable_inputs, dict) else {}
+        amount = d(vi["amount"]) if vi.get("amount") is not None else d(cfg["amount"])
+        amount = round2(amount)
+        if amount <= 0:
+            continue
+        deductions.append(
+            {
+                "component_id": str(comp["id"]),
+                "component_name": comp["name"],
+                "component_type": "deduction",
+                "component_category": comp["category"],
+                "amount": float(amount),
+                "quantity": None,
+                "rate": None,
+                "is_taxable": comp["is_taxable"],
+                "sort_order": comp["sort_order"],
+            }
+        )
+
+    total_deductions = round2(sum(d(dd["amount"]) for dd in deductions))
+    net = round2(gross - total_deductions)
+
+    if employer_pph21 != 0:
         employer_costs.append(
             {
                 "component_name": "PPh 21 (Perusahaan)",

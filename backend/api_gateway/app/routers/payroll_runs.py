@@ -730,6 +730,8 @@ async def calculate_payroll(request: Request, run_id: UUID):
         bg2 = await BG2.aktif(conn, ctx["tenant_id"])
         from ..services import payroll_validasi as VAL  # BG-5 (flag gaji_validasi_v1): tahun TER dari periode + galat bila tabel kosong
         bg35 = await VAL.aktif(conn, ctx["tenant_id"])
+        from ..services import payroll_pph168 as P168  # PP 58 + PMK 168 (flag gaji_pph21_pmk168_v1)
+        pmk168 = await P168.aktif(conn, ctx["tenant_id"])
         negatif = []
         async with conn.transaction():
             # Clear existing slip lines
@@ -838,6 +840,7 @@ async def calculate_payroll(request: Request, run_id: UUID):
                         ytd,
                         [dict(p) for p in piece_lines],
                         ter_year=period_start.year if bg35 else None,
+                        pmk168=pmk168,
                     )
                 except PayrollInputError as e:
                     raise HTTPException(
@@ -1266,12 +1269,16 @@ async def post_payroll(request: Request, run_id: UUID):
             total_debit = total_earnings + total_bpjs_er
             total_credit = total_debit  # balanced
 
-            if total_pph21_er > 0:
+            if total_pph21_er != 0:
                 coa_beban_pph = await resolve_account_id_by_role(
                     conn, ctx["tenant_id"], AccountRole.PPH21_ER_EXPENSE
                 )
-                total_debit += total_pph21_er
-                total_credit += total_pph21_er
+                total_debit += max(total_pph21_er, 0)
+                total_credit += max(total_pph21_er, 0)
+            # Lebih potong PPh 21 (pmk168): netto negatif -> Utang PPh 21 DIDEBIT; porsi perusahaan negatif -> Beban PPh dikredit.
+            total_pph21_balik = max(-(total_pph21_ee + total_pph21_er), 0)
+            total_debit += total_pph21_balik
+            total_credit += total_pph21_balik
 
             # Law 20: DRAFT journal
             journal_number = f"JV-PAY-{run['payroll_number']}"
@@ -1322,6 +1329,21 @@ async def post_payroll(request: Request, run_id: UUID):
                     line_num,
                     coa_beban_pph,
                     float(total_pph21_er),
+                )
+                line_num += 1
+
+            if total_pph21_er < 0:
+                await conn.execute(
+                    """INSERT INTO journal_lines (journal_id, line_number, account_id, debit, credit, memo)
+                       VALUES ($1, $2, $3, 0, $4, 'Pengembalian PPh 21 Perusahaan')""",
+                    str(journal_id), line_num, coa_beban_pph, float(-total_pph21_er),
+                )
+                line_num += 1
+            if total_pph21_ee + total_pph21_er < 0:
+                await conn.execute(
+                    """INSERT INTO journal_lines (journal_id, line_number, account_id, debit, credit, memo)
+                       VALUES ($1, $2, $3, $4, 0, 'Lebih potong PPh 21')""",
+                    str(journal_id), line_num, coa_hutang_pph, float(-(total_pph21_ee + total_pph21_er)),
                 )
                 line_num += 1
 
@@ -1467,7 +1489,7 @@ async def post_payroll(request: Request, run_id: UUID):
             pph_slips = await conn.fetch(
                 """SELECT employee_id, SUM(amount) as pph_amount
                    FROM payroll_slip_lines
-                   WHERE payroll_id = $1 AND component_category = 'pph21' AND amount > 0
+                   WHERE payroll_id = $1 AND component_category = 'pph21' AND amount <> 0
                    GROUP BY employee_id""",
                 run_id,
             )
