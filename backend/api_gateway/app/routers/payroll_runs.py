@@ -12,6 +12,7 @@ import logging
 import asyncpg
 
 from ..services import teks_galat as tg
+from ..services import payroll_run_aksi as RA
 from ..services.payroll_status_bayar import peta_status as peta_status_bayar
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.payroll import (
@@ -1498,7 +1499,49 @@ async def post_payroll(request: Request, run_id: UUID):
                         emp_npwp,
                     )
 
+            if getattr(request.state, "pratinjau_terbit", False):  # POST /post/preview: batalkan SEMUA tulisan di atas
+                await RA.lempar_pratinjau(conn, ctx["tenant_id"], journal_id)
+
         return {"success": True, "message": "Posted", "journal_id": str(journal_id)}
+
+
+@router.post("/{run_id}/post/preview")
+async def preview_post_payroll(request: Request, run_id: UUID):
+    """Pratinjau jurnal terbit (flag gelap gaji_run_aksi_v1): jalur tulis post_payroll YANG SAMA di transaksi yang
+    selalu dibatalkan; galat = galat terbit yang sama."""
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not await RA.aktif(conn, ctx["tenant_id"]):
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+    request.state.pratinjau_terbit = True
+    try:
+        await post_payroll(request, run_id)
+    except RA.HasilPratinjau as h:
+        return {"success": True, "data": h.data}
+    raise RuntimeError("pratinjau terbit tidak membatalkan transaksi")
+
+
+@router.delete("/{run_id}")
+async def delete_payroll_run(request: Request, run_id: UUID):
+    """Hapus run yang BELUM terbit (flag gelap gaji_run_aksi_v1)."""
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not await RA.aktif(conn, ctx["tenant_id"]):
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+        if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
+            raise HTTPException(status_code=404, detail="Payroll run not found")
+        async with conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"PAYROLL:{run_id}")
+            run = await conn.fetchrow(
+                "SELECT * FROM payroll_runs WHERE id = $1 AND tenant_id = $2 FOR UPDATE", run_id, ctx["tenant_id"])
+            if not run:
+                raise HTTPException(404, detail="Payroll run not found")
+            await RA.hapus(conn, ctx["tenant_id"], run)
+        logger.info("payroll run dihapus tenant=%s run=%s nomor=%s user=%s", ctx["tenant_id"], run_id,
+                    run["payroll_number"], ctx.get("user_id"))
+        return {"success": True, "message": "Penggajian dihapus"}
 
 
 # ========== WORKFLOW: VOID ==========
