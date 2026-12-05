@@ -622,3 +622,25 @@ def test_riwayat_sj_stok_rupiah_baku(monkeypatch):
     monkeypatch.setattr(S, "catat_riwayat", riwayat)
     jalan(S.tulis(Konek(rows=_stok_rows(10), flag_stok=True), ctx(), SO, S.SJSOIn()))
     assert len(teks) == 1 and "barang terkirim Rp 500.000)" in teks[0], teks
+
+
+# ---- BUG-524 (5 Des 2026): pratinjau Surat Jalan dari pesanan membawa penanda gudang yang sama dengan /fulfill/preview
+def _pratinjau(c, body=None):
+    from app.routers import sj_so as RT
+    return RT._bentuk(jalan(S.rencana(c, ctx(), SO, body or S.SJSOIn())))
+
+
+def test_bug524_sj_semua_non_stok_tanpa_gudang_ditandai():
+    d = _pratinjau(Konek(rows=[baris(L1, P1, 10)]))
+    assert d["ok"] and d["warehouse"] is None and d["butuh_gudang"] is False and d["lokasi_text"] == "Tanpa gudang · barang non-stok"
+    assert d["payload"]["warehouse_id"] is None
+
+
+def test_bug524_sj_ada_barang_stok_tetap_butuh_gudang():
+    d = _pratinjau(Konek(rows=[baris(L1, P1, 10), baris(L2, P2, 5, stok=True, desc="Kaos")], flag_stok=True))
+    assert d["warehouse"] and d["butuh_gudang"] is True and d["lokasi_text"] is None
+
+
+def test_bug524_sj_tanpa_baris_tak_diklaim_non_stok():
+    d = _pratinjau(Konek(rows=[baris(L1, P1, 10)], terkirim={L1: Decimal("10")}))
+    assert not d["ok"] and d["butuh_gudang"] is True and d["lokasi_text"] is None

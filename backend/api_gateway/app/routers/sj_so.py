@@ -57,6 +57,8 @@ def _bentuk(r: dict) -> dict:
         "sales_order": {"id": str(so["id"]), "number": so["order_number"], "status": so["status"]},
         "fulfillment_date": r["fulfillment_date"].isoformat(),
         "warehouse": r.get("warehouse"),
+        "butuh_gudang": r.get("butuh_gudang", True),
+        "lokasi_text": r.get("lokasi_text"),
         "total_value": _f(r.get("total_value", Decimal("0"))),
         "notes": r["notes"],
         "serah": r["serah"] and {"metode": r["serah"]["metode"], "kirim_ke": r["serah"]["kirim_ke"],

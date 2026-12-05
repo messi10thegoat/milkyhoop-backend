@@ -36,6 +36,7 @@ from . import stok_baris as SB  # terbit-pratinjau-1: penentu stok gudang SATU
 from . import teks_galat as tg  # QTY-DASAR R2: kalimat stok bersatuan bukan dasar
 from .role_resolver import AccountRole, resolve_account_id_by_role
 from .so_riwayat import catat_riwayat
+from .so_pengiriman import penanda_gudang  # BUG-524: penanda gudang SATU dengan pratinjau kirim SO
 from ..utils.tanggal_tenant import tanggal_dokumen
 
 FLAG = "pengiriman_sebelum_faktur"
@@ -348,6 +349,7 @@ async def rencana(conn, ctx: dict, so_id, body: SJSOIn, kunci: bool = False) -> 
     return {"so": so, "blocks": blocks, "lines": lines, "dilewati": dilewati, "fulfillment_date": tgl,
             "warehouse": ({"id": str(gudang["id"]), "name": gudang["name"], "source": sumber_gudang,
                            "source_label": LABEL_SUMBER_GUDANG[sumber_gudang]} if gudang else None),
+            **penanda_gudang(bool(diminta) and not ada_stok),   # BUG-524: sama dengan /fulfill/preview (warehouse null disengaja)
             "total_value": total_nilai,
             "serah": serah, "serah_aktif": flag, "notes": body.notes,
             "payload": {"items": [{"sales_order_item_id": l["sales_order_item_id"], "quantity": str(l["quantity"]),
