@@ -440,6 +440,50 @@ async def login_mfa(body: LoginMfaRequest, http_request: Request):
         await auth_client.disconnect()
 
 
+class LupaSandiRequest(BaseModel):
+    email: str
+
+
+class AturUlangSandiRequest(BaseModel):
+    token: str
+    password: str
+
+
+@router.post("/forgot-password", response_model=AuthResponse)
+async def lupa_sandi(body: LupaSandiRequest, http_request: Request):
+    """Minta tautan atur ulang sandi (flag reset_sandi_v1). Jawaban SAMA untuk email ada/tidak (tanpa orakel akun)."""
+    from ..services import reset_sandi as RS
+    from ..services.email_service import FRONTEND_URL, EmailDeliveryUnavailable, send_password_reset_email
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        hasil = await RS.buat_token(conn, body.email, get_client_ip(http_request))
+    if hasil:
+        email, tok = hasil
+        try:
+            await send_password_reset_email(email, f"{FRONTEND_URL}/reset-sandi?token={tok}")
+        except EmailDeliveryUnavailable as e:
+            logger.error(f"reset sandi: email gagal ({type(e).__name__})")   # jawaban tetap sama: tanpa orakel
+        await log_auth_event(event_type=AuditEventType.PASSWORD_RESET,
+                             ip_address=get_client_ip(http_request), user_agent=http_request.headers.get("user-agent"), success=True,
+                             metadata={"aksi": "minta_reset_sandi", "email": email})
+    return AuthResponse(success=True, message=RS.PESAN_UMUM)
+
+
+@router.post("/reset-password", response_model=AuthResponse)
+async def atur_ulang_sandi(body: AturUlangSandiRequest, http_request: Request):
+    """Pakai token dari email -> sandi baru; semua sesi & refresh token dicabut; kunci login akun dibersihkan."""
+    from ..services import reset_sandi as RS
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        user_id, email = await RS.atur_ulang(conn, body.token, body.password)
+    session_manager.revoke_all(user_id)
+    await KLA.berhasil(email)
+    await log_auth_event(event_type=AuditEventType.PASSWORD_RESET,
+                         user_id=user_id, ip_address=get_client_ip(http_request), user_agent=http_request.headers.get("user-agent"),
+                         success=True, metadata={"aksi": "reset_sandi_selesai"})
+    return AuthResponse(success=True, message="Sandi berhasil diubah. Silakan masuk dengan sandi baru.")
+
+
 @router.post("/validate", response_model=AuthResponse)
 async def validate_token(request: ValidateTokenRequest):
     """Token validation endpoint"""

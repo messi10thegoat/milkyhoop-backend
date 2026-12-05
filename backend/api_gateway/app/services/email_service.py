@@ -248,3 +248,27 @@ async def send_invitation_email(email: str, invite_link: str, role_name: str = N
     except Exception as e:
         logger.error(f"Gagal mengirim email undangan ke {email}: {e}")
         raise EmailDeliveryUnavailable(f"Layanan email menolak permintaan: {e}")
+
+
+async def send_password_reset_email(email: str, reset_link: str) -> str:
+    """Email tautan reset sandi (berlaku 30 mnt, sekali pakai). Melempar EmailDeliveryUnavailable seperti email lain."""
+    try:
+        import resend
+        resend.api_key = RESEND_API_KEY
+        if not RESEND_API_KEY:
+            raise EmailDeliveryUnavailable("RESEND_API_KEY tidak terpasang — email reset sandi tidak dapat dikirim.")
+        html_content = f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #1A1A1A;">
+  <h1 style="font-size: 24px; font-weight: 700; text-align: center;">MilkyHoop</h1>
+  <h2 style="font-size: 20px; font-weight: 600;">Atur ulang sandi</h2>
+  <p style="font-size: 15px; color: #4A4A4A; line-height: 1.5;">Ada permintaan mengatur ulang sandi akun ini. Klik tombol di bawah untuk membuat sandi baru.</p>
+  <div style="text-align: center; margin: 24px 0;"><a href="{reset_link}" style="display: inline-block; background: #1A1A1A; color: #FFFFFF; padding: 14px 32px; border-radius: 8px; text-decoration: none;">Buat Sandi Baru</a></div>
+  <p style="font-size: 13px; color: #9A9A9A; line-height: 1.5;">Tautan berlaku 30 menit dan hanya bisa dipakai sekali. Bila Anda tidak meminta ini, abaikan email ini — sandi Anda tidak berubah.</p>
+</body></html>"""
+        r = resend.Emails.send({"from": FROM_EMAIL, "to": email, "subject": "Atur Ulang Sandi — MilkyHoop", "html": html_content})
+        return r.get("id") if isinstance(r, dict) else getattr(r, "id", None)
+    except EmailDeliveryUnavailable:
+        raise
+    except Exception as e:
+        logger.error(f"Gagal mengirim email reset sandi: {type(e).__name__}")
+        raise EmailDeliveryUnavailable(f"Layanan email menolak permintaan: {e}")
