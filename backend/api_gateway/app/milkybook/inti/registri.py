@@ -104,6 +104,8 @@ class Tool:
     # Setuju sukses; paket WAJIB memeriksa status dokumen di server (DRAF tanpa jurnal) sebelum menghapus lewat rute hapus yang sama.
     urungkan: Optional[Callable] = None
     urungkan_detik: int = 8
+    # medan OPSIONAL yang tak pernah memblok: bentuk salah = medan DIBUANG (bukan "Masukan tidak sah"); mis. nota_terbaca v5 §13.
+    medan_lunak: tuple = ()
 
     def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
         f = set(fitur or ())

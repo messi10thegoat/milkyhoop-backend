@@ -1228,6 +1228,9 @@ class Putaran:
         if t is None:
             return "Tool tidak tersedia untuk pengguna ini (izin atau fitur belum aktif).", True, write_dipakai
         c.masukan = buang_null(c.masukan)
+        for m in t.medan_lunak:
+            if m in c.masukan and _validasi(t.skema["properties"][m], c.masukan[m], m):
+                c.masukan = {k: v for k, v in c.masukan.items() if k != m}
         e = _validasi(t.skema, c.masukan, "masukan")
         if e:
             return f"Masukan tidak sah: {e}", True, write_dipakai
