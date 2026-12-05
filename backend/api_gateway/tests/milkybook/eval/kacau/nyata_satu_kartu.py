@@ -73,8 +73,8 @@ async def _kasus_lama() -> list:
     from tests.milkybook.eval.kacau.buat_fixture import nota
     async with (await get_db_pool()).acquire() as c:
         await c.execute("SELECT set_config('app.tenant_id', $1, false)", TENANT)
-        v = await c.fetchrow("SELECT id, name FROM vendors WHERE tenant_id = $1 AND deleted_at IS NULL ORDER BY created_at LIMIT 1", TENANT)
-        b = await c.fetch("SELECT name FROM products WHERE tenant_id = $1 AND deleted_at IS NULL AND coalesce(is_active, true) ORDER BY created_at LIMIT 2", TENANT)
+        v = await c.fetchrow("SELECT id, name FROM vendors WHERE tenant_id = $1 AND coalesce(is_active, true) ORDER BY created_at LIMIT 1", TENANT)
+        b = await c.fetch("SELECT nama_produk AS name FROM products WHERE tenant_id = $1 AND deleted_at IS NULL ORDER BY created_at LIMIT 2", TENANT)
     rows = [(r["name"][:26], 3 + i, "pcs", 15000 * (i + 1)) for i, r in enumerate(b)]
     buf = io.BytesIO()
     nota(v["name"], "Jl. Uji, Manado", f"UJI-LAMA-000{len(rows)}", "05-12-2026", rows, tempo="Jatuh tempo: 12-12-2026").save(buf, format="PNG")
