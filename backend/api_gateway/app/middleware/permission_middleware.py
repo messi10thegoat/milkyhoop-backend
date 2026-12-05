@@ -504,6 +504,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/payroll/[^/]+/approve$", ["POST"], "payroll", "A"),
     (r"^/api/payroll/[^/]+/reject$", ["POST"], "payroll", "A"),
     (r"^/api/payroll/[^/]+/post$", ["POST"], "payroll", "P"),
+    (r"^/api/payroll/[^/]+/post/preview$", ["POST"], "payroll", "P"),  # salinan izin /post
     (r"^/api/payroll/[^/]+/void$", ["POST"], "payroll", "V"),
     (r"^/api/payroll/[^/]+/journal-entries$", ["GET"], "payroll", "R"),
     (r"^/api/payroll/[^/]+/allocations$", ["GET"], "payroll", "R"),
