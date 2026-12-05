@@ -359,7 +359,10 @@ def pilih_lampiran(sesi, ids) -> Tuple[List[str], Optional[str]]:
     return list(dict.fromkeys(ids)), None
 
 
-# ROLLBACK-SATU-KARTU 6 Des (MASTER): pagar MASTER_LEWAT_V5 dicabut — pratinjau v5 menolak pemasok baru tanpa id (BE nyata); fix menyusul.
+TOOL_FAKTUR_V5 = "usul_faktur_v5"
+TOOL_MASTER_DIGANTI_V5 = frozenset({"buat_vendor", "buat_barang"})
+
+
 def _ada_staging(sesi) -> bool:
     return any(x.get("status") == "staging" for x in (sesi.lampiran or []))
 
@@ -1260,6 +1263,14 @@ class Putaran:
         # WRITE: usulkan saja.
         if write_dipakai:
             return "Satu usulan tulis per langkah. Tunggu keputusan pengguna atas kartu sebelumnya.", True, write_dipakai
+        # v5 (asap r232 kaos, MASTER 5 Des): catat pembelian DARI DOKUMEN dengan draf v5 aktif → pemasok/barang baru dibuat di Setuju
+        # kartu faktur v5 (satu kartu). Kartu master terpisah di alur ini = dua kartu + enum mentah ("BADAN"). Tanpa dokumen
+        # ("buat vendor UJI X") tetap jalan apa adanya.
+        if t.nama in TOOL_MASTER_DIGANTI_V5 and TOOL_FAKTUR_V5 in peta and _ada_staging(sesi):
+            await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=t.nama, kelas="WRITE",
+                                              hasil="diblok_pagar:MASTER_LEWAT_V5"))
+            return (f"Tidak ada kartu {t.nama}: untuk dokumen ini, pemasok/barang baru ikut dibuat saat pengguna menyetujui kartu faktur. "
+                    f"Panggil {TOOL_FAKTUR_V5} langsung dengan nama pemasok/barang baru (tanpa id)."), True, write_dipakai
         tolak_jenis = self._penjaga_jenis(sesi, t)
         if tolak_jenis:
             await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=t.nama, kelas="WRITE",
