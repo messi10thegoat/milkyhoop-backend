@@ -37,7 +37,7 @@ def _panggil(monkeypatch, periode, body):
         async def fetchrow(self, sql, *a):
             if "FROM journal_entries je" in sql and "LEFT JOIN journal_entries rb" in sql:
                 return {"id": a[0], "status": "POSTED", "reversed_by_id": None, "journal_number": "JV-2611-0004", "description": "x",
-                        "source_type": "MANUAL", "reversal_of_id": None, "journal_date": TGL_ASLI, "nomor_pembalik": None}
+                        "source_type": "MANUAL", "source_id": None, "reversal_of_id": None, "journal_date": TGL_ASLI, "nomor_pembalik": None}
             if "FROM fiscal_periods" in sql:
                 tangkap["tgl_periode"] = a[1]
                 return periode
@@ -98,7 +98,7 @@ def test_deskripsi_pembalik_baru_indonesia(monkeypatch):
             if "FROM fiscal_periods" in sql:
                 return None
             return {"id": a[0], "status": "POSTED", "reversed_by_id": None, "journal_number": "JV-2611-0004", "description": "x",
-                    "source_type": "MANUAL", "reversal_of_id": None, "journal_date": TGL_ASLI, "nomor_pembalik": None}
+                    "source_type": "MANUAL", "source_id": None, "reversal_of_id": None, "journal_date": TGL_ASLI, "nomor_pembalik": None}
 
         async def fetch(self, sql, *a):
             return [{"account_id": uuid4(), "memo": "", "debit": 1000, "credit": 0}]

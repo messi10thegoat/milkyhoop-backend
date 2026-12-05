@@ -791,7 +791,7 @@ async def reverse_journal(
             # Check journal exists and is posted
             journal = await conn.fetchrow(
                 """
-                SELECT je.id, je.status, je.reversed_by_id, je.journal_number, je.description, je.source_type, je.reversal_of_id, je.journal_date,
+                SELECT je.id, je.status, je.reversed_by_id, je.journal_number, je.description, je.source_type, je.source_id, je.reversal_of_id, je.journal_date,
                        rb.journal_number AS nomor_pembalik
                 FROM journal_entries je
                 LEFT JOIN journal_entries rb ON rb.id = je.reversed_by_id AND rb.tenant_id = je.tenant_id

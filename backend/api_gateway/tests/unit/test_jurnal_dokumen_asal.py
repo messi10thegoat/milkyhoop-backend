@@ -47,4 +47,5 @@ def test_dokumen_asal_none():
 
 def test_kabel_router():
     assert inspect.getsource(R.get_journal).count("dokumen_asal") >= 3
-    assert inspect.getsource(R.reverse_journal).count('"dokumen_asal": asal') == 2
+    src = inspect.getsource(R.reverse_journal)
+    assert src.count('"dokumen_asal": asal') == 2 and "je.source_type, je.source_id," in src  # tanpa kolom ini balik = 500
