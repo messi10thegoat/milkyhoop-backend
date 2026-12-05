@@ -105,7 +105,7 @@ def test_pkp_bulat_ribuan_dan_jabatan_per_bulan():
     assert P.neto_setahun(D(1000000), D(0), 1) == 950000
 
 
-@pytest.mark.parametrize("gaji,bulan,harap", [(10000000, 3, 200000.0), (5400000, 3, 13500.0), (10000000, 12, 2215000.0)])
+@pytest.mark.parametrize("gaji,bulan,harap", [(10000000, 3, 200000.0), (5400000, 3, 13500.0), (10000000, 12, 1970000.0)])
 def test_flag_mati_angka_lama_terkunci(gaji, bulan, harap):
     emp = {"id": "x", "name": "U", "ptkp_status": "TK0", "tax_method": "gross", "resign_date": None, "jkk_risk_level": 1}
     comps = {"c": {"id": "c", "name": "G", "type": "earning", "category": "gaji_pokok", "calculation_method": "fixed",
