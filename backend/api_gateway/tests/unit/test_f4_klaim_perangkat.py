@@ -305,7 +305,7 @@ async def test_ganti_tenant_tanpa_klaim_atau_perangkat_401(sw):
 # ---------------- login tenant-berubah + /register ----------------
 
 def test_login_tenant_berubah_hanya_akses_ditandatangani_ulang():
-    s = " ".join(inspect.getsource(A.login_user).split())
+    s = " ".join(inspect.getsource(A._selesaikan_login).split())
     i = s.index("if resolved_tenant_id != raw_tenant_id:")
     blok = s[i:i + 2500]
     assert '"device_id": device_id' in blok and "jwt_secret_wajib()" in blok
