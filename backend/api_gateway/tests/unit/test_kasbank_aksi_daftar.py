@@ -37,7 +37,8 @@ def _mesin(monkeypatch, boleh, aktif=True, gagal=False):
 
 
 def _aksi(flag=True):
-    return asyncio.run(KAD.aksi_daftar(Conn(flag), "t1", {"user_id": "u", "tenant_id": "t1"}))
+    halaman = asyncio.run(KAD.halaman_nyala(Conn(flag), "t1"))
+    return asyncio.run(KAD.aksi_daftar({"user_id": "u", "tenant_id": "t1"}, halaman))
 
 
 def test_setiap_jalur_terpetakan_kas_bank():
@@ -70,3 +71,10 @@ def test_flag_hanya_mengubah_mode(monkeypatch, flag, mode):
 def test_gagal_tertutup(monkeypatch, kw, alasan):
     _mesin(monkeypatch, {("kas_bank", "C")}, **kw)
     assert all(v["boleh"] is False and v["alasan"] == alasan for v in _aksi().values())
+
+
+def test_izin_diperiksa_sesudah_koneksi_dilepas():
+    import inspect
+    from app.routers import bank_accounts as RB
+    s = inspect.getsource(RB.ringkasan_kas_bank)
+    assert "\n    aksi = await KAD.aksi_daftar(" in s  # 4 spasi = di luar blok pool.acquire
