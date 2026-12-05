@@ -268,6 +268,15 @@ async def prisma_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception as _idem_err:
         print(f"Idempotency cleanup poller failed to start (non-fatal): {_idem_err}")
 
+    # V529 (5 Des 2026): MilkyBook v5 t3 penjadwal pengingat — tugas LATAR (tak menahan startup/healthz); kunci tunggal
+    # pg_try_advisory_lock lintas worker; hanya tenant ber-flag milkybook_pengingat_v1.
+    try:
+        from .services.milkybook_pengingat import poller as _poller_pengingat
+
+        asyncio.create_task(_poller_pengingat(_pool_idem))
+    except Exception as _ing_err:
+        print(f"Penjadwal pengingat gagal dijadwalkan (non-fatal): {_ing_err}")
+
     # V444 (23 Okt 2026): peringatan peran akun tak terpetakan per tenant -- tugas LATAR (restart tak menunggu), satu kueri baca.
     try:
         from .services.role_resolver import laporkan_peran_tak_terpetakan as _cek_peran

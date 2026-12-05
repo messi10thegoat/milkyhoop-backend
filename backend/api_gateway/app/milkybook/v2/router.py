@@ -104,4 +104,41 @@ def buat_router_v2(*, flag_fn: Callable, conn_fn: Callable, izin_fn: Callable,
             hari_ini = await tanggal_dokumen(conn, user["tenant_id"])
             return await biaya.catat(conn, user, body, kunci, hari_ini, izin_fn=izin_fn, response=response)
 
+    # ── v5 tahap 3: pengingat jatuh tempo (KONTRAK-MILKYBOOK-DRAF-v5 §9; flag gelap milkybook_pengingat_v1; mati = 404) ──
+    async def _pengguna_pengingat(request: Request, conn) -> dict:
+        from ...services import milkybook_pengingat as MP
+        from ...services.tenant_features import fitur_aktif
+        user = await _pengguna(request)
+        if MP.FLAG not in await fitur_aktif(conn, user["tenant_id"]):
+            raise HTTPException(404, "Tidak ditemukan")
+        return user
+
+    @r.post("/pengingat")
+    async def pasang_pengingat_v2(request: Request, response: Response):
+        from ...services import milkybook_pengingat as MP
+        body = await request.json()
+        async with conn_fn() as conn:
+            user = await _pengguna_pengingat(request, conn)
+            st, isi = await MP.pasang(conn, user["tenant_id"], user["user_id"], body.get("bill_id"), str(body.get("pilihan_id") or ""))
+        if st >= 400:
+            raise HTTPException(st, isi["detail"])
+        response.status_code = st
+        return isi
+
+    @r.get("/pengingat")
+    async def daftar_pengingat_v2(request: Request, status: str = Query("tampil", pattern="^tampil$")):
+        from ...services import milkybook_pengingat as MP
+        async with conn_fn() as conn:
+            user = await _pengguna_pengingat(request, conn)
+            return {"items": await MP.daftar_tampil(conn, user["tenant_id"])}
+
+    @r.post("/pengingat/{pid}/baca")
+    async def baca_pengingat_v2(request: Request, pid: str):
+        from ...services import milkybook_pengingat as MP
+        async with conn_fn() as conn:
+            user = await _pengguna_pengingat(request, conn)
+            if not await MP.baca(conn, user["tenant_id"], pid):
+                raise HTTPException(404, "Tidak ditemukan")
+        return {"ok": True}
+
     return r

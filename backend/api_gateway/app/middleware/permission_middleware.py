@@ -45,6 +45,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/milkybook/v2/percakapan$", ["GET", "POST"], "quote", "R"),  # v2 draf per percakapan (V469): milik pengguna, izin = obrolan
     (r"^/api/milkybook/v2/percakapan/[^/]+$", ["GET", "PUT"], "quote", "R"),
     (r"^/api/milkybook/v2/tafsir$", ["POST"], "quote", "R"),  # v2 cadangan LLM (P5): baca saja, izin = obrolan
+    (r"^/api/milkybook/v2/pengingat(/[^/]+/baca)?$", ["GET", "POST"], "purchase_invoice", "R"),  # v5 t3 pengingat jatuh tempo FPB: izin = baca faktur pembelian (salin rute FPB sejenis, butir 6)
     (r"^/api/milkybook/v2/biaya/pratinjau$", ["GET"], "expense", "R"),  # v2 kartu tinjau catat biaya (baca)
     (r"^/api/milkybook/v2/biaya$", ["POST"], "expense", "C"),  # v2 catat biaya = POST /expenses posted; izin P dicek di handler
     (r"^/api/milkybook/v2/penawaran$", ["POST"], "quote", "C"),  # buat atomik; master baru dicek izin customer/item C di handler  # v2 cari pelanggan berfakta (flag milkybook_v2)
