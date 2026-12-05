@@ -66,6 +66,25 @@ async def _izin(jalur, metode):
     return {j: True for j in jalur}   # bentuk izin_fn (lihat jalan_kacau._izin_owner); tulis tetap diblok di gerbang ASGI
 
 
+async def _kasus_lama() -> list:
+    """Vendor LAMA nyata (ada di master kaos) + 2 barang master → nota uji dibuat di memori (PIL, buat_fixture.nota). Baca saja."""
+    import io
+    from app.services.db_pool import get_db_pool
+    from tests.milkybook.eval.kacau.buat_fixture import nota
+    async with (await get_db_pool()).acquire() as c:
+        await c.execute("SELECT set_config('app.tenant_id', $1, false)", TENANT)
+        v = await c.fetchrow("SELECT id, name FROM vendors WHERE tenant_id = $1 AND deleted_at IS NULL ORDER BY created_at LIMIT 1", TENANT)
+        b = await c.fetch("SELECT name FROM products WHERE tenant_id = $1 AND deleted_at IS NULL AND coalesce(is_active, true) ORDER BY created_at LIMIT 2", TENANT)
+    rows = [(r["name"][:26], 3 + i, "pcs", 15000 * (i + 1)) for i, r in enumerate(b)]
+    buf = io.BytesIO()
+    nota(v["name"], "Jl. Uji, Manado", f"UJI-LAMA-000{len(rows)}", "05-12-2026", rows, tempo="Jatuh tempo: 12-12-2026").save(buf, format="PNG")
+    VENDOR_LAMA.update(id=str(v["id"]), name=v["name"])
+    return [(f"L{i}-nota-vendor-lama", [("nota-vendor-lama.png", buf.getvalue())], None) for i in (1, 2)]
+
+
+VENDOR_LAMA: dict = {}
+
+
 async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
     p = Putaran(Registri(semua_paket()), pemanggil, AuditMemori(), effort="medium")
     p.gudang = LAMP.GudangMemori()
@@ -74,7 +93,7 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
     tok = _aliran.pasang(_aliran.Aliran())
     try:
         if berkas:
-            mentah = [(n, open(os.path.join(DIR, n), "rb").read()) for n in berkas]
+            mentah = [x if isinstance(x, tuple) else (x, open(os.path.join(DIR, x), "rb").read()) for x in berkas]
             d = LAMP.periksa_berkas(mentah)
             meta = await LAMP.simpan_ke_sesi(p.gudang, s, d)
             blok = [x for a, m in zip(d, meta) for x in (LAMP.label_id(m), LAMP.blok_model(a))]
@@ -85,26 +104,28 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
         _aliran.lepas(tok)
     kartu = [e for e in ev if e.get("jenis") == "kartu"]
     blokv = [b.get("kode") for k in kartu for b in ((k.get("dokumen_kartu") or {}).get("blok") or [])]
-    return {"id": kid, "kartu_tool": [k.get("tool") for k in kartu], "blok_amplop": blokv,
+    pem = [((k.get("dokumen_kartu") or {}).get("dokumen") or {}).get("pemasok", {}).get("nilai") for k in kartu]
+    return {"id": kid, "kartu_tool": [k.get("tool") for k in kartu], "blok_amplop": blokv, "pemasok": pem,
             "galat": [e.get("pesan") for e in ev if e.get("jenis") == "galat"][:3],
             "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400]}
 
 
-async def utama(keluar: str):
+async def utama(keluar: str, mode: str = "baru"):
     from tests.milkybook.eval.jalankan_eval import _pemanggil_langganan
     uid = await _pemilik()
     pel = PelaksanaASGI(_app(uid), "Bearer uji-nyata-internal")
     hasil = []
-    for kid, berkas, teks in KASUS:
+    kasus = await _kasus_lama() if mode == "lama" else KASUS
+    for kid, berkas, teks in kasus:
         try:
             r = await satu(kid, berkas, teks, _pemanggil_langganan(), pel)
         except Exception as e:  # noqa: BLE001
             r = {"id": kid, "galat_harness": f"{type(e).__name__}: {e}"[:300]}
         hasil.append(r)
         print(json.dumps(r, ensure_ascii=False), flush=True)
-    json.dump({"tenant": TENANT, "hasil": hasil, "tulis_diblok": tulis_diblok}, open(keluar, "w"), ensure_ascii=False, indent=1)
-    print("TULIS_DIBLOK", len(tulis_diblok), tulis_diblok[:5])
+    json.dump({"tenant": TENANT, "vendor_lama": VENDOR_LAMA, "hasil": hasil, "tulis_diblok": tulis_diblok}, open(keluar, "w"), ensure_ascii=False, indent=1)
+    print("TULIS_DIBLOK", len(tulis_diblok), tulis_diblok[:5], "VENDOR_LAMA", VENDOR_LAMA)
 
 
 if __name__ == "__main__":
-    asyncio.run(utama(sys.argv[1] if len(sys.argv) > 1 else "/tmp/nyata.json"))
+    asyncio.run(utama(sys.argv[1] if len(sys.argv) > 1 else "/tmp/nyata.json", sys.argv[2] if len(sys.argv) > 2 else "baru"))
