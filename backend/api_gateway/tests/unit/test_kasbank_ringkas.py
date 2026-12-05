@@ -83,6 +83,10 @@ class _C:
             return [_baris(-500)]
         raise AssertionError(sql)
 
+    async def fetchval(self, sql, *a):  # flag aksipage_kasbank_v1 untuk data.aksi_tersedia
+        assert "tenant_features" in sql and a == ("t1", "aksipage_kasbank_v1"), sql
+        return False
+
     async def fetchrow(self, sql, *a):  # Kas&Bank standar SO (9 Nov): kartu {k}_count rekening di /summary
         assert "saldo_minus_count" in sql and "nonaktif_count" in sql and a == ("t1",), sql
         return {"saldo_minus_count": 0, "nonaktif_count": 1}
@@ -138,6 +142,8 @@ def test_rute_summary_bukan_bank_account_id(klien):
     assert (d["total_saldo"], d["akun"][0]["saldo"], d["as_of"]) == ("1000.00", "1000.00", "2026-11-06")
     assert c.panggil == [(KR.SQL_RINGKASAN, ("t1",))]
     assert (d["saldo_minus_count"], d["nonaktif_count"]) == (0, 1)
+    # tanpa mesin izin nyata pemeriksaan gagal -> tombol tertutup, ringkasan tetap 200
+    assert d["aksi_tersedia"]["transfer"]["boleh"] is False and d["aksi_tersedia"]["transfer"]["mode"] == "contoh_chatbox"
 
 
 def test_rute_mutasi_terakhir_limit(klien):
