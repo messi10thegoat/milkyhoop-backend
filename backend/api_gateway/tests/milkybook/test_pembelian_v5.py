@@ -387,3 +387,12 @@ async def test_tanpa_dokumen_buat_vendor_tetap_jalan():
 async def test_dokumen_flag_v5_mati_buat_vendor_lama_tetap():
     _p, kartu = await _giliran_vendor(staging=True, izin=MATI_V5)
     assert len(kartu) == 1 and kartu[0]["tool"] == "buat_vendor"
+
+
+def test_badan_v5_pemasok_baru_kirim_vendor_name_tanpa_id():
+    """Rollback e6bf16493 (6 Des): pratinjau v5 pemasok BARU dulu tanpa vendor_id/vendor_name → BE nyata blok VENDOR_WAJIB → 0 kartu."""
+    from app.milkybook.paket.pembelian import badan_v5
+    b = badan_v5({"pemasok": {"nama": "UJI TOKO ASAP"}, "baris": [{"nama": "x", "qty": 1, "harga": 1000}], "jatuh_tempo": "2026-12-12"})
+    assert b["vendor_name"] == "UJI TOKO ASAP" and "vendor_id" not in b
+    b2 = badan_v5({"pemasok": {"vendor_id": VID, "nama": "knitto"}, "baris": []})
+    assert b2["vendor_id"] == VID and "vendor_name" not in b2

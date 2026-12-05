@@ -301,9 +301,13 @@ def badan_v5(p: dict) -> dict:
             out[k_bill] = p[k_draf]
     if pajak:
         out["tax_code_id"] = p.get("tax_code_id")
-    vid = (p.get("pemasok") or {}).get("vendor_id")
-    if vid:
-        out["vendor_id"] = vid
+    pm = p.get("pemasok") or {}
+    if pm.get("vendor_id"):
+        out["vendor_id"] = pm["vendor_id"]
+    elif pm.get("nama"):
+        # pemasok BARU (belum di master): BE /bills menerima vendor_name tanpa vendor_id (tagihan_rencana.blok_buat; bills.py:1762).
+        # Tanpa ini pratinjau menolak "Vendor wajib diisi" → 0 kartu (asap TESTER kaos 6 Des, rollback e6bf16493).
+        out["vendor_name"] = pm["nama"]
     return out
 
 
