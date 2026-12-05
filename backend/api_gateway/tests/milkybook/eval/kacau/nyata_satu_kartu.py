@@ -41,7 +41,7 @@ async def _pemilik() -> str:
     from app.services.db_pool import get_db_pool
     async with (await get_db_pool()).acquire() as c:
         return str(await c.fetchval(
-            "SELECT u.id FROM users u WHERE u.tenant_id = $1 AND upper(coalesce(u.role,'')) IN ('OWNER','ADMIN') ORDER BY u.created_at LIMIT 1", TENANT))
+            'SELECT id FROM "User" WHERE "tenantId" = $1 ORDER BY (upper(coalesce(role::text, \'\')) = \'OWNER\') DESC, id LIMIT 1', TENANT))
 
 
 def _app(uid: str) -> FastAPI:
