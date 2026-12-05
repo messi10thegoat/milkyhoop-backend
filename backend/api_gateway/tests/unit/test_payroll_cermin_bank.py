@@ -54,6 +54,23 @@ def test_tiap_kaki_rekening_jadi_mutasi_keluar(jejak):
     assert (a["transaction_type"], a["journal_id"], a["reference_type"], a["reference_id"], a["tenant_id"]) == ("payment_made", J, "payroll_payment", P, T)
 
 
+def test_dua_kaki_akun_sama_tanpa_cermin_agar_tak_ganda(jejak):
+    assert _buat(K(), [(BANK, 700, "a"), (BANK, 100, "b")]) == 0 and not jejak["buat"]
+
+
+def test_saldo_rekening_dari_jurnal_bukan_jumlah_mutasi():
+    """Syarat MASTER: cermin tak menggandakan saldo (saldo = SUM journal_lines) dan jurnal yang sudah bercermin tak muncul lagi sebagai baris jurnal."""
+    from app.routers import bank_accounts as BA
+    from app.services import kasbank_ringkas as KMR
+    from app.services import bankfeed_tebak as BT
+    ringkas = inspect.getsource(KMR)
+    assert "SUM(debit) - SUM(credit) journal_lines" in ringkas
+    src = inspect.getsource(BA)
+    assert '"NOT EXISTS (SELECT 1 FROM bank_transactions bx WHERE bx.journal_id = je.id AND bx.bank_account_id = $1)"' in src
+    assert "THEN COALESCE(jl.debit, 0) - COALESCE(jl.credit, 0)" in src
+    assert "sum(jl.debit - jl.credit) AS net" in BT._KANDIDAT_DARI and "FROM bank_transactions bt" in BT._KANDIDAT_DARI
+
+
 def test_flag_mati_nol_tulisan(jejak):
     assert _buat(K(flag=False), [(BANK, 700, "m")]) == 0 and not jejak["buat"]
 

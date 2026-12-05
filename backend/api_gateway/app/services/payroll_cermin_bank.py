@@ -28,7 +28,12 @@ async def buat(conn, tid: str, user_id, *, payment_id, jenis: str, journal_id, n
     if not await aktif(conn, tid):
         return 0
     n = 0
+    coa = [str(c) for c, _, _ in kaki_kredit]
     for coa_id, jumlah, memo in kaki_kredit:
+        if coa.count(str(coa_id)) > 1:
+            # transfer dan tunai menunjuk akun yang SAMA: register menggabung mutasi x baris jurnal (CoA sama) sehingga cermin akan
+            # tampil ganda -> tanpa cermin; baris tetap tampil sekali per jurnal ("jurnal_lawan") seperti sebelum fitur ini.
+            continue
         ba = await conn.fetchval(SQL_REKENING, tid, coa_id)
         if ba is None or not jumlah:
             continue

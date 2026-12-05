@@ -17,4 +17,6 @@ sab s3-tanpa-buat $RT '            await CB.buat(' '            0 and await CB.b
 sab s4-tanpa-balik $RT '                    await CB.balik(' '                    0 and await CB.balik('
 sab s5-tanpa-jaga $RT '            await tolak_void_bila_terekonsiliasi(conn, ctx["tenant_id"], payment_id)' '            pass'
 sab s6-bukan-rekening-ikut $S 'if ba is None or not jumlah:' 'if not jumlah:'
+sab s7-akun-sama-dicermin $S 'if coa.count(str(coa_id)) > 1:' 'if False:'
+sab s8-register-ganda app/routers/bank_accounts.py '"NOT EXISTS (SELECT 1 FROM bank_transactions bx WHERE bx.journal_id = je.id AND bx.bank_account_id = $1)"' '"TRUE"'
 echo "pulih: $(run)"
