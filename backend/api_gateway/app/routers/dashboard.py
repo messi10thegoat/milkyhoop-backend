@@ -2022,9 +2022,10 @@ async def get_cash_flow_projection(request: Request):
 async def get_cash_flow_projection_rinci(request: Request, hari: Literal["7", "14", "30", "60", "90"] = Query("30")):
     """Proyeksi arus kas dengan horizon + rincian dokumen per hari (flag gelap kasbank_proyeksi_rinci_v1). Baca saja.
     Izin = salinan /cash-flow-projection. Giro menunggu cair tampil sebagai informasi, TIDAK dijumlahkan ke saldo proyeksi."""
-    if not getattr(request.state, "user", None) or not request.state.user.get("tenant_id"):
+    user = getattr(request.state, "user", None) or {}
+    tenant_id = user.get("tenant_id")  # HANYA dari token
+    if not tenant_id:
         raise HTTPException(status_code=401, detail="Silakan masuk terlebih dahulu.")
-    tenant_id = request.state.user["tenant_id"]
     pool = await get_db_pool()
     async with pool.acquire() as conn:
         if not await PR.rinci_aktif(conn, tenant_id):
