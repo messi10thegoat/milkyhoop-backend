@@ -35,6 +35,7 @@ DELETE /api/consolidation/groups/{group_id}
 DELETE /api/cost-centers/{cost_center_id}
 DELETE /api/credit-notes/{doc_id}/attachments/{attachment_id}
 DELETE /api/goods-receipts/{doc_id}/attachments/{attachment_id}
+DELETE /api/payroll/{run_id}
 DELETE /api/quotes/{doc_id}/attachments/{attachment_id}
 POST /api/credit-notes/bulk/export
 POST /api/credit-notes/bulk/pdf
@@ -519,6 +520,7 @@ POST /api/payroll-payments/{payment_id}/void
 POST /api/payroll/{run_id}/approve
 POST /api/payroll/{run_id}/calculate
 POST /api/payroll/{run_id}/post
+POST /api/payroll/{run_id}/post/preview
 POST /api/payroll/{run_id}/reject
 POST /api/payroll/{run_id}/submit
 POST /api/payroll/{run_id}/void
