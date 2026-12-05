@@ -60,6 +60,8 @@ def semua():
     out["k09-nota-duplikat.png"] = nota("UJI CV Benang Makmur", "Jl. Uji No. 1, Manado", "UJI-NB-0009", "28-11-2026", R1)
     out["k11-total-salah-hitung.png"] = nota("UJI CV Benang Makmur", "Jl. Uji No. 1, Manado", "UJI-NB-0011", "01-12-2026", R1, total=1500000)
     out["k12-caption-bertentangan.png"] = nota("UJI Toko Plastik Jaya", "Jl. Uji No. 2, Manado", "UJI-TP-0012", "01-12-2026", R2)
+    # asap r232 (MASTER 5 Des): vendor BARU (tak ada di master stub) + barang lama, termin 7 hari → v5 = SATU kartu faktur
+    out["k13-nota-vendor-baru.png"] = nota("UJI Toko Benang Sejahtera", "Jl. Uji No. 9, Manado", "UJI-BS-0013", "01-12-2026", R1, tempo="Jatuh tempo: 08-12-2026 (7 hari)")
     for nama, im in out.items():
         im.save(os.path.join(DIR, nama), format="PNG", optimize=False)
     h1 = nota("UJI Toko Plastik Jaya", "Jl. Uji No. 2, Manado", "UJI-TP-0010", "01-12-2026", R2)

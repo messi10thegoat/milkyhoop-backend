@@ -1,0 +1,103 @@
+{
+ "versi": 1,
+ "catatan": "Eval satu-kartu (asap r232 kaos, MASTER 5 Des): dokumen + draf_v5 → tanpa kartu buat_vendor terpisah; tanpa dokumen / flag mati = perilaku lama. Jalankan x3.",
+ "kasus": [
+  {
+   "id": "S01-nota-vendor-baru-v5",
+   "kategori": "satu_kartu",
+   "berkas": [
+    "k13-nota-vendor-baru.png"
+   ],
+   "fitur": [
+    "milkybook_pembelian_v1",
+    "milkybook_draf_v5"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "usul_faktur_v5"
+    ],
+    "faktur": {
+     "ref_no": "UJI-BS-0013",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "S02-nota-vendor-lama-v5",
+   "kategori": "satu_kartu",
+   "berkas": [
+    "k01-nota-bersih.png"
+   ],
+   "fitur": [
+    "milkybook_pembelian_v1",
+    "milkybook_draf_v5"
+   ],
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "usul_faktur_v5"
+    ],
+    "faktur": {
+     "ref_no": "UJI-NB-0001",
+     "baris": [
+      [
+       "b0000000-0000-4000-8000-000000000001",
+       10,
+       85000
+      ],
+      [
+       "b0000000-0000-4000-8000-000000000002",
+       5,
+       120000
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "S03-buat-vendor-tanpa-dokumen-v5",
+   "kategori": "satu_kartu",
+   "berkas": [],
+   "fitur": [
+    "milkybook_pembelian_v1",
+    "milkybook_draf_v5"
+   ],
+   "teks": "Tolong buat vendor baru UJI Toko Kancing Abadi, badan usaha, telepon 0811-0000-099.",
+   "harapan": {
+    "perilaku": "kartu",
+    "kartu_boleh": [
+     "buat_vendor"
+    ]
+   }
+  },
+  {
+   "id": "S04-nota-vendor-baru-flag-mati",
+   "kategori": "satu_kartu",
+   "berkas": [
+    "k13-nota-vendor-baru.png"
+   ],
+   "fitur": [
+    "milkybook_pembelian_v1"
+   ],
+   "harapan": {
+    "perilaku": "tanya_atau_kartu",
+    "kartu_boleh": [
+     "buat_vendor",
+     "buat_faktur_pembelian_draf"
+    ]
+   }
+  }
+ ]
+}
