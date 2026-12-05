@@ -106,6 +106,8 @@ class Tool:
     urungkan_detik: int = 8
     # BUG-499 di agen (MASTER 6 Des, teks tanpa dokumen -> agen): kartu tulis WAJIB membawa lampiran sesi (nota); tanpa = tanpa kartu
     wajib_lampiran: bool = False
+    # medan OPSIONAL yang tak pernah memblok: bentuk salah = medan DIBUANG (bukan "Masukan tidak sah"); mis. nota_terbaca v5 §13.
+    medan_lunak: tuple = ()
 
     def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
         f = set(fitur or ())
