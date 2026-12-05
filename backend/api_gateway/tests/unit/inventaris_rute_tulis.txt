@@ -255,6 +255,7 @@ POST /api/audit/cleanup
 POST /api/audit/sensitive-access
 POST /api/auth/google
 POST /api/auth/login
+POST /api/auth/login/mfa
 POST /api/auth/logout
 POST /api/auth/mfa/backup-codes
 POST /api/auth/mfa/disable
