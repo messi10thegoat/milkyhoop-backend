@@ -109,7 +109,7 @@ async def main():
         r, h = await coba(RJ.create_journal(req(adm), badan(1000, "UJI B2 draf"), Response()))
         d = h["data"] if r == "OK" else None
         jid = uuid.UUID(d.id) if d else None
-        cek(r == "OK" and d.status == "draft" and d.aksi_tersedia["ubah"]["tersedia"] if isinstance(d.aksi_tersedia, dict) else r == "OK" and d.status == "draft", "buat draf", f"{r} {getattr(h,'detail','')}")
+        cek(r == "OK" and d.status == "draft" and d.model_dump()["aksi_tersedia"]["ubah"]["tersedia"] is True, "buat draf + aksi ubah tersedia", f"{r} {getattr(h,'detail','')}")
         s0 = await saldo({"coa_id": uuid.UUID(akun[0])})
         r, h = await coba(RJ.update_draft_journal(req(adm), jid, badan(2500, "UJI B2 diubah")))
         e = h["data"] if r == "OK" else None
