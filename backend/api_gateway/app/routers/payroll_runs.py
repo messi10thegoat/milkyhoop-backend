@@ -4,7 +4,7 @@ Payroll Router — CRUD + Workflow + Journal Posting
 Endpoints: list, create, get, update, calculate, submit, approve, reject, post, void, slips
 """
 
-from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from typing import Optional
@@ -19,6 +19,7 @@ from ..services.pdf_service import get_pdf_service
 from ..services.rekap_pesanan import muat_kop
 from ..utils.content_disposition import pdf_content_disposition
 from ..services import payroll_run_aksi as RA
+from ..services import payroll_izin_hitung as IH
 from ..services import payroll_aksi_bayar as AB
 from ..services.payroll_status_bayar import peta_status as peta_status_bayar
 from ..utils.tanggal_tenant import tanggal_dokumen
@@ -676,7 +677,7 @@ async def update_payroll_run(
 # ========== CALCULATE ==========
 
 
-@router.post("/{run_id}/calculate")
+@router.post("/{run_id}/calculate", dependencies=[Depends(IH.pagar)])
 async def calculate_payroll(request: Request, run_id: UUID):
     ctx = get_user_context(request)
     pool = await get_pool()
