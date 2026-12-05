@@ -124,11 +124,11 @@ def test_ember_laju_auth_10_per_menit_lalu_429(monkeypatch):
     blok = src[src.index("self.auth_paths = {"):src.index("}", src.index("self.auth_paths = {"))]
     rl.auth_paths = {x for x in __import__("re").findall(r'"(/api/[^"]+)"', blok)}
     rl._redis_limiter, rl._memory_limiter = None, RL.InMemoryRateLimiter()
-    for p in ("/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/login/mfa"):
+    for i, p in enumerate(("/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/login/mfa")):
         assert rl._bucket(p, "POST") == "auth" and rl._get_limits(p, "POST") == (10, 60)
 
         async def jalan():
-            return [(await rl._check_rate_limit("ip:9.9.9.9", p, "POST"))[0] for _ in range(11)]
+            return [(await rl._check_rate_limit(f"ip:9.9.9.{i}", p, "POST"))[0] for _ in range(11)]
         hasil = asyncio.run(jalan())
         assert hasil[:10] == [False] * 10 and hasil[10] is True          # permintaan ke-11 = 429
 
