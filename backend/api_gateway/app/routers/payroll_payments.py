@@ -140,8 +140,9 @@ async def create_payment(request: Request, body: CreatePayrollPaymentRequest):
                 body.notes,
                 uid,
             )
-        return {"success": True, "data": dict(row),
-                "totals": {"transfer": transfer_amount, "cash": cash_amount}}
+        totals = {"transfer": transfer_amount, "cash": cash_amount}
+        # BUG-529: layar bayar membaca data.totals (dulu hanya di akar -> "Tunai: Rp 0"); akar dipertahankan
+        return {"success": True, "data": {**dict(row), "totals": totals}, "totals": totals}
 
 
 @router.post("/{payment_id}/post")

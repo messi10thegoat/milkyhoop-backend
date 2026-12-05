@@ -1567,7 +1567,9 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
                 detail={
                     "error": "VOID_BLOCKED_BY_PAYMENTS",
                     "message": f"Void gagal: {len(active_payments)} payment masih posted. Void semua payment terlebih dahulu.",
-                    "active_payments": [dict(p) for p in active_payments],
+                    # BUG-529: id = UUID; detail galat harus bisa di-JSON-kan (dulu 500)
+                    "active_payments": [{"id": str(p["id"]), "payment_type": p["payment_type"], "status": p["status"]}
+                                        for p in active_payments],
                 },
             )
 
