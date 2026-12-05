@@ -73,6 +73,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
             "/favicon.ico",
             "/api/auth/register",
             "/api/auth/login",
+            "/api/auth/forgot-password",
+            "/api/auth/reset-password",
             "/api/auth/login/mfa",  # langkah 2 MFA: tanpa token pengguna; mfa_token sekali pakai di badan
             "/api/auth/refresh",
             "/api/auth/logout",
