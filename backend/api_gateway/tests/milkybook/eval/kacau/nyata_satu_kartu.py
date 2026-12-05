@@ -63,7 +63,7 @@ def _app(uid: str) -> FastAPI:
 
 
 async def _izin(jalur, metode):
-    return True
+    return {j: True for j in jalur}   # bentuk izin_fn (lihat jalan_kacau._izin_owner); tulis tetap diblok di gerbang ASGI
 
 
 async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
