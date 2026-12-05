@@ -69,4 +69,4 @@ def test_semua_rute_expense_claims_dipagari_dan_rute_lain_tidak():
     klaim = [(p, x) for p, x in rute if p.startswith("/expense-claims")]
     assert len(klaim) == 10 and all("dependencies=[Depends(_pagar_tabel_klaim)]" in x for _, x in klaim)
     lain = [(p, x) for p, x in rute if not p.startswith("/expense-claims")]
-    assert lain and all("dependencies" not in x for _, x in lain)       # policy / recurring-expenses tak berubah
+    assert lain and all("_pagar_tabel_klaim" not in x for _, x in lain)  # pagar klaim hanya klaim (policy/recurring punya pagar sendiri: test_pagar_tabel_biaya)
