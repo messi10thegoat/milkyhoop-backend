@@ -29,9 +29,13 @@ def susun(izin, halaman: bool) -> dict:
     return out
 
 
-async def aksi_daftar(conn, tid: str, user: dict) -> dict:
+async def halaman_nyala(conn, tid: str) -> bool:
+    return (await conn.fetchval(SQL_FLAG, tid, FLAG)) is True
+
+
+async def aksi_daftar(user: dict, halaman: bool) -> dict:
+    """Dipanggil SESUDAH koneksi pemanggil dilepas (Law 32): mesin izin mengambil koneksi pool sendiri."""
     from ..middleware.permission_middleware import izin_rute_pengguna
-    halaman = (await conn.fetchval(SQL_FLAG, tid, FLAG)) is True
     try:
         izin = await izin_rute_pengguna(user, sorted({j for _, _, j in AKSI}), "POST")
     except Exception as e:  # ringkasan saldo tak boleh jatuh karena pemeriksaan tombol

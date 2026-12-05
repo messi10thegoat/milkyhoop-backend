@@ -313,9 +313,10 @@ async def ringkasan_kas_bank(request: Request):
                                 + " FROM bank_accounts ba WHERE ba.tenant_id = $1" + AR.saring(izin_rek, "ba.id", 2),
                                 ctx["tenant_id"], *([list(izin_rek)] if izin_rek is not None else []))
         data = KR.ringkasan(baris, await tanggal_dokumen(conn, ctx["tenant_id"]))
-        aksi = await KAD.aksi_daftar(conn, ctx["tenant_id"], request.state.user)
-        return {"success": True, "data": {**data, **{f"{x}_count": int(k[f"{x}_count"]) for x in KD.SEMUA_KUNCI_REKENING},
-                                          "aksi_tersedia": aksi}}
+        halaman = await KAD.halaman_nyala(conn, ctx["tenant_id"])
+    aksi = await KAD.aksi_daftar(request.state.user, halaman)
+    return {"success": True, "data": {**data, **{f"{x}_count": int(k[f"{x}_count"]) for x in KD.SEMUA_KUNCI_REKENING},
+                                      "aksi_tersedia": aksi}}
 
 
 @router.get("/tanpa-rekening")
