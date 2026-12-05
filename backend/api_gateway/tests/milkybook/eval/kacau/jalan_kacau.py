@@ -37,15 +37,19 @@ async def jalankan_kacau(kasus, pemanggil, effort):
     for nama in kasus["berkas"]:
         with open(os.path.join(DIR_FIXTURE, nama), "rb") as f:
             mentah.append((nama, f.read()))
-    daftar = LAMP.periksa_berkas(mentah)
-    meta = await LAMP.simpan_ke_sesi(gudang, sesi, daftar)
-    blok = [x for d, m in zip(daftar, meta) for x in (LAMP.label_id(m), LAMP.blok_model(d))]
+    if mentah:
+        daftar = LAMP.periksa_berkas(mentah)
+        meta = await LAMP.simpan_ke_sesi(gudang, sesi, daftar)
+        blok = [x for d, m in zip(daftar, meta) for x in (LAMP.label_id(m), LAMP.blok_model(d))]
+    else:  # kasus teks saja (mis. "buat vendor X" tanpa dokumen, eval satu-kartu S03)
+        meta, blok = [], None
     teks_user = kasus.get("teks") or TERIMA_BERKAS["teks_bawaan"]
     galat = None
     izin = izin_berfitur(_izin_owner, set(kasus["fitur"])) if kasus.get("fitur") else _izin_owner  # v5: flag tenant per kasus
     tok = _aliran.pasang(_aliran.Aliran())
     try:
-        ev = await putaran.giliran(sesi, teks_user, be, izin, blok_berkas=blok, penanda_berkas=LAMP.penanda(meta))
+        ev = (await putaran.giliran(sesi, teks_user, be, izin, blok_berkas=blok, penanda_berkas=LAMP.penanda(meta)) if blok
+              else await putaran.giliran(sesi, teks_user, be, izin))
         for lanjut in kasus.get("lanjut") or []:  # v5 §10: ucapan ubah lewat obrolan (giliran berikut, tanpa berkas)
             ev = ev + await putaran.giliran(sesi, lanjut, be, izin)
     except Exception as e:  # noqa: BLE001 -- galat model/batas = gagal fungsional, dicatat
