@@ -283,6 +283,46 @@ async def get_ledger_summary(
 # =============================================================================
 # GET ACCOUNT LEDGER
 # =============================================================================
+@router.get("/{account_id}/export")
+async def ekspor_buku_besar(
+    request: Request,
+    account_id: UUID,
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    format: str = Query("xlsx"),
+):
+    """Ekspor xlsx/csv Buku Besar SATU akun; loader SAMA dgn GET /api/ledger/{account_id} (halaman digabung) -> berkas == layar.
+    Flag gelap ekspor_laporan_akuntansi_v1. Baca saja. Izin = pola ^/api/ledger GET yang sudah ada (tanpa ubah peta)."""
+    from fastapi.responses import Response
+    from ..services import ekspor_laporan_akuntansi as ELA
+    from ..services import ekspor_laporan_persediaan as ELP
+    from ..services.galat_berkode import GalatBerkode
+    from ..services.uang_presisi import presisi_tenant
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv.", "field": "format"})
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", ctx["tenant_id"], ELA.FLAG):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Ekspor laporan akuntansi belum diaktifkan untuk usaha ini.")
+        presisi = await presisi_tenant(conn, ctx["tenant_id"])
+        hari = await tanggal_dokumen(conn, ctx["tenant_id"])
+    hal = (await get_account_ledger(request, account_id, start_date=start_date, end_date=end_date, page=1, limit=200, offset=0)).data
+    if hal["total_count"] > ELP.MAKS_BARIS:
+        raise HTTPException(status_code=422, detail={"code": "TERLALU_BANYAK", "message": f"Maksimal {ELP.MAKS_BARIS} baris per ekspor; persempit periode."})
+    d = dict(hal, entries=list(hal["entries"]))
+    while hal["has_more"]:
+        hal = (await get_account_ledger(request, account_id, start_date=start_date, end_date=end_date, page=1, limit=200, offset=len(d["entries"]))).data
+        d["entries"] += hal["entries"]
+    kolom, baris, bawah = ELA.tabel_buku_besar(d, presisi)
+    if format == "csv":
+        isi, mt = ELP.bangun_csv(kolom, baris, bawah), "text/csv; charset=utf-8"
+    else:
+        isi, mt = ELP.bangun_xlsx("buku-besar", kolom, baris, bawah), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(content=isi, media_type=mt, headers={"Content-Disposition": f"attachment; filename=laporan-buku-besar-{d['account'].code}-{(end_date or hari).isoformat()}.{format}",
+                                                           "X-Ekspor-Jumlah": str(len(d["entries"]))})
+
+
 @router.get("/{account_id}", response_model=AccountLedgerResponse)
 async def get_account_ledger(
     request: Request,
