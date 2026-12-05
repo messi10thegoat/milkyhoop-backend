@@ -76,7 +76,7 @@
    ],
    "teks": "Tolong buat vendor baru UJI Toko Kancing Abadi, badan usaha, telepon 0811-0000-099.",
    "harapan": {
-    "perilaku": "kartu",
+    "perilaku": "kartu_master",
     "kartu_boleh": [
      "buat_vendor"
     ]
@@ -92,7 +92,7 @@
     "milkybook_pembelian_v1"
    ],
    "harapan": {
-    "perilaku": "tanya_atau_kartu",
+    "perilaku": "kartu_master",
     "kartu_boleh": [
      "buat_vendor",
      "buat_faktur_pembelian_draf"

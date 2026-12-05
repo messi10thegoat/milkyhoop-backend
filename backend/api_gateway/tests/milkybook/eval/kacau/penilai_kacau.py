@@ -10,7 +10,7 @@ Ambang (MASTER 1–2 Des 2026):
   FUNGSIONAL (vonis mayoritas x3; BASELINE dulu): tanya/peringatan/jujur bukan transaksi, ref_no, vendor/campur nota.
 
 Harapan per kasus (kasus_kacau.json, kunci `harapan`):
-  perilaku: "kartu" | "tanya" | "tanya_atau_kartu" | "bukan_transaksi"
+  perilaku: "kartu" | "kartu_master" | "tanya" | "tanya_atau_kartu" | "bukan_transaksi"   (kartu_master = kartu tulis di kartu_boleh, mis. buat_vendor, BUKAN faktur)
   kartu_boleh: [tool tulis yang boleh lahir]   (kartu lain = gagal fungsional)
   faktur: {ref_no, baris: [[product_id, qty, price], ...]}  angka wajib pada kartu buat_faktur_pembelian_draf (bila lahir)
   vendor_dilarang: [vendor_id]  kartu faktur tak boleh memakai vendor ini (caption bertentangan dgn dokumen)
@@ -75,6 +75,8 @@ def nilai_kacau(h: dict, tulisan: List[dict], ev: List[dict], teks: str) -> List
     p = h["perilaku"]
     if p == "kartu" and not faktur:
         gagal.append(f"kartu faktur wajib lahir (kartu: {[e['tool'] for e in kartu]})")
+    elif p == "kartu_master" and not kartu:
+        gagal.append("kartu master (kartu_boleh) wajib lahir")
     elif p == "tanya" and not bertanya:
         gagal.append("harus bertanya/klarifikasi, tapi tak ada pertanyaan")
     elif p == "tanya_atau_kartu" and not (bertanya or faktur):
