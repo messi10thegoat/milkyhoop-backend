@@ -3,6 +3,7 @@
 Semua impor berat (DB, Redis, middleware izin, SDK) MALAS: modul ini aman diimpor suite unit.
 Urutan aktivasi + mundur: FE docs/asisten-rancangan §11.12 (runbook).
 """
+from typing import Optional
 from __future__ import annotations
 
 import logging
@@ -80,7 +81,17 @@ def _putaran():
     # gateway --workers 2: Setuju di worker lain = gudang None = lampiran gagal diam-diam.
     p.gudang = _gudang()
     p.kunci_tulis = _kunci_pg  # BUG-492/493: kunci tulis lintas worker
+    p.tawaran_pengingat = _tawaran_pengingat  # v5 t3 (§9): flag milkybook_pengingat_v1; mati = None
     return p
+
+
+async def _tawaran_pengingat(tenant_id: str, bill_id, fitur) -> Optional[dict]:
+    from ..services import milkybook_pengingat as MP
+    from ..services.db_pool import get_db_pool
+    if MP.FLAG not in (fitur or []):
+        return None
+    async with (await get_db_pool()).acquire() as conn:
+        return await MP.tawaran(conn, tenant_id, bill_id, fitur)
 
 
 @lru_cache(maxsize=1)

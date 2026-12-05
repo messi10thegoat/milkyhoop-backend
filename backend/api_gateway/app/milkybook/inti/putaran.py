@@ -460,6 +460,8 @@ class Putaran:
         self.batas_bulan = batas_bulan or (lambda tenant_id: None)
         # Meteran konteks: 100% = ambang peringkasan otomatis (bukan jendela model; pembukuan jauh lebih pendek dari coding).
         self.ringkas_pada = ringkas_pada
+        # v5 t3 (§9): (tenant_id, bill_id, fitur) -> peristiwa tawaran_pengingat | None. None = tanpa tawaran (persis lama).
+        self.tawaran_pengingat = None
 
     def _system_untuk(self, fitur) -> tuple:
         """(system, system_baca, prompt_hash) untuk paket AKTIF (pengetahuan paket ber-flag mati TIDAK dimuat). Satu varian per
@@ -673,6 +675,19 @@ class Putaran:
             aliran.pancar(ev_lamp)
             peristiwa.append(ev_lamp)
             pesan += catatan_lamp
+        if (k.status == StatusKartu.SELESAI and self.tawaran_pengingat is not None and t_kartu is not None
+                and t_kartu.siapkan_setuju is not None and isinstance(k.hasil, dict)):
+            d_h = k.hasil.get("data") if isinstance(k.hasil.get("data"), dict) else {}
+            bid_h = d_h.get("id") or d_h.get("bill_id") or k.hasil.get("id")
+            try:  # tawaran = tambahan; gagal TIDAK mengubah hasil Setuju
+                ev_ing = await self.tawaran_pengingat(sesi.tenant_id, bid_h, getattr(izin_fn, "fitur", None)) if bid_h else None
+            except Exception as e:  # noqa: BLE001
+                logger.warning("[MILKYBOOK] tawaran pengingat gagal kartu=%s: %s", k.kartu_id, type(e).__name__)
+                ev_ing = None
+            if ev_ing:
+                ev_ing = {**ev_ing, "kartu_id": k.kartu_id}
+                aliran.pancar(ev_ing)
+                peristiwa.append(ev_ing)
         sesi.messages.append({"role": "user", "content": pesan})
         sesi.mode_tulis = True  # lanjutan sesudah Setuju = alur tulis
         if await self._lewat_batas(sesi):  # tulis SUDAH jalan (keputusan pengguna); penjelasan model dilewati
