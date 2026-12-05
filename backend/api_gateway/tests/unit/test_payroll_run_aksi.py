@@ -74,7 +74,7 @@ def test_hapus_belum_terbit_anak_dulu_lalu_run(monkeypatch, status):
     assert len(c.tulis) == 6 and c.tulis[-1] == (RA.SQL_HAPUS, (RUN, "t1")) and "payroll_slip_lines" in c.tulis[0][0]
 
 
-@pytest.mark.parametrize("kw,kode", [(dict(status="posted"), 409), (dict(status="voided"), 409), (dict(jurnal="j"), 409),
+@pytest.mark.parametrize("kw,kode", [(dict(status="posted"), 409), (dict(status="approved"), 409), (dict(status="pending_approval"), 409), (dict(status="voided"), 409), (dict(jurnal="j"), 409),
                                      (dict(jejak=True), 409), (dict(flag=False), 404)])
 def test_hapus_ditolak_tanpa_tulis(monkeypatch, kw, kode):
     c = Conn(**kw)
