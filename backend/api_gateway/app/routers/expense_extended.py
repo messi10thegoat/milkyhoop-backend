@@ -5,6 +5,8 @@ Additional endpoints for the expense module.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
+
+from ..services.pagar_tabel import wajib_tabel
 from typing import Optional
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services.klaim_biaya_siap import pagar_tabel as _pagar_tabel_klaim  # tabel klaim tak ada di prod -> 503 FITUR_BELUM_TERSEDIA
@@ -14,6 +16,8 @@ import asyncpg
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+PAGAR_KEBIJAKAN = Depends(wajib_tabel("expense_policies", "Kebijakan biaya belum tersedia."))
+PAGAR_BERULANG = Depends(wajib_tabel("recurring_expenses", "Biaya berulang belum tersedia. Pakai transaksi berulang di Kas & Bank."))
 
 # Connection pool
 
@@ -40,7 +44,7 @@ def get_user_context(request: Request) -> dict:
 # =============================================================================
 
 
-@router.get("/expense-policy")
+@router.get("/expense-policy", dependencies=[PAGAR_KEBIJAKAN])
 async def get_expense_policy(request: Request):
     """Get expense policy settings."""
     try:
@@ -87,7 +91,7 @@ async def get_expense_policy(request: Request):
         raise HTTPException(status_code=500, detail="Failed to get policy")
 
 
-@router.post("/expense-policy")
+@router.post("/expense-policy", dependencies=[PAGAR_KEBIJAKAN])
 async def create_expense_policy(request: Request):
     """Create or update expense policy settings."""
     try:
@@ -144,7 +148,7 @@ async def create_expense_policy(request: Request):
         raise HTTPException(status_code=500, detail="Failed to save policy")
 
 
-@router.put("/expense-policy")
+@router.put("/expense-policy", dependencies=[PAGAR_KEBIJAKAN])
 async def update_expense_policy(request: Request):
     """Alias for POST - update expense policy."""
     return await create_expense_policy(request)
@@ -612,7 +616,7 @@ async def reimburse_expense_claim(request: Request, claim_id: str):
 # =============================================================================
 
 
-@router.get("/recurring-expenses")
+@router.get("/recurring-expenses", dependencies=[PAGAR_BERULANG])
 async def list_recurring_expenses(
     request: Request,
     page: int = Query(1, ge=1),
@@ -687,7 +691,7 @@ async def list_recurring_expenses(
         raise HTTPException(status_code=500, detail="Failed to list recurring expenses")
 
 
-@router.get("/recurring-expenses/summary")
+@router.get("/recurring-expenses/summary", dependencies=[PAGAR_BERULANG])
 async def get_recurring_expenses_summary(request: Request):
     """Get recurring expenses summary."""
     try:
@@ -720,7 +724,7 @@ async def get_recurring_expenses_summary(request: Request):
         raise HTTPException(status_code=500, detail="Failed to get summary")
 
 
-@router.get("/recurring-expenses/{template_id}")
+@router.get("/recurring-expenses/{template_id}", dependencies=[PAGAR_BERULANG])
 async def get_recurring_expense(request: Request, template_id: str):
     """Get recurring expense detail."""
     try:
@@ -768,7 +772,7 @@ async def get_recurring_expense(request: Request, template_id: str):
         raise HTTPException(status_code=500, detail="Failed to get template")
 
 
-@router.post("/recurring-expenses")
+@router.post("/recurring-expenses", dependencies=[PAGAR_BERULANG])
 async def create_recurring_expense(request: Request):
     """Create a recurring expense template."""
     try:
@@ -806,7 +810,7 @@ async def create_recurring_expense(request: Request):
         raise HTTPException(status_code=500, detail="Failed to create template")
 
 
-@router.put("/recurring-expenses/{template_id}")
+@router.put("/recurring-expenses/{template_id}", dependencies=[PAGAR_BERULANG])
 async def update_recurring_expense(request: Request, template_id: str):
     """Update a recurring expense template."""
     try:
@@ -847,7 +851,7 @@ async def update_recurring_expense(request: Request, template_id: str):
         raise HTTPException(status_code=500, detail="Failed to update template")
 
 
-@router.delete("/recurring-expenses/{template_id}")
+@router.delete("/recurring-expenses/{template_id}", dependencies=[PAGAR_BERULANG])
 async def delete_recurring_expense(request: Request, template_id: str):
     """Delete a recurring expense template."""
     try:
@@ -867,7 +871,7 @@ async def delete_recurring_expense(request: Request, template_id: str):
         raise HTTPException(status_code=500, detail="Failed to delete template")
 
 
-@router.post("/recurring-expenses/{template_id}/toggle")
+@router.post("/recurring-expenses/{template_id}/toggle", dependencies=[PAGAR_BERULANG])
 async def toggle_recurring_expense(request: Request, template_id: str):
     """Toggle active status of a recurring expense template."""
     try:
