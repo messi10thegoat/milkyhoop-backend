@@ -1674,6 +1674,15 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
 # ========== SLIPS ==========
 
 
+@router.get("/{run_id}/slips")
+async def get_slips(request: Request, run_id: UUID):
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        lines = await _baris_slip(conn, ctx, run_id)
+        return {"success": True, "data": SG.susun_slip(lines)}
+
+
 async def _baris_slip(conn, ctx, run_id) -> list:
     """Baris slip run dalam cakupan pemanggil (SATU sumber untuk JSON dan PDF). Run wajib milik tenant (404);
     non OWNER/ADMIN disaring grup gaji, tanpa grup = kosong (gagal tertutup)."""
@@ -1710,15 +1719,6 @@ async def _baris_slip(conn, ctx, run_id) -> list:
         run_id,
         ctx["tenant_id"],
     )
-
-
-@router.get("/{run_id}/slips")
-async def get_slips(request: Request, run_id: UUID):
-    ctx = get_user_context(request)
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        lines = await _baris_slip(conn, ctx, run_id)
-        return {"success": True, "data": SG.susun_slip(lines)}
 
 
 @router.get("/{run_id}/slips/pdf")
