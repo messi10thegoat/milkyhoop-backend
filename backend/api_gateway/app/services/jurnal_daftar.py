@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Optional
 
 from . import teks_galat as tg
+from .galat_berkode import GalatBerkode
 from ..schemas.aksi_tersedia import aksi
 
 AKSI_JURNAL = ("tidak_seimbang", "draf")  # urut desak
@@ -54,6 +55,21 @@ def selisih(b: dict) -> Decimal:
     """Selisih terbesar antara debit/kredit baris dan header (0 = seimbang)."""
     d, k = _d(b.get("baris_debit")), _d(b.get("baris_kredit"))
     return max(abs(d - k), abs(d - _d(b.get("total_debit"))), abs(k - _d(b.get("total_credit"))))
+
+
+SQL_KESEIMBANGAN = """
+SELECT je.total_debit, je.total_credit, COALESCE(SUM(jl.debit), 0) AS baris_debit, COALESCE(SUM(jl.credit), 0) AS baris_kredit
+FROM journal_entries je LEFT JOIN journal_lines jl ON jl.journal_id = je.id
+WHERE je.id = $1 AND je.tenant_id = $2
+GROUP BY je.id, je.total_debit, je.total_credit
+"""
+
+
+async def tolak_timpang(conn, tid: str, journal_id) -> None:
+    """Posting jurnal timpang: dulu baru ditolak DB (je_balanced / V280) -> 500 generik. Kalimat = aksi_tersedia.posting; DB tetap penjaga akhir."""
+    r = await conn.fetchrow(SQL_KESEIMBANGAN, journal_id, tid)
+    if r is not None and selisih(dict(r)) >= SEN:
+        raise GalatBerkode(422, "JURNAL_TIDAK_SEIMBANG", f"Jurnal tidak seimbang (selisih {tg.rp(selisih(dict(r)))}); perbaiki barisnya dulu.")
 
 
 def aksi_semua(b: dict) -> list:
