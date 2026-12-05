@@ -99,7 +99,13 @@ EKSTENSI_LAMPIRAN = {
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ".csv": "text/csv",
     ".txt": "text/plain",
+    # Mutasi bank (5 Des 2026): OFX/QFX = teks; tanpa ini unggahan ditolak walau pembaca OFX Bank Feed (G13) ada
+    ".ofx": "text/plain",
+    ".qfx": "text/plain",
 }
+
+# content_type klien khas OFX/QFX, diterima HANYA bersama ekstensinya (disimpan sebagai tipe kanonik text/plain)
+_CTYPE_OFX = {"application/x-ofx", "application/ofx", "application/vnd.intu.qfx", "application/x-qfx", "text/xml", "application/xml"}
 
 # content_type yang berarti "klien tak tahu" -> diputus oleh ekstensi.
 _CTYPE_NETRAL = {"", "application/octet-stream", "binary/octet-stream"}
@@ -150,7 +156,8 @@ def tentukan_tipe_lampiran(nama: str | None, content_type: str | None, isi: byte
     tipe = EKSTENSI_LAMPIRAN.get(ext)
     if tipe is None:
         return None, None, "tipe_ditolak"
-    if ct not in _CTYPE_NETRAL and ct not in _CTYPE_ALIAS and ct not in ATTACHMENT_ALLOWED_TYPES:
+    ofx = ext in (".ofx", ".qfx") and ct in _CTYPE_OFX
+    if ct not in _CTYPE_NETRAL and ct not in _CTYPE_ALIAS and ct not in ATTACHMENT_ALLOWED_TYPES and not ofx:
         return None, None, "tipe_ditolak"
     if len(isi) <= 0:
         return None, None, "kosong"

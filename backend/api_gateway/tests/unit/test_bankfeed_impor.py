@@ -43,6 +43,9 @@ class _K:
         self.ada, self.lama, self.saldo, self.sisip = set(ada), list(lama), saldo, sisip
         self.sql, self.tulis = [], []
 
+    async def fetchval(self, sql, *a):      # flag bankfeed_xlsx_v1 (mati)
+        return False
+
     async def fetchrow(self, sql, *a):
         self.sql.append(sql)
         if "journal_lines" in sql:

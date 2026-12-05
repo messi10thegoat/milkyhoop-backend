@@ -55,6 +55,7 @@ TIPE_EXT = {
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ".xls": "application/vnd.ms-excel",
     ".ofx": "application/x-ofx",
+    ".qfx": "application/x-ofx",
     # L1 lampiran SO: sisa ekstensi resmi (attachment_limits.EKSTENSI_LAMPIRAN)
     # supaya kuncinya sah. Tak satu pun masuk TIPE_INLINE -> selalu diunduh.
     ".doc": "application/msword",

@@ -10,9 +10,11 @@ kaki Saldo Awal/Kredit/Debet/Saldo Akhir) + CSV generik (`peta_kolom` usulan/dar
 - Sidik anti-duplikat: sha256(tenant | rekening | tanggal | arah | nominal | keterangan_normal | saldo); tanpa saldo -> kemunculan ke-n tupel yang sama."""
 import csv
 import hashlib
+import io
 import re
+import zipfile
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
@@ -445,6 +447,50 @@ def ofx_baris_sesi(isi: bytes) -> list:
     return out
 
 
+# ---------------------------------------------------------------- XLSX (5 Des 2026; flag bankfeed_xlsx_v1 di pemanggil)
+XLSX_MAKS_BARIS = 20000
+XLSX_MAKS_URAI = 60 * 1024 * 1024      # total ukuran setelah dibuka (bom zip)
+
+
+def _sel_teks(v) -> str:
+    """Sel Excel -> teks yang dibaca pembaca CSV generik tanpa menebak: tanggal ISO; angka 2 desimal ('1125.00', tak pernah terbaca ribuan)."""
+    if v is None:
+        return ""
+    if isinstance(v, datetime):
+        return v.date().isoformat()
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool):
+        return f"{Decimal(str(v)).quantize(SEN):f}"
+    return str(v).strip()
+
+
+def _xlsx(isi: bytes, peta_kolom: Optional[dict]) -> "HasilBaca":
+    def gagal(kode, pesan):
+        h = HasilBaca(format="xlsx")
+        _blok(h, kode, pesan)
+        return h
+    try:
+        if sum(i.file_size for i in zipfile.ZipFile(io.BytesIO(isi)).infolist()) > XLSX_MAKS_URAI:
+            return gagal("BERKAS_TERLALU_BESAR", "Isi berkas Excel terlalu besar.")
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(isi), read_only=True, data_only=True)
+        keluar = io.StringIO()
+        tulis = csv.writer(keluar, delimiter=";")
+        for n, baris in enumerate(wb.worksheets[0].iter_rows(values_only=True)):
+            if n >= XLSX_MAKS_BARIS:
+                return gagal("BERKAS_TERLALU_BESAR", f"Lembar Excel lebih dari {XLSX_MAKS_BARIS} baris. Bagi per periode.")
+            sel = [_sel_teks(v) for v in baris]
+            if any(sel):
+                tulis.writerow(sel)
+        wb.close()
+    except Exception:  # noqa: BLE001 -- zip rusak / bukan workbook
+        return gagal("FORMAT_TAK_DIKENALI", "Berkas Excel tidak bisa dibaca. Simpan ulang sebagai .xlsx atau CSV.")
+    h = _generik(keluar.getvalue(), peta_kolom)
+    h.format = "xlsx"
+    return h
+
+
 # ---------------------------------------------------------------- pintu masuk
 def _teks(isi: bytes) -> str:
     for sandi in ("utf-8-sig", "latin-1"):
@@ -456,7 +502,9 @@ def _teks(isi: bytes) -> str:
 
 
 def baca(isi: bytes, nama: str, peta_kolom: Optional[dict] = None) -> HasilBaca:
-    """Berkas -> HasilBaca. KlikBCA CSV dikenali dari kepala `No. Rekening,=,`; selain itu CSV generik."""
+    """Berkas -> HasilBaca. KlikBCA CSV dikenali dari kepala `No. Rekening,=,`; XLSX (zip) lembar pertama -> CSV generik; selain itu CSV generik."""
+    if isi[:4] == b"PK\x03\x04":
+        return _xlsx(isi, peta_kolom)
     teks = _teks(isi)
     awal = next((b for b in teks.splitlines() if b.strip()), "")
     if re.match(r"^\s*no\.?\s*rekening\s*,\s*=\s*,", awal, re.I):

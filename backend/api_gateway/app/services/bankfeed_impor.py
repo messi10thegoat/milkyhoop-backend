@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 UMUR_MAKS = timedelta(hours=24)
 UKURAN_MAKS = 10 * 1024 * 1024   # sama dengan aturan lampiran bersama
 PESAN_TAK_TERSEDIA = "Berkas tak tersedia di penyimpanan. Unggah ulang."
+FLAG_XLSX = "bankfeed_xlsx_v1"
+SQL_FLAG = "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)"
 
 SQL_REKENING = "SELECT id, account_name, account_number, account_type, is_active FROM bank_accounts WHERE id = $1 AND tenant_id = $2"
 SQL_DOKUMEN = ("SELECT id, file_name, file_type, file_extension, file_size, storage_type, file_path, uploaded_at, uploaded_by FROM documents "
@@ -84,13 +86,18 @@ async def _muat_berkas(conn, tid: str, user_id, document_id, blocks: list) -> Op
     if ekstensi == "pdf":
         _blok(blocks, "PDF_BELUM_DIDUKUNG", "PDF e-statement menyusul. Unduh Mutasi dari KlikBCA dalam format CSV.")
         return None
-    if ekstensi != "csv":
-        _blok(blocks, "FORMAT_TAK_DIDUKUNG", f"Berkas .{ekstensi or '?'} belum didukung. Pakai CSV.")
+    xlsx = ekstensi == "xlsx" and (await conn.fetchval(SQL_FLAG, tid, FLAG_XLSX)) is True   # flag gelap bankfeed_xlsx_v1
+    if ekstensi not in ("csv", "ofx", "qfx") and not xlsx:   # OFX/QFX: pembaca G13 ada sejak 2 Des tetapi dulu ditolak di sini
+        _blok(blocks, "FORMAT_TAK_DIDUKUNG", f"Berkas .{ekstensi or '?'} belum didukung. Pakai CSV atau OFX.")
         return None
     if row["file_size"] and row["file_size"] > UKURAN_MAKS:
         _blok(blocks, "BERKAS_TERLALU_BESAR", "Berkas lebih dari 10 MB.")
         return None
-    return await baca_isi_dokumen(row)
+    isi = await baca_isi_dokumen(row)
+    if isi[:4] == b"PK\x03\x04" and not xlsx:      # berkas Excel berekstensi .csv: tetap hanya lewat flag
+        _blok(blocks, "FORMAT_TAK_DIDUKUNG", "Berkas ini berkas Excel, bukan CSV. Simpan sebagai CSV lalu unggah lagi.")
+        return None
+    return isi
 
 
 def _cek_rekening(h: P.HasilBaca, rek, blocks: list, catatan: list) -> None:
