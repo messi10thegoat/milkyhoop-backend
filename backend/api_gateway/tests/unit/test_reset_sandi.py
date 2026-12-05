@@ -32,6 +32,8 @@ class Conn:
     async def fetchrow(self, q, *a):
         if 'FROM "User"' in q:
             return self.user
+        if "COUNT(*)" in q:
+            return getattr(self, "terkini", {"n": 0, "baru": False})
         if "UPDATE password_reset_tokens" in q:
             self.exec.append((q, a))
             return self.token_row
@@ -102,3 +104,73 @@ def test_rute_jawaban_seragam_publik_dan_migrasi():
     sql = (MIG / "V527__password_reset_tokens.sql").read_text()
     assert "token_hash  TEXT NOT NULL UNIQUE" in sql and "DROP" not in sql
     assert "DROP TABLE IF EXISTS password_reset_tokens" in (MIG / "V527__password_reset_tokens_ROLLBACK.sql").read_text()
+
+
+@pytest.mark.parametrize("terkini", [{"n": 1, "baru": True}, {"n": RS.MAKS_PER_JAM, "baru": False}])
+def test_batas_per_akun_jeda_dan_kuota_jam(terkini):
+    c = Conn(user={"id": "u1", "email": "e@x.id", "t": "kaos"})
+    c.terkini = terkini
+    assert run(RS.buat_token(c, "e@x.id", None)) is None and not c.exec      # tanpa token, tanpa email
+
+
+def test_ember_laju_auth_10_per_menit_lalu_429(monkeypatch):
+    import os
+    os.environ.setdefault("OPENAI_API_KEY", "sk-boneka-unit-test-tanpa-jaringan")
+    from app.middleware import rate_limit_middleware as RL
+    monkeypatch.setattr(RL.settings, "RATE_LIMIT_AUTH_REQUESTS", 10)
+    monkeypatch.setattr(RL.settings, "RATE_LIMIT_AUTH_WINDOW", 60)
+    rl = RL.RateLimitMiddleware.__new__(RL.RateLimitMiddleware)
+    src = (APP / "middleware" / "rate_limit_middleware.py").read_text()
+    blok = src[src.index("self.auth_paths = {"):src.index("}", src.index("self.auth_paths = {"))]
+    rl.auth_paths = {x for x in __import__("re").findall(r'"(/api/[^"]+)"', blok)}
+    rl._redis_limiter, rl._memory_limiter = None, RL.InMemoryRateLimiter()
+    for p in ("/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/login/mfa"):
+        assert rl._bucket(p, "POST") == "auth" and rl._get_limits(p, "POST") == (10, 60)
+
+        async def jalan():
+            return [(await rl._check_rate_limit("ip:9.9.9.9", p, "POST"))[0] for _ in range(11)]
+        hasil = asyncio.run(jalan())
+        assert hasil[:10] == [False] * 10 and hasil[10] is True          # permintaan ke-11 = 429
+
+
+def test_tautan_email_dari_base_url_konfigurasi_bukan_host_header(monkeypatch):
+    import os
+    os.environ.setdefault("OPENAI_API_KEY", "sk-boneka-unit-test-tanpa-jaringan")
+    from app.routers import auth as A
+    from app.services import email_service as ES
+    tautan = []
+
+    async def buat(conn, email, ip):
+        return ("e@x.id", "TOKX")
+
+    async def kirim(email, link):
+        tautan.append(link)
+
+    async def audit(**kw):
+        pass
+
+    class P:
+        def acquire(self):
+            class C:
+                async def __aenter__(s):
+                    return None
+
+                async def __aexit__(s, *e):
+                    return False
+            return C()
+
+    async def pool():
+        return P()
+    monkeypatch.setattr(RS, "buat_token", buat)
+    monkeypatch.setattr(ES, "send_password_reset_email", kirim)
+    monkeypatch.setattr(ES, "FRONTEND_URL", "https://milkyhoop.com")
+    monkeypatch.setattr(A, "get_pool", pool)
+    monkeypatch.setattr(A, "log_auth_event", audit)
+    monkeypatch.setattr(A, "get_client_ip", lambda r: "1.2.3.4")
+
+    class Req:
+        headers = {"host": "evil.example", "Host": "evil.example", "X-Forwarded-Host": "evil.example", "user-agent": "x"}
+        base_url = "https://evil.example/"
+        url = "https://evil.example/api/auth/forgot-password"
+    r = asyncio.run(A.lupa_sandi(A.LupaSandiRequest(email="e@x.id"), Req()))
+    assert r.message == RS.PESAN_UMUM and tautan == ["https://milkyhoop.com/reset-sandi?token=TOKX"]

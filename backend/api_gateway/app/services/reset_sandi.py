@@ -17,6 +17,8 @@ FLAG = "reset_sandi_v1"
 BERLAKU_MENIT = 30
 MIN_PANJANG = 8
 BCRYPT_ROUNDS = 12   # sama dengan auth_service PasswordHandler
+JEDA_DTK = 60          # per AKUN (melengkapi ember laju auth per IP 10/60 dtk): cegah bom email dari banyak IP
+MAKS_PER_JAM = 5
 PESAN_UMUM = "Bila email terdaftar, tautan untuk mengatur ulang sandi sudah dikirim. Periksa kotak masuk Anda."
 
 
@@ -31,6 +33,11 @@ async def buat_token(conn, email: str, ip: str | None) -> tuple[str, str] | None
         return None
     if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", u["t"], FLAG):
         return None
+    terkini = await conn.fetchrow("""SELECT COUNT(*) AS n, MAX(created_at) > NOW() - make_interval(secs => $2) AS baru
+                                     FROM password_reset_tokens WHERE user_id = $1 AND created_at > NOW() - INTERVAL '1 hour'""", u["id"], JEDA_DTK)
+    if terkini and (terkini["baru"] or terkini["n"] >= MAKS_PER_JAM):
+        logger.warning("reset sandi: dibatasi per akun (jeda/kuota jam)")
+        return None   # jawaban rute tetap PESAN_UMUM (tanpa orakel)
     tok = secrets.token_urlsafe(32)
     async with conn.transaction():
         await conn.execute("UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL", u["id"])
