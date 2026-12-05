@@ -915,6 +915,19 @@ class PDFService:
         )
         return Render(html_content, CSS_PENAWARAN, font=True)
 
+    def render_slip_gaji(self, run: dict, slips: list, tenant_info: dict) -> Render:
+        """Slip gaji: satu halaman per karyawan; angka = services/slip_gaji.susun_slip. Run belum terbit = stempel DRAF,
+        dibatalkan = stempel DIBATALKAN."""
+        status = str(run.get("status") or "draft").lower()
+        batal = self._tanda_batal(run)
+        semua = [v for x in slips for v in (x["gross"], x["total_deductions"], x["net"],
+                 *(b["amount"] for k in ("earnings", "deductions", "employer_costs") for b in x[k]))]
+        html_content = self.jinja_env.get_template("slip_gaji.html").render(
+            run=run, slips=slips, kop=tenant_info, uang=self.money_has_cents(*semua), generated_at=datetime.now(),
+            batal=batal, draf=batal is None and status != "posted", draf_keterangan="Penggajian belum diterbitkan",
+        )
+        return Render(html_content, CSS_PENAWARAN, font=True)
+
     def render_rekap_pesanan(self, rekap: dict, tenant_info: dict) -> Render:
         """Rekap Pesanan (P3 SO-dokumen) -- konteks dari services/rekap_pesanan.muat_rekap_pesanan."""
         company = self._usaha(tenant_info)

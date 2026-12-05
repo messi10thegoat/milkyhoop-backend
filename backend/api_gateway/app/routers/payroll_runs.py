@@ -5,6 +5,8 @@ Endpoints: list, create, get, update, calculate, submit, approve, reject, post, 
 """
 
 from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 from typing import Optional
 from uuid import UUID
 from decimal import Decimal
@@ -12,6 +14,10 @@ import logging
 import asyncpg
 
 from ..services import teks_galat as tg
+from ..services import slip_gaji as SG
+from ..services.pdf_service import get_pdf_service
+from ..services.rekap_pesanan import muat_kop
+from ..utils.content_disposition import pdf_content_disposition
 from ..services.payroll_status_bayar import peta_status as peta_status_bayar
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.payroll import (
@@ -1668,89 +1674,77 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
 # ========== SLIPS ==========
 
 
+async def _baris_slip(conn, ctx, run_id) -> list:
+    """Baris slip run dalam cakupan pemanggil (SATU sumber untuk JSON dan PDF). Run wajib milik tenant (404);
+    non OWNER/ADMIN disaring grup gaji, tanpa grup = kosong (gagal tertutup)."""
+    # TIKET keamanan B3 (isolasi-tenant-4): run WAJIB milik tenant pemanggil; baris slip disaring tenant (SET LOCAL di luar transaksi tak berefek)
+    if not await conn.fetchval("SELECT 1 FROM payroll_runs WHERE id = $1 AND tenant_id = $2", run_id, ctx["tenant_id"]):
+        raise HTTPException(status_code=404, detail="Payroll run tidak ditemukan.")
+
+    role_code, accessible_ids = await _pg_filter(conn, ctx)
+    if role_code not in ("OWNER", "ADMIN") and accessible_ids:
+        return await conn.fetch(
+            """SELECT psl.*, e.name as employee_name, e.employee_code,
+                      e.position, e.department, e.npwp, e.nik,
+                      sc.calculation_method
+               FROM payroll_slip_lines psl
+               JOIN employees e ON e.id = psl.employee_id
+               LEFT JOIN salary_components sc ON sc.id = psl.component_id
+               WHERE psl.payroll_id = $1 AND e.pay_group_id = ANY($2::uuid[]) AND psl.tenant_id = $3 AND e.tenant_id = $3
+               ORDER BY e.name, psl.sort_order""",
+            run_id,
+            accessible_ids,
+            ctx["tenant_id"],
+        )
+    if role_code not in ("OWNER", "ADMIN"):
+        return []
+    return await conn.fetch(
+        """SELECT psl.*, e.name as employee_name, e.employee_code,
+                  e.position, e.department, e.npwp, e.nik,
+                  sc.calculation_method
+           FROM payroll_slip_lines psl
+           JOIN employees e ON e.id = psl.employee_id
+           LEFT JOIN salary_components sc ON sc.id = psl.component_id
+           WHERE psl.payroll_id = $1 AND psl.tenant_id = $2 AND e.tenant_id = $2
+           ORDER BY e.name, psl.sort_order""",
+        run_id,
+        ctx["tenant_id"],
+    )
+
+
 @router.get("/{run_id}/slips")
 async def get_slips(request: Request, run_id: UUID):
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
-        # TIKET keamanan B3 (isolasi-tenant-4): run WAJIB milik tenant pemanggil; baris slip disaring tenant (SET LOCAL di luar transaksi tak berefek)
-        if not await conn.fetchval("SELECT 1 FROM payroll_runs WHERE id = $1 AND tenant_id = $2", run_id, ctx["tenant_id"]):
-            raise HTTPException(status_code=404, detail="Payroll run tidak ditemukan.")
+        lines = await _baris_slip(conn, ctx, run_id)
+        return {"success": True, "data": SG.susun_slip(lines)}
 
-        role_code, accessible_ids = await _pg_filter(conn, ctx)
-        if role_code not in ("OWNER", "ADMIN") and accessible_ids:
-            lines = await conn.fetch(
-                """SELECT psl.*, e.name as employee_name, e.employee_code,
-                          e.position, e.department, e.npwp, e.nik,
-                          sc.calculation_method
-                   FROM payroll_slip_lines psl
-                   JOIN employees e ON e.id = psl.employee_id
-                   LEFT JOIN salary_components sc ON sc.id = psl.component_id
-                   WHERE psl.payroll_id = $1 AND e.pay_group_id = ANY($2::uuid[]) AND psl.tenant_id = $3 AND e.tenant_id = $3
-                   ORDER BY e.name, psl.sort_order""",
-                run_id,
-                accessible_ids,
-                ctx["tenant_id"],
-            )
-        elif role_code not in ("OWNER", "ADMIN"):
-            return {"success": True, "data": []}
-        else:
-            lines = await conn.fetch(
-                """SELECT psl.*, e.name as employee_name, e.employee_code,
-                          e.position, e.department, e.npwp, e.nik,
-                          sc.calculation_method
-                   FROM payroll_slip_lines psl
-                   JOIN employees e ON e.id = psl.employee_id
-                   LEFT JOIN salary_components sc ON sc.id = psl.component_id
-                   WHERE psl.payroll_id = $1 AND psl.tenant_id = $2 AND e.tenant_id = $2
-                   ORDER BY e.name, psl.sort_order""",
-                run_id,
-                ctx["tenant_id"],
-            )
 
-        # Group by employee
-        slips = {}
-        for line in lines:
-            eid = str(line["employee_id"])
-            if eid not in slips:
-                slips[eid] = {
-                    "employee_id": eid,
-                    "employee_name": line["employee_name"],
-                    "employee_code": line["employee_code"],
-                    "position": line["position"],
-                    "department": line["department"],
-                    "npwp": line["npwp"],
-                    "nik": line["nik"],
-                    "earnings": [],
-                    "deductions": [],
-                    "employer_costs": [],
-                    "gross": 0,
-                    "total_deductions": 0,
-                    "net": 0,
-                }
-            entry = {
-                "component_name": line["component_name"],
-                "component_category": line["component_category"],
-                "component_type": line["component_type"],
-                "amount": float(line["amount"]),
-                # V282/V285: qty x rate + borongan piece detail. NULL for flat/fixed lines.
-                "quantity": float(line["quantity"]) if line["quantity"] is not None else None,
-                "rate": float(line["rate"]) if line["rate"] is not None else None,
-                "job_reference": line["job_reference"],
-                "work_order_id": str(line["work_order_id"]) if line["work_order_id"] is not None else None,
-                # unit hint: 'daily'->hari, 'hourly'/'overtime'->jam, else/NULL (borongan/flat)->bare x
-                "calculation_method": line["calculation_method"],
-            }
-            if line["component_type"] == "earning":
-                slips[eid]["earnings"].append(entry)
-                slips[eid]["gross"] += float(line["amount"])
-            elif line["component_type"] == "deduction":
-                slips[eid]["deductions"].append(entry)
-                slips[eid]["total_deductions"] += float(line["amount"])
-            elif line["component_type"] == "employer_cost":
-                slips[eid]["employer_costs"].append(entry)
-
-        for s in slips.values():
-            s["net"] = s["gross"] - s["total_deductions"]
-
-        return {"success": True, "data": list(slips.values())}
+@router.get("/{run_id}/slips/pdf")
+async def get_slips_pdf(request: Request, run_id: UUID, employee_id: Optional[UUID] = None):
+    """Slip gaji PDF (flag gelap gaji_slip_pdf_v1): satu halaman per karyawan; employee_id = satu karyawan.
+    Cakupan = sama dengan /slips (karyawan di luar cakupan = 404)."""
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if await conn.fetchval(SG.SQL_FLAG, ctx["tenant_id"], SG.FLAG) is not True:
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+        slips = SG.susun_slip(await _baris_slip(conn, ctx, run_id))
+        if employee_id is not None:
+            slips = [x for x in slips if x["employee_id"] == str(employee_id)]
+        if not slips:
+            raise HTTPException(status_code=404, detail="Slip gaji tidak ditemukan. Hitung penggajian dulu.")
+        run = await conn.fetchrow(
+            "SELECT payroll_number, period_start, period_end, payment_date, status, voided_at, void_reason "
+            "FROM payroll_runs WHERE id = $1 AND tenant_id = $2",
+            run_id,
+            ctx["tenant_id"],
+        )
+        kop = await muat_kop(conn, ctx["tenant_id"])
+    ps = get_pdf_service()
+    render = ps.render_slip_gaji(dict(run), slips, kop)
+    pdf = await run_in_threadpool(ps.tulis_pdf, render)
+    nama = f"Slip-{run['payroll_number']}" + (f"-{slips[0]['employee_name']}" if employee_id is not None else "")
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": pdf_content_disposition(nama), "Cache-Control": "no-store"})

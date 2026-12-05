@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="id">
+<head><meta charset="UTF-8"><title>Slip Gaji {{ run.payroll_number }}</title>
+<style>
+  .slip + .slip { page-break-before: always; }
+  table.komp { width: 100%; border-collapse: collapse; margin-top: 10pt; }
+  table.komp th { text-align: left; border-bottom: 1px solid #1a1a1a; padding: 3pt 0; }
+  table.komp td { padding: 2pt 0; vertical-align: top; }
+  table.komp .num { text-align: right; white-space: nowrap; }
+  table.komp tr.jml td { border-top: 1px solid #999; font-weight: 600; }
+  .bersih { display: flex; justify-content: space-between; border-top: 2px solid #1a1a1a; border-bottom: 2px solid #1a1a1a; padding: 6pt 0; margin-top: 12pt; font-size: 12pt; font-weight: 700; }
+  .terbilang { margin-top: 4pt; font-style: italic; }
+</style>
+</head>
+<body>
+{% include "_partials/tanda_batal.html" %}
+{% include "_partials/tanda_draf.html" %}
+<div class="kaki-kiri">Dicetak {{ generated_at | date_id }}</div>
+{% from "_partials/kop_usaha.html" import kop_usaha %}
+{% macro bagian(judul, baris, total, label_total) %}
+<table class="komp">
+  <thead><tr><th>{{ judul }}</th><th class="num">Jumlah</th></tr></thead>
+  <tbody>
+  {% for b in baris %}
+    <tr><td>{{ b.component_name }}{% if b.quantity is not none and b.rate is not none %} ({{ b.quantity | qty }} &times; {{ b.rate | rupiah(uang) }}){% endif %}{% if b.job_reference %} &middot; {{ b.job_reference }}{% endif %}</td><td class="num">{{ b.amount | rupiah(uang) }}</td></tr>
+  {% else %}
+    <tr><td>-</td><td class="num">-</td></tr>
+  {% endfor %}
+  {% if label_total %}<tr class="jml"><td>{{ label_total }}</td><td class="num">{{ total | rupiah(uang) }}</td></tr>{% endif %}
+  </tbody>
+</table>
+{% endmacro %}
+{% for s in slips %}
+<div class="doc slip">
+<header>
+  <div><h1>Slip Gaji</h1></div>
+  {{ kop_usaha(kop, kop.logo_data) }}
+</header>
+<div class="atas">
+  <div>
+    <b>Karyawan</b>
+    <div>{{ s.employee_name }}{% if s.employee_code %} ({{ s.employee_code }}){% endif %}</div>
+    {% if s.position or s.department %}<div>{{ [s.position, s.department] | select | join(" · ") }}</div>{% endif %}
+    {% if s.nik %}<div>NIK {{ s.nik }}</div>{% endif %}
+    {% if s.npwp %}<div>NPWP {{ s.npwp }}</div>{% endif %}
+  </div>
+  <div class="meta">
+    <b>No. Penggajian</b><span>{{ run.payroll_number }}</span>
+    <b>Periode</b><span>{{ run.period_start | date_id }} &ndash; {{ run.period_end | date_id }}</span>
+    {% if run.payment_date %}<b>Tanggal bayar</b><span>{{ run.payment_date | date_id }}</span>{% endif %}
+  </div>
+</div>
+{{ bagian("Pendapatan", s.earnings, s.gross, "Total pendapatan") }}
+{{ bagian("Potongan", s.deductions, s.total_deductions, "Total potongan") }}
+<div class="bersih"><span>Gaji bersih</span><span>{{ s.net | rupiah(uang) }}</span></div>
+{% if s.net >= 0 %}<div class="terbilang">{{ s.net | terbilang }}</div>{% endif %}
+{% if s.employer_costs %}{{ bagian("Iuran ditanggung perusahaan (tidak mengurangi gaji)", s.employer_costs, 0, "") }}{% endif %}
+</div>
+{% endfor %}
+</body>
+</html>
