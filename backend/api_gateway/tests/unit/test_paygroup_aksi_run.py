@@ -38,6 +38,8 @@ class _Conn:
         raise AssertionError("kueri sesudah penjaga: " + sql[:60])
 
     async def fetchval(self, sql, *a):
+        if "tenant_features" in sql:  # pagar flag izin hitung (dependensi rute, bukan kueri data run)
+            return False
         self.q.append(sql)
         if "FROM payroll_payments" in sql:
             return self.pay_run

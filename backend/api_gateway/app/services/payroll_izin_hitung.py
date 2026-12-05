@@ -19,10 +19,9 @@ async def wajib(pool, tid: str, user: dict) -> None:
         raise HTTPException(403, detail={"code": "PERMISSION_DENIED", "message": PESAN})
 
 
-async def pagar(request: Request) -> None:
-    """Dependensi rute /calculate (jalan sebelum handler)."""
-    from .db_pool import get_db_pool
+async def pagar(request: Request, get_pool) -> None:
+    """Badan dependensi rute /calculate (jalan sebelum handler)."""
     user = getattr(request.state, "user", None) or {}
     if not user.get("tenant_id"):
         return  # handler menjawab 401
-    await wajib(await get_db_pool(), user["tenant_id"], user)
+    await wajib(await get_pool(), user["tenant_id"], user)

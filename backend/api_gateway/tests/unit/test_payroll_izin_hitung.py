@@ -57,9 +57,9 @@ def test_flag_nyala_berizin_buat_lolos(monkeypatch):
 
 def test_terpasang_sebagai_dependensi_rute_hitung_dan_jalur_C():
     rute = [r for r in R.router.routes if r.path == "/{run_id}/calculate"]
-    assert [d.dependency for d in rute[0].dependencies] == [IH.pagar]
+    assert [d.dependency for d in rute[0].dependencies] == [R._pagar_hitung]
     assert PM.izin_untuk_jalur(IH.JALUR_BUAT, "POST") == ("payroll", "C")
 
 
 def test_dependensi_tanpa_sesi_diam(monkeypatch):
-    assert asyncio.run(IH.pagar(SimpleNamespace(state=SimpleNamespace()))) is None
+    assert asyncio.run(IH.pagar(SimpleNamespace(state=SimpleNamespace()), None)) is None

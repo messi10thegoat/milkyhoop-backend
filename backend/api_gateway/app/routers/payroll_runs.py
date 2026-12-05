@@ -677,7 +677,11 @@ async def update_payroll_run(
 # ========== CALCULATE ==========
 
 
-@router.post("/{run_id}/calculate", dependencies=[Depends(IH.pagar)])
+async def _pagar_hitung(request: Request):
+    await IH.pagar(request, get_pool)
+
+
+@router.post("/{run_id}/calculate", dependencies=[Depends(_pagar_hitung)])
 async def calculate_payroll(request: Request, run_id: UUID):
     ctx = get_user_context(request)
     pool = await get_pool()
