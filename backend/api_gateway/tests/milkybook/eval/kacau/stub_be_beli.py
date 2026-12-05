@@ -110,6 +110,9 @@ class StubBeli(StubBE):
             t = b * _d(it.get("tax_rate")) / 100
             sub, pajak = sub + b, pajak + t
             baris.append({"qty": str(_d(it.get("qty"))), "price": str(_d(it.get("price"))), "total": str(b)})
+        # tiru BE NYATA (tagihan_rencana.blok_buat): tanpa vendor_id DAN tanpa vendor_name = blok VENDOR_WAJIB (200 walau diblok).
+        # Stub lama tak menegakkan ini → eval satu-kartu hijau palsu (rollback e6bf16493, 6 Des).
+        blok = [] if (isi.get("vendor_id") or isi.get("vendor_name")) else [{"code": "VENDOR_WAJIB", "message": "Vendor wajib diisi."}]
         data = {"subtotal": str(sub), "discount_amount": "0", "tax_amount": str(pajak), "total_amount": str(sub + pajak), "items": baris,
-                "peringatan": []}
+                "peringatan": [], "blocks": blok, "ok": not blok}
         return {"success": True, "calculation": {"subtotal": str(sub), "tax_amount": str(pajak), "grand_total": str(sub + pajak)}, "data": data}
