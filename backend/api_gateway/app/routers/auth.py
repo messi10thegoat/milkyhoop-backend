@@ -2,6 +2,7 @@ import logging
 import uuid
 import jwt
 from ..services import kunci_login_akun as KLA
+from ..services import mfa_login as MFAL
 from typing import Dict, Any, Optional
 from fastapi import APIRouter, HTTPException, status, Request
 from fastapi.responses import Response
@@ -150,6 +151,179 @@ async def register_user(request: RegisterRequest, http_request: Request):
         await auth_client.disconnect()
 
 
+async def _selesaikan_login(result: dict, request: "LoginRequest", http_request: Request, device_id: str, device_type: str) -> "AuthResponse":
+    """Bagian login SESUDAH kredensial (dan MFA bila wajib) lolos: daftar perangkat, sesi, audit, resolusi tenant/peran, token.
+    Dipanggil dari /login (tanpa MFA) dan /login/mfa (sesudah kode benar) -> satu jalur, perilaku sama."""
+    # ===== DEVICE REGISTRATION (BLOCKING) =====
+    # Register device FIRST to send WebSocket force_logout to existing sessions
+    # Pass the same device_id so DB record ID matches JWT/Redis/WebSocket
+    try:
+        await prisma.connect()
+        device_service = DeviceService(prisma)
+        db_device_id = await device_service.register_device(
+            user_id=result["user_id"],
+            tenant_id=result["tenant_id"],
+            device_type=device_type,
+            browser_id=request.browser_id or str(uuid.uuid4()),
+            device_fingerprint=request.device_fingerprint,
+            user_agent=http_request.headers.get("User-Agent"),
+            refresh_token_hash=DeviceService.hash_refresh_token(
+                result["refresh_token"]
+            ),
+            ip_address=get_client_ip(http_request),
+            device_id=device_id,  # Pass same device_id for consistent ID
+        )
+        logger.info(
+            f"✅ Device registered in DB: {db_device_id[:8]}... (should match JWT device_id)"
+        )
+    except Exception as e:
+        logger.error(f"Device registration failed (BLOCKING): {e}")
+        # Continue even if device registration fails - session enforcement via Redis still works
+    finally:
+        await prisma.disconnect()
+
+    # ===== SESSION ENFORCEMENT (per device_type) =====
+    # set_active_device replaces ONLY the same device_type; phone (mobile) + desktop (web) coexist.
+    session_manager.set_active_device(
+        user_id=result["user_id"], device_type=device_type, device_id=device_id
+    )
+    logger.info(
+        f"✅ Session activated: user={result['user_id'][:8]}..., device={device_id[:8]}..., type={device_type}"
+    )
+
+    # Log successful login
+    await log_auth_event(
+        event_type=AuditEventType.LOGIN,
+        user_id=result["user_id"],
+        ip_address=get_client_ip(http_request),
+        user_agent=http_request.headers.get("user-agent"),
+        success=True,
+        metadata={
+            "email": result["email"],
+            "tenant_id": result.get("tenant_id"),
+            "device_id": device_id,
+            "device_type": device_type,
+        },
+    )
+
+    # --- Resolve tenant: last_active > primary ---
+    raw_tenant_id = result["tenant_id"]
+    resolved_tenant_id = raw_tenant_id
+    # DULU: = "OWNER". Itu membuat SETIAP kegagalan di blok bawah —
+    # termasuk exception apa pun — berakhir sebagai OWNER. Jalur ini
+    # gagal KE ATAS, arah yang salah untuk otorisasi.
+    business_role_code = None
+
+    try:
+        _tpool = await get_pool()
+        async with _tpool.acquire() as conn:
+            await conn.execute("SET LOCAL app.tenant_id = 'SYSTEM'")
+            user_row = await conn.fetchrow(
+                'SELECT last_active_tenant_id FROM "User" WHERE id = $1',
+                result["user_id"],
+            )
+            last_active = (
+                user_row["last_active_tenant_id"] if user_row else None
+            )
+
+            if last_active and last_active != raw_tenant_id:
+                # Pembaca KELIMA — ditulis tanpa prefix `utr.` sehingga
+                # luput dari grep pertama. Karena predikatnya selalu
+                # miss, last_active_tenant_id dihapus di SETIAP login.
+                has_access = await has_active_membership(
+                    conn, result["user_id"], last_active
+                )
+                if has_access:
+                    tenant_ok = await conn.fetchval(
+                        'SELECT EXISTS(SELECT 1 FROM "Tenant" WHERE id = $1 AND suspended_at IS NULL)',
+                        last_active,
+                    )
+                    if tenant_ok:
+                        resolved_tenant_id = last_active
+                    else:
+                        await conn.execute(
+                            'UPDATE "User" SET last_active_tenant_id = NULL WHERE id = $1',
+                            result["user_id"],
+                        )
+                else:
+                    await conn.execute(
+                        'UPDATE "User" SET last_active_tenant_id = NULL WHERE id = $1',
+                        result["user_id"],
+                    )
+
+            # Resolusi peran — SATU sumber, NOL tebakan.
+            # Cabang lama `elif resolved_tenant_id == raw_tenant_id:
+            # "OWNER"` DIHAPUS, bukan diperbaiki: ia menjawab
+            # "aku tak tahu" dengan hak tertinggi, dan itulah mekanisme
+            # eskalasi saat anggota dihapus (User.tenantId tak ikut
+            # dibersihkan, jadi syaratnya selalu terpenuhi).
+            # Cabang `else: "VIEWER"` juga dihapus — menebak ke bawah
+            # tetap menebak.
+            business_role_code = await resolve_business_role(
+                conn, result["user_id"], resolved_tenant_id
+            )
+    except HTTPException:
+        # 409/403 dari resolve_business_role adalah JAWABAN, bukan
+        # kecelakaan. Menelannya di sini akan mengembalikan
+        # gagal-ke-atas lewat pintu belakang.
+        raise
+    except Exception as e:
+        logger.warning(f"[login] Failed to resolve last_active_tenant: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal memuat peran akun. Silakan coba lagi.",
+        )
+
+    # Re-generate tokens if tenant changed
+    if resolved_tenant_id != raw_tenant_id:
+        # F4: dulu AKSES dan REFRESH diganti JWT gateway; refresh itu TAK tersimpan di refresh_tokens dan
+        # TAK tertaut user_devices -> pengguna multi-tenant TAK PERNAH bisa refresh. Kini hanya AKSES yang
+        # ditandatangani ulang (tenant hasil resolusi + klaim perangkat); refresh gRPC dipertahankan dan
+        # tenant tersimpannya disamakan (refresh berikutnya tetap di tenant ini).
+        _js = jwt_secret_wajib()
+        now = datetime.utcnow()
+        ap = {
+            "user_id": result["user_id"],
+            "tenant_id": resolved_tenant_id,
+            "role": result["role"],
+            "email": result["email"],
+            "username": result["name"] or result["email"],
+            "token_type": "access",
+            "device_id": device_id,
+            "device_type": device_type,
+            "iat": now,
+            "exp": now + timedelta(days=7),
+            "nbf": now,
+        }
+        result["access_token"] = jwt.encode(ap, _js, algorithm="HS256")
+        _tp = await get_pool()
+        async with _tp.acquire() as _c:
+            await _c.execute(
+                "UPDATE refresh_tokens SET tenant_id = $1 WHERE token_hash = $2 AND user_id = $3",
+                resolved_tenant_id,
+                hashlib.sha256(result["refresh_token"].encode()).hexdigest(),
+                result["user_id"],
+            )
+
+    return AuthResponse(
+        success=True,
+        message="Login successful",
+        data={
+            "user_id": result["user_id"],
+            "email": result["email"],
+            "name": result["name"],
+            "role": result["role"],
+            "tenant_id": resolved_tenant_id,
+            "access_token": result["access_token"],
+            "refresh_token": result["refresh_token"],
+            "device_id": device_id,
+            "device_type": device_type,
+            "client_kind": TIPE_KE_CLIENT_KIND.get(device_type, "web_desktop"),  # kelas sesi (dua sesi 28 Sep)
+            "business_role_code": business_role_code,
+        },
+    )
+
+
 @router.post("/login", response_model=AuthResponse)
 async def login_user(request: LoginRequest, http_request: Request):
     """
@@ -181,174 +355,13 @@ async def login_user(request: LoginRequest, http_request: Request):
 
         if result["success"]:
             await KLA.berhasil(request.email)
-            # ===== DEVICE REGISTRATION (BLOCKING) =====
-            # Register device FIRST to send WebSocket force_logout to existing sessions
-            # Pass the same device_id so DB record ID matches JWT/Redis/WebSocket
-            try:
-                await prisma.connect()
-                device_service = DeviceService(prisma)
-                db_device_id = await device_service.register_device(
-                    user_id=result["user_id"],
-                    tenant_id=result["tenant_id"],
-                    device_type=device_type,
-                    browser_id=request.browser_id or str(uuid.uuid4()),
-                    device_fingerprint=request.device_fingerprint,
-                    user_agent=http_request.headers.get("User-Agent"),
-                    refresh_token_hash=DeviceService.hash_refresh_token(
-                        result["refresh_token"]
-                    ),
-                    ip_address=get_client_ip(http_request),
-                    device_id=device_id,  # Pass same device_id for consistent ID
-                )
-                logger.info(
-                    f"✅ Device registered in DB: {db_device_id[:8]}... (should match JWT device_id)"
-                )
-            except Exception as e:
-                logger.error(f"Device registration failed (BLOCKING): {e}")
-                # Continue even if device registration fails - session enforcement via Redis still works
-            finally:
-                await prisma.disconnect()
-
-            # ===== SESSION ENFORCEMENT (per device_type) =====
-            # set_active_device replaces ONLY the same device_type; phone (mobile) + desktop (web) coexist.
-            session_manager.set_active_device(
-                user_id=result["user_id"], device_type=device_type, device_id=device_id
-            )
-            logger.info(
-                f"✅ Session activated: user={result['user_id'][:8]}..., device={device_id[:8]}..., type={device_type}"
-            )
-
-            # Log successful login
-            await log_auth_event(
-                event_type=AuditEventType.LOGIN,
-                user_id=result["user_id"],
-                ip_address=get_client_ip(http_request),
-                user_agent=http_request.headers.get("user-agent"),
-                success=True,
-                metadata={
-                    "email": result["email"],
-                    "tenant_id": result.get("tenant_id"),
-                    "device_id": device_id,
-                    "device_type": device_type,
-                },
-            )
-
-            # --- Resolve tenant: last_active > primary ---
-            raw_tenant_id = result["tenant_id"]
-            resolved_tenant_id = raw_tenant_id
-            # DULU: = "OWNER". Itu membuat SETIAP kegagalan di blok bawah —
-            # termasuk exception apa pun — berakhir sebagai OWNER. Jalur ini
-            # gagal KE ATAS, arah yang salah untuk otorisasi.
-            business_role_code = None
-
-            try:
-                _tpool = await get_pool()
-                async with _tpool.acquire() as conn:
-                    await conn.execute("SET LOCAL app.tenant_id = 'SYSTEM'")
-                    user_row = await conn.fetchrow(
-                        'SELECT last_active_tenant_id FROM "User" WHERE id = $1',
-                        result["user_id"],
-                    )
-                    last_active = (
-                        user_row["last_active_tenant_id"] if user_row else None
-                    )
-
-                    if last_active and last_active != raw_tenant_id:
-                        # Pembaca KELIMA — ditulis tanpa prefix `utr.` sehingga
-                        # luput dari grep pertama. Karena predikatnya selalu
-                        # miss, last_active_tenant_id dihapus di SETIAP login.
-                        has_access = await has_active_membership(
-                            conn, result["user_id"], last_active
-                        )
-                        if has_access:
-                            tenant_ok = await conn.fetchval(
-                                'SELECT EXISTS(SELECT 1 FROM "Tenant" WHERE id = $1 AND suspended_at IS NULL)',
-                                last_active,
-                            )
-                            if tenant_ok:
-                                resolved_tenant_id = last_active
-                            else:
-                                await conn.execute(
-                                    'UPDATE "User" SET last_active_tenant_id = NULL WHERE id = $1',
-                                    result["user_id"],
-                                )
-                        else:
-                            await conn.execute(
-                                'UPDATE "User" SET last_active_tenant_id = NULL WHERE id = $1',
-                                result["user_id"],
-                            )
-
-                    # Resolusi peran — SATU sumber, NOL tebakan.
-                    # Cabang lama `elif resolved_tenant_id == raw_tenant_id:
-                    # "OWNER"` DIHAPUS, bukan diperbaiki: ia menjawab
-                    # "aku tak tahu" dengan hak tertinggi, dan itulah mekanisme
-                    # eskalasi saat anggota dihapus (User.tenantId tak ikut
-                    # dibersihkan, jadi syaratnya selalu terpenuhi).
-                    # Cabang `else: "VIEWER"` juga dihapus — menebak ke bawah
-                    # tetap menebak.
-                    business_role_code = await resolve_business_role(
-                        conn, result["user_id"], resolved_tenant_id
-                    )
-            except HTTPException:
-                # 409/403 dari resolve_business_role adalah JAWABAN, bukan
-                # kecelakaan. Menelannya di sini akan mengembalikan
-                # gagal-ke-atas lewat pintu belakang.
-                raise
-            except Exception as e:
-                logger.warning(f"[login] Failed to resolve last_active_tenant: {e}")
-                raise HTTPException(
-                    status_code=500,
-                    detail="Gagal memuat peran akun. Silakan coba lagi.",
-                )
-
-            # Re-generate tokens if tenant changed
-            if resolved_tenant_id != raw_tenant_id:
-                # F4: dulu AKSES dan REFRESH diganti JWT gateway; refresh itu TAK tersimpan di refresh_tokens dan
-                # TAK tertaut user_devices -> pengguna multi-tenant TAK PERNAH bisa refresh. Kini hanya AKSES yang
-                # ditandatangani ulang (tenant hasil resolusi + klaim perangkat); refresh gRPC dipertahankan dan
-                # tenant tersimpannya disamakan (refresh berikutnya tetap di tenant ini).
-                _js = jwt_secret_wajib()
-                now = datetime.utcnow()
-                ap = {
-                    "user_id": result["user_id"],
-                    "tenant_id": resolved_tenant_id,
-                    "role": result["role"],
-                    "email": result["email"],
-                    "username": result["name"] or result["email"],
-                    "token_type": "access",
-                    "device_id": device_id,
-                    "device_type": device_type,
-                    "iat": now,
-                    "exp": now + timedelta(days=7),
-                    "nbf": now,
-                }
-                result["access_token"] = jwt.encode(ap, _js, algorithm="HS256")
-                _tp = await get_pool()
-                async with _tp.acquire() as _c:
-                    await _c.execute(
-                        "UPDATE refresh_tokens SET tenant_id = $1 WHERE token_hash = $2 AND user_id = $3",
-                        resolved_tenant_id,
-                        hashlib.sha256(result["refresh_token"].encode()).hexdigest(),
-                        result["user_id"],
-                    )
-
-            return AuthResponse(
-                success=True,
-                message="Login successful",
-                data={
-                    "user_id": result["user_id"],
-                    "email": result["email"],
-                    "name": result["name"],
-                    "role": result["role"],
-                    "tenant_id": resolved_tenant_id,
-                    "access_token": result["access_token"],
-                    "refresh_token": result["refresh_token"],
-                    "device_id": device_id,
-                    "device_type": device_type,
-                    "client_kind": TIPE_KE_CLIENT_KIND.get(device_type, "web_desktop"),  # kelas sesi (dua sesi 28 Sep)
-                    "business_role_code": business_role_code,
-                },
-            )
+            if await MFAL.wajib(result["user_id"], result["tenant_id"]):
+                tok = await MFAL.simpan_tunda({"result": result, "login": request.model_dump(exclude={"password"}),
+                                               "device_id": device_id, "device_type": device_type})
+                return AuthResponse(success=True, message="MFA_REQUIRED",
+                                    data={"mfa_required": True, "mfa_token": tok, "berlaku_dtk": MFAL.TTL_DTK,
+                                          "pesan": "Masukkan kode 6 digit dari aplikasi autentikator atau kode cadangan."})
+            return await _selesaikan_login(result, request, http_request, device_id, device_type)
         else:
             # Status mengikuti SEBAB, bukan satu ukuran untuk semua.
             # 401 hanya untuk kredensial yang memang salah; kegagalan layanan
@@ -397,6 +410,32 @@ async def login_user(request: LoginRequest, http_request: Request):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Login failed due to server error",
         )
+    finally:
+        await auth_client.disconnect()
+
+
+class LoginMfaRequest(BaseModel):
+    mfa_token: str
+    code: str
+
+
+@router.post("/login/mfa", response_model=AuthResponse)
+async def login_mfa(body: LoginMfaRequest, http_request: Request):
+    """Langkah kedua login ber-MFA (flag mfa_login_v1): kode TOTP / cadangan -> selesaikan login lewat jalur yang SAMA dgn /login."""
+    data = await MFAL.ambil(body.mfa_token)
+    result, login = data["result"], data["login"]
+    jenis = await MFAL.cek_kode(result["user_id"], body.code)
+    if not jenis:
+        sisa = await MFAL.catat_salah(body.mfa_token, data)
+        await log_auth_event(event_type=AuditEventType.FAILED_LOGIN, user_id=result["user_id"], ip_address=get_client_ip(http_request),
+                             user_agent=http_request.headers.get("user-agent"), success=False, error_message="MFA_SALAH",
+                             metadata={"email": result["email"], "sisa": sisa})
+        raise HTTPException(status_code=401, detail={"error_code": "MFA_SALAH" if sisa else "MFA_KEDALUWARSA",
+                                                     "message": f"Kode salah. Sisa {sisa} percobaan." if sisa else "Terlalu banyak kode salah. Silakan masuk lagi."})
+    if not await MFAL.pakai(body.mfa_token):
+        raise HTTPException(status_code=401, detail={"error_code": "MFA_KEDALUWARSA", "message": "Sesi verifikasi berakhir. Silakan masuk lagi."})
+    try:
+        return await _selesaikan_login(result, LoginRequest(password="", **login), http_request, data["device_id"], data["device_type"])
     finally:
         await auth_client.disconnect()
 

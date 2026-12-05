@@ -225,6 +225,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # Auth endpoints get stricter limits (brute force protection)
         self.auth_paths = {
             "/api/auth/login",
+            "/api/auth/login/mfa",
             "/api/auth/register",
             "/api/auth/refresh",
             "/api/auth/forgot-password",
