@@ -182,7 +182,8 @@ def test_sql_penjaga_menghitung_tautan_aktif_bertenant_dan_tak_membaca_kolom_rek
 
 EXPECTED_PEMANGGIL = {
     "routers/receive_payments.py", "routers/customer_deposits.py", "routers/vendor_deposits.py", "routers/sales_receipts.py", "routers/expenses.py",
-    "services/uang_muka_vendor_rencana.py", "services/bayar_keluar_rencana.py", "services/kasbank_tulis.py", "services/uang_muka_rencana.py", "services/biaya_aksi.py"}
+    "services/uang_muka_vendor_rencana.py", "services/bayar_keluar_rencana.py", "services/kasbank_tulis.py", "services/uang_muka_rencana.py", "services/biaya_aksi.py",
+    "routers/payroll_payments.py"}  # 5 Des: pembayaran gaji bercermin mutasi bank (bertaut diuji generik + test_payroll_cermin_bank)
 
 
 def _app():

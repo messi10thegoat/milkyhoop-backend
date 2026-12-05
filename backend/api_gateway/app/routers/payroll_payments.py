@@ -9,6 +9,8 @@ import asyncpg
 
 from ..services import teks_galat as tg
 from ..services import kasbank_tulis as KT
+from ..services import payroll_cermin_bank as CB
+from ..services.jaga_rekonsiliasi import tolak_void_bila_terekonsiliasi
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services.pay_group_access import run_dalam_cakupan
 from ..schemas.payroll import CreatePayrollPaymentRequest, VoidPayrollRequest
@@ -316,6 +318,9 @@ async def post_payment(request: Request, payment_id: UUID):
             )
 
             uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
+            # flag gelap gaji_mutasi_bank_v1: kaki kredit yang tertaut rekening = mutasi bank (jurnal sama, atomik)
+            await CB.buat(conn, ctx["tenant_id"], uid, payment_id=payment_id, jenis=ptype, journal_id=journal_id,
+                          nomor_jurnal=journal_number, tanggal=payment["payment_date"], kaki_kredit=credit_accounts)
             await conn.execute(
                 """UPDATE payroll_payments SET status = 'posted',
                    journal_id = $2, posted_at = now(), posted_by = $3
@@ -386,6 +391,8 @@ async def void_payment(request: Request, payment_id: UUID, body: VoidPayrollRequ
                 "SELECT pg_advisory_xact_lock(hashtext($1))",
                 f"PAYROLL_PAYMENT:{payment_id}",
             )
+            # cermin yang sudah direkonsiliasi/dicocokkan -> 409 berkalimat SEBELUM tulisan (lapis DB: trg_cegah_void_bank_terekonsiliasi)
+            await tolak_void_bila_terekonsiliasi(conn, ctx["tenant_id"], payment_id)
 
             if payment["journal_id"]:
                 orig = await conn.fetchrow(
@@ -437,6 +444,7 @@ async def void_payment(request: Request, payment_id: UUID, body: VoidPayrollRequ
                         rev_id,
                         orig["id"],
                     )
+                    await CB.balik(conn, ctx["tenant_id"], UUID(ctx["user_id"]) if ctx.get("user_id") else None, orig["id"], rev_id)
 
             uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
             await conn.execute(
