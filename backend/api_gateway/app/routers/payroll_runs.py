@@ -361,7 +361,7 @@ async def get_payroll_run(request: Request, run_id: UUID):
             ctx["tenant_id"],
         )
         if not row:
-            raise HTTPException(404, detail="Payroll run not found")
+            raise HTTPException(404, detail="Penggajian tidak ditemukan.")
 
         # Pay group access check
         role_code, accessible_ids = await _pg_filter(conn, ctx)
@@ -553,9 +553,9 @@ async def update_payroll_run(
                 ctx["tenant_id"],
             )
             if not run:
-                raise HTTPException(404, detail="Payroll run not found")
+                raise HTTPException(404, detail="Penggajian tidak ditemukan.")
             if run["status"] != "draft":
-                raise HTTPException(400, detail="Can only update draft payroll runs")
+                raise HTTPException(400, detail="Hanya penggajian berstatus draf yang bisa diubah.")
 
             # Pay-group scope for the WRITE path (RULE: every employee_id-bearing endpoint,
             # read OR write, filters pay-group). OWNER/ADMIN keep full-replace; a scoped
@@ -596,7 +596,7 @@ async def update_payroll_run(
             if body.variable_inputs:
                 for vi in body.variable_inputs:
                     if not privileged and str(vi.employee_id) not in scoped_emp_ids:
-                        raise HTTPException(404, detail="Employee not found")
+                        raise HTTPException(404, detail="Karyawan tidak ditemukan.")
                     comp = await conn.fetchrow(
                         "SELECT id FROM salary_components WHERE tenant_id = $1 AND code = $2 AND is_active = true",
                         ctx["tenant_id"],
@@ -642,7 +642,7 @@ async def update_payroll_run(
                     # INJECT lines for nor learn about employees outside their pay groups.
                     for pl in body.piece_lines:
                         if str(pl.employee_id) not in scoped_emp_ids:
-                            raise HTTPException(404, detail="Employee not found")
+                            raise HTTPException(404, detail="Karyawan tidak ditemukan.")
                     # Full-replace only the caller's in-scope slice; other pay groups'
                     # lines are left untouched (they were never shown to this caller).
                     await conn.execute(
@@ -670,7 +670,7 @@ async def update_payroll_run(
                         pl.sort_order,
                     )
 
-            return {"success": True, "message": "Updated"}
+            return {"success": True, "message": "Tersimpan"}
 
 
 # ========== CALCULATE ==========
@@ -685,7 +685,7 @@ async def calculate_payroll(request: Request, run_id: UUID):
         # Audit pay-group PG1 (26 Sep 2026): aksi atas run wajib SELURUH karyawannya
         # dalam cakupan (lain 404 = sama dengan GET run; tanpa membocorkan total).
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
-            raise HTTPException(status_code=404, detail="Payroll run not found")
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
 
         run = await conn.fetchrow(
             "SELECT * FROM payroll_runs WHERE id = $1 AND tenant_id = $2",
@@ -693,9 +693,9 @@ async def calculate_payroll(request: Request, run_id: UUID):
             ctx["tenant_id"],
         )
         if not run:
-            raise HTTPException(404, detail="Payroll run not found")
+            raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] not in ("draft",):
-            raise HTTPException(400, detail="Can only calculate draft payroll runs")
+            raise HTTPException(400, detail="Hanya penggajian berstatus draf yang bisa dihitung.")
 
         period_start = run["period_start"]
         period_end = run["period_end"]
@@ -719,7 +719,7 @@ async def calculate_payroll(request: Request, run_id: UUID):
                 run_id,
             )
         if not emp_ids:
-            raise HTTPException(400, detail="No employees in this payroll run")
+            raise HTTPException(400, detail="Belum ada karyawan di penggajian ini.")
 
         from ..services import payroll_pagar_periode as BG2  # BG-2 (flag gaji_pagar_periode_v1): Hitung menolak gaji bersih negatif
         bg2 = await BG2.aktif(conn, ctx["tenant_id"])
@@ -947,7 +947,7 @@ async def calculate_payroll(request: Request, run_id: UUID):
 
         return {
             "success": True,
-            "message": f"Calculated for {emp_count} employees",
+            "message": f"Gaji {emp_count} karyawan sudah dihitung",
             "data": {
                 "employee_count": emp_count,
                 "total_gross": float(total_gross),
@@ -970,16 +970,16 @@ async def submit_payroll(request: Request, run_id: UUID):
         # Audit pay-group PG1 (26 Sep 2026): aksi atas run wajib SELURUH karyawannya
         # dalam cakupan (lain 404 = sama dengan GET run; tanpa membocorkan total).
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
-            raise HTTPException(status_code=404, detail="Payroll run not found")
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
         run = await conn.fetchrow(
             "SELECT id, status FROM payroll_runs WHERE id = $1 AND tenant_id = $2",
             run_id,
             ctx["tenant_id"],
         )
         if not run:
-            raise HTTPException(404, detail="Payroll run not found")
+            raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "draft":
-            raise HTTPException(400, detail="Can only submit draft payroll runs")
+            raise HTTPException(400, detail="Hanya penggajian berstatus draf yang bisa diajukan.")
 
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
         await conn.execute(
@@ -987,7 +987,7 @@ async def submit_payroll(request: Request, run_id: UUID):
             run_id,
             uid,
         )
-        return {"success": True, "message": "Submitted for approval"}
+        return {"success": True, "message": "Diajukan untuk disetujui"}
 
 
 # ========== WORKFLOW: APPROVE ==========
@@ -1002,16 +1002,16 @@ async def approve_payroll(request: Request, run_id: UUID):
         # Audit pay-group PG1 (26 Sep 2026): aksi atas run wajib SELURUH karyawannya
         # dalam cakupan (lain 404 = sama dengan GET run; tanpa membocorkan total).
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
-            raise HTTPException(status_code=404, detail="Payroll run not found")
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
         run = await conn.fetchrow(
             "SELECT id, status FROM payroll_runs WHERE id = $1 AND tenant_id = $2",
             run_id,
             ctx["tenant_id"],
         )
         if not run:
-            raise HTTPException(404, detail="Payroll run not found")
+            raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "pending_approval":
-            raise HTTPException(400, detail="Can only approve pending payroll runs")
+            raise HTTPException(400, detail="Hanya penggajian yang menunggu persetujuan yang bisa disetujui.")
 
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
         await conn.execute(
@@ -1019,7 +1019,7 @@ async def approve_payroll(request: Request, run_id: UUID):
             run_id,
             uid,
         )
-        return {"success": True, "message": "Approved"}
+        return {"success": True, "message": "Disetujui"}
 
 
 # ========== WORKFLOW: REJECT ==========
@@ -1036,16 +1036,16 @@ async def reject_payroll(
         # Audit pay-group PG1 (26 Sep 2026): aksi atas run wajib SELURUH karyawannya
         # dalam cakupan (lain 404 = sama dengan GET run; tanpa membocorkan total).
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
-            raise HTTPException(status_code=404, detail="Payroll run not found")
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
         run = await conn.fetchrow(
             "SELECT id, status FROM payroll_runs WHERE id = $1 AND tenant_id = $2",
             run_id,
             ctx["tenant_id"],
         )
         if not run:
-            raise HTTPException(404, detail="Payroll run not found")
+            raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "pending_approval":
-            raise HTTPException(400, detail="Can only reject pending payroll runs")
+            raise HTTPException(400, detail="Hanya penggajian yang menunggu persetujuan yang bisa ditolak.")
 
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
         reason = body.reason if body else None
@@ -1057,7 +1057,7 @@ async def reject_payroll(
             uid,
             reason,
         )
-        return {"success": True, "message": "Rejected, returned to draft"}
+        return {"success": True, "message": "Ditolak, kembali ke draf"}
 
 
 # ========== WORKFLOW: POST (Journal creation) ==========
@@ -1072,7 +1072,7 @@ async def post_payroll(request: Request, run_id: UUID):
         # Audit pay-group PG1 (26 Sep 2026): aksi atas run wajib SELURUH karyawannya
         # dalam cakupan (lain 404 = sama dengan GET run; tanpa membocorkan total).
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
-            raise HTTPException(status_code=404, detail="Payroll run not found")
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
 
         async with conn.transaction():
             # Law 13: Advisory lock
@@ -1086,9 +1086,9 @@ async def post_payroll(request: Request, run_id: UUID):
                 ctx["tenant_id"],
             )
             if not run:
-                raise HTTPException(404, detail="Payroll run not found")
+                raise HTTPException(404, detail="Penggajian tidak ditemukan.")
             if run["status"] != "approved":
-                raise HTTPException(400, detail="Can only post approved payroll runs")
+                raise HTTPException(400, detail="Hanya penggajian yang sudah disetujui yang bisa diterbitkan.")
 
             from ..services import payroll_pagar_periode as BG2  # BG-2 (flag gaji_pagar_periode_v1): periode terbuka + tolak run tumpang-tindih
             if await BG2.aktif(conn, ctx["tenant_id"]):
@@ -1113,7 +1113,7 @@ async def post_payroll(request: Request, run_id: UUID):
             if not slip_agg:
                 raise HTTPException(
                     400,
-                    detail="Payroll ini belum punya slip gaji (0 baris) -- jalankan Hitung (Calculate) dulu sebelum posting ke jurnal.",
+                    detail="Payroll ini belum punya slip gaji (0 baris) -- jalankan Hitung dulu sebelum diterbitkan ke jurnal.",
                 )
 
             total_earnings = sum(
@@ -1511,7 +1511,7 @@ async def post_payroll(request: Request, run_id: UUID):
             if getattr(request.state, "pratinjau_terbit", False):  # POST /post/preview: batalkan SEMUA tulisan di atas
                 await RA.lempar_pratinjau(conn, ctx["tenant_id"], journal_id)
 
-        return {"success": True, "message": "Posted", "journal_id": str(journal_id)}
+        return {"success": True, "message": "Diterbitkan", "journal_id": str(journal_id)}
 
 
 @router.post("/{run_id}/post/preview")
@@ -1540,13 +1540,13 @@ async def delete_payroll_run(request: Request, run_id: UUID):
         if not await RA.aktif(conn, ctx["tenant_id"]):
             raise HTTPException(status_code=404, detail="Tidak ditemukan.")
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
-            raise HTTPException(status_code=404, detail="Payroll run not found")
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
         async with conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"PAYROLL:{run_id}")
             run = await conn.fetchrow(
                 "SELECT * FROM payroll_runs WHERE id = $1 AND tenant_id = $2 FOR UPDATE", run_id, ctx["tenant_id"])
             if not run:
-                raise HTTPException(404, detail="Payroll run not found")
+                raise HTTPException(404, detail="Penggajian tidak ditemukan.")
             await RA.hapus(conn, ctx["tenant_id"], run)
         logger.info("payroll run dihapus tenant=%s run=%s nomor=%s user=%s", ctx["tenant_id"], run_id,
                     run["payroll_number"], ctx.get("user_id"))
@@ -1590,7 +1590,7 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
         # Audit pay-group PG1 (26 Sep 2026): aksi atas run wajib SELURUH karyawannya
         # dalam cakupan (lain 404 = sama dengan GET run; tanpa membocorkan total).
         if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
-            raise HTTPException(status_code=404, detail="Payroll run not found")
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
 
         run = await conn.fetchrow(
             "SELECT * FROM payroll_runs WHERE id = $1 AND tenant_id = $2",
@@ -1598,9 +1598,9 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
             ctx["tenant_id"],
         )
         if not run:
-            raise HTTPException(404, detail="Payroll run not found")
+            raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "posted":
-            raise HTTPException(400, detail="Can only void posted payroll runs")
+            raise HTTPException(400, detail="Hanya penggajian yang sudah diterbitkan yang bisa dibatalkan.")
 
         # VOID GUARD: check no posted payments
         active_payments = await conn.fetch(
@@ -1612,7 +1612,7 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
                 400,
                 detail={
                     "error": "VOID_BLOCKED_BY_PAYMENTS",
-                    "message": f"Void gagal: {len(active_payments)} payment masih posted. Void semua payment terlebih dahulu.",
+                    "message": f"Pay-run belum bisa dibatalkan: masih ada {len(active_payments)} pembayaran aktif. Batalkan pembayarannya dulu.",
                     # BUG-529: id = UUID; detail galat harus bisa di-JSON-kan (dulu 500)
                     "active_payments": [{"id": str(p["id"]), "payment_type": p["payment_type"], "status": p["status"]}
                                         for p in active_payments],
@@ -1716,7 +1716,7 @@ async def void_payroll(request: Request, run_id: UUID, body: VoidPayrollRequest)
                 body.reason,
             )
 
-        return {"success": True, "message": "Voided"}
+        return {"success": True, "message": "Dibatalkan"}
 
 
 # ========== SLIPS ==========
@@ -1736,7 +1736,7 @@ async def _baris_slip(conn, ctx, run_id) -> list:
     non OWNER/ADMIN disaring grup gaji, tanpa grup = kosong (gagal tertutup)."""
     # TIKET keamanan B3 (isolasi-tenant-4): run WAJIB milik tenant pemanggil; baris slip disaring tenant (SET LOCAL di luar transaksi tak berefek)
     if not await conn.fetchval("SELECT 1 FROM payroll_runs WHERE id = $1 AND tenant_id = $2", run_id, ctx["tenant_id"]):
-        raise HTTPException(status_code=404, detail="Payroll run tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
 
     role_code, accessible_ids = await _pg_filter(conn, ctx)
     if role_code not in ("OWNER", "ADMIN") and accessible_ids:
