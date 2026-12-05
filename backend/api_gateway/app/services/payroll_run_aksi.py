@@ -1,4 +1,4 @@
-"""Hapus run gaji yang belum terbit + pratinjau jurnal terbit (flag gelap gaji_run_aksi_v1)."""
+"""Hapus run gaji DRAF + pratinjau jurnal terbit (flag gelap gaji_run_aksi_v1)."""
 from decimal import Decimal
 
 from fastapi import HTTPException
@@ -7,7 +7,7 @@ from .teks_giro_anggaran import uang_text
 
 FLAG = "gaji_run_aksi_v1"
 SQL_FLAG = "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)"
-BOLEH_HAPUS = ("draft", "pending_approval", "approved", "rejected")
+BOLEH_HAPUS = ("draft",)
 # pembayaran / gerakan kasbon hanya lahir sesudah terbit: bila ada, run punya jejak uang -> tak boleh dihapus
 SQL_JEJAK = """SELECT EXISTS (SELECT 1 FROM payroll_payments WHERE payroll_id = $1)
     OR EXISTS (SELECT 1 FROM employee_advance_movements WHERE payroll_id = $1)"""
@@ -41,7 +41,7 @@ async def hapus(conn, tid: str, run) -> None:
     """run = baris payroll_runs yang SUDAH dikunci; dipanggil di dalam transaksi."""
     if run["status"] not in BOLEH_HAPUS or run["journal_id"] is not None:
         raise HTTPException(409, detail={"code": "RUN_GAJI_TIDAK_BISA_DIHAPUS",
-                                         "message": "Penggajian yang sudah diterbitkan atau dibatalkan tidak bisa dihapus."})
+                                         "message": "Hanya penggajian berstatus draf yang bisa dihapus; yang sudah diterbitkan dikoreksi lewat batalkan (void)."})
     if await conn.fetchval(SQL_JEJAK, run["id"]):
         raise HTTPException(409, detail={"code": "RUN_GAJI_PUNYA_JEJAK",
                                          "message": "Penggajian ini sudah punya pembayaran atau potongan kasbon, jadi tidak bisa dihapus."})
