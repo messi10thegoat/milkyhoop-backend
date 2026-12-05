@@ -200,3 +200,48 @@ Langkah 4 ✅ (4 Des malam; 4 uji + sabotase kunci-faktur-per-kartu / langkah-ta
 Langkah 5 ✅ (4 Des malam; 4 uji + sabotase tanpa-cek-draf / tanpa-batas-waktu / urungkan-ganda MERAH). Rute `POST /api/milkybook/kartu/{id}/urungkan` (peta izin = salin rute kartu sejenis `quote·R`, butir 6; inventaris rute tulis ditambah). Setuju sukses → `kartu_status.urungkan_sampai` (ISO, +8 dtk; Tool.urungkan_detik). Paket: GET /api/bills/{id} status==draft (baca gagal = 409 URUNGKAN_TAK_TERPERIKSA, fail-closed) → DELETE /api/bills/{id} (izin BE pengguna; kunci_langkah urungkan). Bukan draf 409 URUNGKAN_BUKAN_DRAF · lewat 409 URUNGKAN_LEWAT · ulang = tanpa DELETE kedua · master baru TETAP. Audit `tool` hasil kartu_urungkan:<ok|kode>. Catatan: syarat "hanya pembuat ATAU berizin hapus" dijaga izin DELETE /api/bills pengguna (bukan cek pembuat terpisah). Rencana awal: Langkah 5 `POST /kartu/{id}/urungkan`: faktur hasil kartu masih DRAF tanpa jurnal + pembuat/izin hapus faktur (izin_fn rute DELETE /api/bills/{id})
   + ≤ urungkan_sampai → DELETE draf lewat rute yang sama; audit `kartu_urungkan`. Rute baru → peta izin (salin izin DELETE bills; izin tetap 6).
 Langkah 6 gerbang BE PENUH + sabotase (pagar a, pagar b, duplikat langkah, angka rumus paket) + eval langganan (kacau-12, penawaran-25, kasus v5 §10).
+
+
+## 13. Nota terbaca (pemilik LANGSUNG 6 Des ±00:4x) — MENGGANTIKAN `sorot` kotak-koordinat §2
+
+Putusan: kolom kiri panel Tinjau = dokumen DITULIS ULANG agen (bukan sorotan koordinat di foto), bertaut DUA ARAH dengan isian draf;
+isi yang ragu/tak terbaca tampil BURAM; switch ramah `Dibaca agen | Asli` (bawaan Dibaca agen; Asli = foto, zoom, pilih berkas). Prototipe:
+claude.ai/artifact/KgWPmVhcCFWn5XXcNsSRdA (artboard Dibaca agen / Asli). Tanpa migrasi DB. Flag: ikut `milkybook_draf_v5` + FE flag gelap baru
+`milkybook_nota_terbaca_v1` (render & switch); absen = kolom foto r233.
+
+### 13.1 Amplop `draf-tinjau/1` + `nota_terbaca` (opsional; absen/null = FE tampilkan foto)
+```jsonc
+"nota_terbaca": {
+  "lampiran_id": "lmp_1",                       // berkas sumber (switch Asli membuka berkas ini)
+  "kepala": [                                   // apa adanya seperti tertulis di kertas (urut kertas)
+    {"label": "No. nota", "teks": "OH031226189", "path": "dokumen.no_nota", "yakin": "tinggi"},
+    {"label": "Tanggal", "teks": "03-12-2026", "path": "dokumen.tanggal", "yakin": "tinggi"},
+    {"label": "Jatuh tempo", "teks": "03-12-2026", "path": "dokumen.jatuh_tempo", "yakin": "tinggi"}
+  ],
+  "judul": {"teks": "KNITTO", "sub": "Cabang Holis · Bandung"},   // kop; boleh null
+  "kolom": ["Barang", "Qty", "Harga", "Jumlah"],
+  "baris": [
+    {"sel": ["CVC Pique Hexagon 24s Navy", "13 kg", "120.000", "1.560.000"], "path": "baris[0]", "yakin": ["tinggi","tinggi","tinggi","tinggi"]},
+    {"sel": ["Krah CVC Pique 24s Navy", "1,23 kg", "126.0?0", null], "path": "baris[1]", "yakin": ["tinggi","tinggi","rendah","tak_terbaca"]}
+  ],
+  "kaki": [{"label": "TOTAL", "teks": "2.821.980", "path": "angka.total_nota", "yakin": "tinggi"}, {"label": null, "teks": "Tanpa faktur pajak · Terima kasih"}]
+}
+```
+Aturan:
+1. `teks`/`sel` = SALINAN apa yang terbaca dari dokumen (bukan hasil hitung, bukan dari master). Angka buku tetap dari amplop §1 (server).
+2. `yakin`: `tinggi | rendah | tak_terbaca` per sel; FE: rendah/tak_terbaca = BURAM + tautan "Agen ragu · lihat di asli" (buka Asli).
+3. `path` menautkan ke isian draf (§2/§3): klik isian ↔ sorot baris/kepala yang sama; baris tanpa path (catatan kaki) tak bertaut.
+4. Agen mengisi lewat medan BARU tool `usul_faktur_v5` (`nota_terbaca`, skema ketat di atas); server memvalidasi bentuk (string pendek,
+   ≤ 60 baris, path harus ada di draf) — gagal validasi = `nota_terbaca: null` (kartu TETAP lahir; tak pernah memblok).
+5. Ubah lewat panel/obrolan TIDAK mengubah `nota_terbaca` (itu rekaman dokumen); selisih isian vs nota tampil sebagai penanda "diubah".
+6. Multi-berkas: satu `nota_terbaca` untuk dokumen utama (berkas yang memuat nota); berkas lain (bukti transfer) hanya di switch Asli.
+
+### 13.2 Uji wajib (BE)
+- Bentuk: validasi menolak path asing / sel non-string / > 60 baris → null + kartu tetap (sabotase: validasi dilepas → MERAH).
+- Pagar angka: `nota_terbaca` TIDAK dipakai untuk total/jurnal (sabotase: total diambil dari kaki → MERAH).
+- Eval agen (langganan, stub + UJI NYATA kaos konteks internal, tulis diblok — pelajaran rollback e6bf16493): k01/k13 + nota vendor lama nyata:
+  ≥ 90 % sel yakin=tinggi cocok teks nota; sel ragu ditandai (k02 buram-miring); tanpa regresi kartu (kontrol V01–V05).
+
+### 13.3 FE (sesudah BE LIVE)
+Kolom kiri: switch `Dibaca agen | Asli` (segmented abu, ingat pilihan, pintas tombol); render struk monospace dari `nota_terbaca`; sorot dua
+arah; buram + "lihat di asli"; Asli = foto zoom/geser + pilih berkas; layar ≥ 1600 px opsi Berdampingan. Flag `milkybook_nota_terbaca_v1`.
