@@ -19,6 +19,7 @@ from ..services.pdf_service import get_pdf_service
 from ..services.rekap_pesanan import muat_kop
 from ..utils.content_disposition import pdf_content_disposition
 from ..services import payroll_run_aksi as RA
+from ..services import payroll_aksi_bayar as AB
 from ..services.payroll_status_bayar import peta_status as peta_status_bayar
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.payroll import (
@@ -518,18 +519,20 @@ async def get_payroll_run(request: Request, run_id: UUID):
                 ],
             })
 
-        return {
+        hasil = {
             "success": True,
             "data": {
                 **dict(row),
                 **(await peta_status_bayar(conn, ctx["tenant_id"], [(row["id"], row["status"])]))[str(row["id"])],   # BG-16
-                "payments": [dict(p) for p in payments],
                 "piece_lines": piece_lines,
                 "employees": employees,
                 "inputs": inputs,
                 "eligibility": eligibility,
             },
         }
+    # sesudah koneksi dilepas (Law 32): mesin izin mengambil koneksi pool sendiri
+    hasil["data"]["payments"] = await AB.lengkapi(request.state.user, payments)
+    return hasil
 
 
 # ========== UPDATE (draft only) ==========
