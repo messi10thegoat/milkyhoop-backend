@@ -62,7 +62,7 @@ def test_asing_none_dan_semua_sql_baca_bersaring_tenant():
 def test_rute_baca_izin_salinan_dan_detail_membawa_medan():
     from app.routers import journals as RJ
     rute = {(m, r.path) for r in RJ.router.routes for m in r.methods}
-    assert {("GET", "/{journal_id}/history"), ("GET", "/{journal_id}/documents")} <= rute and ("PUT", "/{journal_id}") not in rute
+    assert {("GET", "/{journal_id}/history"), ("GET", "/{journal_id}/documents")} <= rute
     pm = (pathlib.Path(JRW.__file__).resolve().parents[1] / "middleware" / "permission_middleware.py").read_text()
     assert '(r"^/api/journals/[^/]+/(history|documents)$", ["GET"], "journal", "R")' in pm
     s = inspect.getsource(RJ.get_journal)

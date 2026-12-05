@@ -137,8 +137,11 @@ def aksi_tersedia(b: dict, periode_tutup: bool = False) -> dict:
                       f"Jurnal tidak seimbang (selisih {tg.rp(selisih(b))}); perbaiki barisnya dulu." if timpang else
                       "Periode akuntansi tanggal jurnal ini sudah ditutup." if periode_tutup else None)
     balik = alasan_tak_bisa_balik(b)
+    from .jurnal_draf import alasan_tak_bisa_ubah
+    ubah = alasan_tak_bisa_ubah(b)
     return {
         "posting": aksi(alasan_posting is None, alasan_posting),
         "hapus": aksi(draf, "Hanya jurnal draf yang bisa dihapus; jurnal terposting dibalik."),
         "balik": aksi(balik is None, balik),
+        "ubah": aksi(ubah is None, ubah),
     }

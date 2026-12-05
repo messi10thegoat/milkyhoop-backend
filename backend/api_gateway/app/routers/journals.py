@@ -16,6 +16,7 @@ from ..services import teks_galat as tg
 from ..services import kasbank_tulis as KT
 from ..services import jurnal_daftar as JD  # standar SO (7 Nov): satu penentu kunci aksi/teks posisi/aksi tersedia
 from ..services import jurnal_riwayat as JRW
+from ..services import jurnal_draf as JDR
 from ..utils.idempotency import ambil_replay_klien, hash_payload, kunci_idempotensi_klien, simpan_replay_klien
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.journals import (
@@ -500,6 +501,23 @@ async def get_journal_documents(request: Request, journal_id: UUID):
     if data is None:
         raise HTTPException(status_code=404, detail="Jurnal tidak ditemukan.")
     return {"success": True, "data": data}
+
+
+@router.put("/{journal_id}", response_model=JournalDetailResponse)
+async def update_draft_journal(request: Request, journal_id: UUID, body: CreateJournalRequest):
+    """BUG-526: ubah jurnal MANUAL berstatus DRAFT (nomor tetap, tetap draf). Terposting → 409; koreksi lewat /reverse."""
+    try:
+        ctx = get_user_context(request)
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await JDR.ubah(conn, ctx, journal_id, body)
+        return await get_journal(request, journal_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Update draft journal error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Gagal menyimpan jurnal.")
 
 
 # =============================================================================

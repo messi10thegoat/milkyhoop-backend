@@ -14,6 +14,10 @@ LEFT JOIN journal_entries ro ON ro.id = je.reversal_of_id AND ro.tenant_id = je.
 WHERE je.id = $1 AND je.tenant_id = $2"""
 
 
+SQL_AUDIT_UBAH = """SELECT "createdAt" AS at, "userId" AS oleh FROM audit_logs WHERE tenant_id = $1 AND entity_type = 'journal_entry' AND entity_id = $2::uuid
+AND "eventType" = 'JOURNAL_DRAFT_UBAH' ORDER BY "createdAt" """
+
+
 async def riwayat(conn, tid: str, journal_id, limit: int = 200) -> Optional[dict]:
     j = await conn.fetchrow(SQL_JURNAL, journal_id, tid)
     if not j:
@@ -22,6 +26,8 @@ async def riwayat(conn, tid: str, journal_id, limit: int = 200) -> Optional[dict
     k = _Kumpul()
     dibuat = f"Jurnal pembalik {n} dibuat untuk {j['asal_nomor']}" if j["reversal_of_id"] else f"Jurnal {n} {_rp(j['total_debit'])} dibuat"
     k.tambah(j["created_at"], "JURNAL_DIBUAT", dibuat, j["created_by"], "journal", j["id"], n)
+    for r in await conn.fetch(SQL_AUDIT_UBAH, tid, journal_id):
+        k.tambah(r["at"], "JURNAL_DRAF_DIUBAH", f"Draf jurnal {n} diubah", r["oleh"], "journal", j["id"], n)
     if j["reversed_by_id"]:
         alasan = f": {j['pembalik_alasan']}" if j["pembalik_alasan"] else ""
         k.tambah(j["reversed_at"], "JURNAL_DIBALIK", f"Jurnal {n} dibalik oleh {j['pembalik_nomor']}{alasan}", j["pembalik_oleh"],
