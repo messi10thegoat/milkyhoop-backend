@@ -773,6 +773,8 @@ POST /api/inventory/stok-minimum/{item_id}/preview
 PUT /api/items/{item_id}
 PUT /api/kds/stations/{station_id}
 PUT /api/milkybook/v2/percakapan/{percakapan_id}
+POST /api/milkybook/v2/pengingat
+POST /api/milkybook/v2/pengingat/{pid}/baca
 PUT /api/opening-balance
 PUT /api/pay-groups/access/{member_id}
 PUT /api/pay-groups/{group_id}

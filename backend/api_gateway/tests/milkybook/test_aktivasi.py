@@ -27,7 +27,9 @@ IZIN_V2 = {"/api/milkybook/kesehatan-model": ("tenant_settings", "U"),  # PROBE-
            "/api/milkybook/v2/barang": ("item", "R"),
            "/api/milkybook/v2/penawaran": ("quote", "C"),
            "/api/milkybook/v2/biaya/pratinjau": ("expense", "R"),  # catat biaya: izin modul pengeluaran
-           "/api/milkybook/v2/biaya": ("expense", "C")}  # buat penawaran; master baru dicek di handler
+           "/api/milkybook/v2/biaya": ("expense", "C"),
+           "/api/milkybook/v2/pengingat": ("purchase_invoice", "R"),  # v5 t3: salin izin baca FPB (butir 6)
+           "/api/milkybook/v2/pengingat/{pid}/baca": ("purchase_invoice", "R")}  # buat penawaran; master baru dicek di handler
 
 
 def test_setiap_rute_terpetakan_izin_quote_r_pola_pertama():
