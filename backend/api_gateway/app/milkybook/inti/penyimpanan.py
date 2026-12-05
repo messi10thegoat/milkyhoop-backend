@@ -360,3 +360,94 @@ class PenyimpananSesiRedis(PenyimpananSesiMemori):
         if diarsip is not None:
             await self._r.hset(km, "diarsip", "1" if diarsip else "0")
         return _meta_tampil(sesi_id, await self._r.hgetall(km))
+
+
+class PenyimpananSesiPermanen(PenyimpananSesiRedis):
+    """V530 (pemilik LANGSUNG 5 Des): riwayat obrolan PERMANEN. Redis tetap untuk sesi aktif (kunci giliran, antrean, berhenti, TTL 6 jam);
+    Postgres `milkybook_percakapan` = salinan tulis-tembus + sumber daftar Riwayat. Sesi kedaluwarsa di Redis dipulihkan dari PG saat dibuka.
+    Gagal tulis PG = dicatat, giliran TIDAK gagal (Redis tetap benar); daftar jatuh ke Redis bila PG gagal dibaca."""
+
+    def __init__(self, klien, pool_fn, awalan: str = "milkybook"):
+        super().__init__(klien, awalan)
+        self._pool_fn = pool_fn  # async () -> asyncpg pool
+
+    async def _pg(self, tenant_id, fn):
+        pool = await self._pool_fn()
+        async with pool.acquire() as c:
+            async with c.transaction():
+                await c.execute("SELECT set_config('app.tenant_id', $1, true)", tenant_id)
+                return await fn(c)
+
+    async def simpan(self, s):
+        await super().simpan(s)
+        isi = json.dumps(sesi_ke_dict(s), default=str)
+        judul = judul_otomatis(s)
+        try:
+            await self._pg(s.tenant_id, lambda c: c.execute(
+                "INSERT INTO milkybook_percakapan (tenant_id, user_id, sesi_id, judul, isi) VALUES ($1,$2,$3,$4,$5::jsonb) "
+                "ON CONFLICT (tenant_id, user_id, sesi_id) DO UPDATE SET isi = EXCLUDED.isi, diubah = now(), "
+                "judul = COALESCE(milkybook_percakapan.judul, EXCLUDED.judul)",
+                s.tenant_id, s.user_id, s.sesi_id, judul, isi))
+        except Exception as e:  # noqa: BLE001
+            import logging
+            logging.getLogger(__name__).warning("[MILKYBOOK] simpan riwayat PG gagal sesi=%s: %s", s.sesi_id, type(e).__name__)
+
+    async def _pulihkan(self, s: Sesi) -> None:
+        """Sesi dari PG -> Redis (tanpa menyentuh meta 'diubah': urutan Riwayat tak bergeser karena sekadar dibuka)."""
+        await self._r.set(self._k("sesi", s.tenant_id, s.user_id, s.sesi_id), json.dumps(sesi_ke_dict(s), default=str), ex=UMUR_SESI_DETIK)
+        for kid in s.kartu:
+            await self._r.set(self._k("kartu", s.tenant_id, s.user_id, kid), s.sesi_id, ex=UMUR_SESI_DETIK)
+
+    async def ambil(self, tenant_id, user_id, sesi_id):
+        s = await super().ambil(tenant_id, user_id, sesi_id)
+        if s is not None:
+            return s
+        try:
+            r = await self._pg(tenant_id, lambda c: c.fetchrow(
+                "SELECT isi FROM milkybook_percakapan WHERE tenant_id=$1 AND user_id=$2 AND sesi_id=$3", tenant_id, user_id, sesi_id))
+        except Exception:  # noqa: BLE001
+            return None
+        if not r:
+            return None
+        isi = r["isi"] if isinstance(r["isi"], dict) else json.loads(r["isi"])
+        s = sesi_dari_dict(isi)
+        await self._pulihkan(s)
+        return s
+
+    async def sesi_untuk_kartu(self, tenant_id, user_id, kartu_id):
+        sid = await super().sesi_untuk_kartu(tenant_id, user_id, kartu_id)
+        if sid:
+            return sid
+        try:
+            return await self._pg(tenant_id, lambda c: c.fetchval(
+                "SELECT sesi_id FROM milkybook_percakapan WHERE tenant_id=$1 AND user_id=$2 AND isi->'kartu' ? $3 "
+                "ORDER BY diubah DESC LIMIT 1", tenant_id, user_id, kartu_id))
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def daftar(self, tenant_id, user_id, arsip: bool = False):
+        try:
+            rows = await self._pg(tenant_id, lambda c: c.fetch(
+                "SELECT sesi_id, judul, diarsip, extract(epoch FROM dibuat) AS dibuat, extract(epoch FROM diubah) AS diubah "
+                "FROM milkybook_percakapan WHERE tenant_id=$1 AND user_id=$2 AND diarsip=$3 ORDER BY diubah DESC LIMIT $4",
+                tenant_id, user_id, arsip, MAKS_DAFTAR))
+        except Exception:  # noqa: BLE001
+            return await super().daftar(tenant_id, user_id, arsip)
+        return [{"sesi_id": r["sesi_id"], "judul": r["judul"] or "Percakapan baru", "diarsip": bool(r["diarsip"]),
+                 "dibuat": float(r["dibuat"]), "diubah": float(r["diubah"])} for r in rows]
+
+    async def ubah_meta(self, tenant_id, user_id, sesi_id, *, judul=None, diarsip=None):
+        hasil = await super().ubah_meta(tenant_id, user_id, sesi_id, judul=judul, diarsip=diarsip)
+        try:
+            await self._pg(tenant_id, lambda c: c.execute(
+                "UPDATE milkybook_percakapan SET judul = COALESCE($4, judul), diarsip = COALESCE($5, diarsip) "
+                "WHERE tenant_id=$1 AND user_id=$2 AND sesi_id=$3", tenant_id, user_id, sesi_id, judul, diarsip))
+            r = await self._pg(tenant_id, lambda c: c.fetchrow(
+                "SELECT judul, diarsip, extract(epoch FROM dibuat) AS dibuat, extract(epoch FROM diubah) AS diubah "
+                "FROM milkybook_percakapan WHERE tenant_id=$1 AND user_id=$2 AND sesi_id=$3", tenant_id, user_id, sesi_id))
+            if r:
+                return {"sesi_id": sesi_id, "judul": r["judul"] or "Percakapan baru", "diarsip": bool(r["diarsip"]),
+                        "dibuat": float(r["dibuat"]), "diubah": float(r["diubah"])}
+        except Exception:  # noqa: BLE001
+            pass
+        return hasil

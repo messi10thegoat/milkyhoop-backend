@@ -3,8 +3,9 @@
 Semua impor berat (DB, Redis, middleware izin, SDK) MALAS: modul ini aman diimpor suite unit.
 Urutan aktivasi + mundur: FE docs/asisten-rancangan §11.12 (runbook).
 """
-from typing import Optional
 from __future__ import annotations
+
+from typing import Optional
 
 import logging
 from contextlib import asynccontextmanager
@@ -99,8 +100,10 @@ def _penyimpanan():
     import redis.asyncio as redis
 
     from ..config import settings
-    from .inti.penyimpanan import PenyimpananSesiRedis
-    return PenyimpananSesiRedis(redis.from_url(settings.REDIS_URL, decode_responses=True))
+    from ..services.db_pool import get_db_pool
+    from .inti.penyimpanan import PenyimpananSesiPermanen
+    # V530: riwayat permanen (Redis = sesi aktif; Postgres = salinan tulis-tembus + daftar Riwayat)
+    return PenyimpananSesiPermanen(redis.from_url(settings.REDIS_URL, decode_responses=True), get_db_pool)
 
 
 def _app():
