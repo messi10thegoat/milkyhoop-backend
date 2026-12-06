@@ -315,7 +315,7 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
             isi = await gudang_fn().ambil(x["pratinjau"])
         except Exception:  # noqa: BLE001
             raise HTTPException(404, "Tidak ditemukan")
-        return Response(content=isi, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+        return Response(content=isi, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
     @r.post("/sesi/{sesi_id}/pesan")
     async def pesan(sesi_id: str, body: PesanMasuk, request: Request):

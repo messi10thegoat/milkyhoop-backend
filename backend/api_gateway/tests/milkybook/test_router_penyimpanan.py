@@ -449,9 +449,39 @@ def test_rute_pratinjau_hanya_sesi_pemilik_404_selainnya():
     img, pdf = asyncio.run(isi())
     r = c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau", headers=h)
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:3] == b"\xff\xd8\xff"
-    assert "private" in r.headers["cache-control"]
+    assert "private" in r.headers["cache-control"] and r.headers["x-content-type-options"] == "nosniff"
     assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{pdf['id']}/pratinjau", headers=h).status_code == 404     # PDF: tanpa pratinjau
     assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/asing/pratinjau", headers=h).status_code == 404
     assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau", headers={"X-Uji-Tenant": "t2"}).status_code == 404
     assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau", headers={**h, "X-Uji-User": "u2"}).status_code == 404
     assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau").status_code == 401
+
+
+def _png_kepala_raksasa(w=60000, h=60000) -> bytes:
+    """PNG valid kecil di disk tapi kepala mengaku 60000x60000 (3,6 GP) — pola bom-dekompresi."""
+    import struct
+    import zlib
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)  # noqa: E731
+    return b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", ihdr) + ch(b"IDAT", zlib.compress(b"\x00" * 64)) + ch(b"IEND", b"")
+
+
+async def test_bom_dekompresi_dan_format_aneh_tanpa_pratinjau_unggah_tetap_jalan():
+    import pytest as _pt
+
+    from app.milkybook.inti import lampiran as L
+    with _pt.raises(L.TanpaPratinjau):
+        L.thumbnail(_png_kepala_raksasa())
+    with _pt.raises(Exception):
+        L.thumbnail(b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+    s = await PenyimpananSesiMemori().buat("t1", "u1", konteks="", hari_ini=date(2026, 12, 6))
+    (m,) = await L.simpan_ke_sesi(L.GudangMemori(), s, [{"nama": "bom.png", "jenis": "image/png", "ukuran": 1, "sha256": "b", "isi": _png_kepala_raksasa()}])
+    assert "pratinjau" not in m and m["status"] == "staging"   # unggah tetap jalan
+
+
+def test_batas_piksel_dicek_sebelum_decode():
+    from app.milkybook.inti import lampiran as L
+    assert L.PRATINJAU_MAKS_PIKSEL <= 50_000_000
+    import pytest as _pt
+    with _pt.raises(L.TanpaPratinjau):
+        L.thumbnail(_png_kepala_raksasa(8000, 8000))      # 64 MP > batas, di bawah ambang bom bawaan PIL

@@ -120,19 +120,42 @@ class GudangMinio:
 
 
 PRATINJAU_PX = 480
+PRATINJAU_MAKS_PIKSEL = 40_000_000   # >40 MP = tanpa pratinjau (pagar bom-dekompresi; dicek dari kepala SEBELUM decode)
+PRATINJAU_FORMAT = frozenset({"JPEG", "PNG", "WEBP"})
+PRATINJAU_BATAS_DETIK = 5
+
+
+class TanpaPratinjau(Exception):
+    pass
 
 
 def thumbnail(isi: bytes) -> bytes:
-    """Gambar -> JPEG <= 480 px sisi terpanjang (orientasi EXIF dihormati). Isi tak pernah dicatat."""
+    """Gambar -> JPEG <= 480 px sisi terpanjang (orientasi EXIF dihormati). Hanya JPEG/PNG/WebP; dimensi dicek dari kepala sebelum
+    decode (bom-dekompresi -> TanpaPratinjau). Isi tak pernah dicatat."""
     import io
+    import warnings
 
     from PIL import Image, ImageOps
-    with Image.open(io.BytesIO(isi)) as im:
-        im = ImageOps.exif_transpose(im).convert("RGB")
-        im.thumbnail((PRATINJAU_PX, PRATINJAU_PX))
-        out = io.BytesIO()
-        im.save(out, "JPEG", quality=80, optimize=True)
-        return out.getvalue()
+    if len(isi) > MAKS_BYTE:
+        raise TanpaPratinjau("terlalu besar")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        try:
+            im = Image.open(io.BytesIO(isi), formats=sorted(PRATINJAU_FORMAT))
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning) as e:
+            raise TanpaPratinjau("bom") from e
+        with im:
+            if im.format not in PRATINJAU_FORMAT:
+                raise TanpaPratinjau("format")
+            w, h = im.size
+            if w * h > PRATINJAU_MAKS_PIKSEL:
+                raise TanpaPratinjau("dimensi")
+            im.draft("RGB", (PRATINJAU_PX * 2, PRATINJAU_PX * 2))
+            kecil = ImageOps.exif_transpose(im).convert("RGB")
+    kecil.thumbnail((PRATINJAU_PX, PRATINJAU_PX))
+    out = io.BytesIO()
+    kecil.save(out, "JPEG", quality=80, optimize=True)
+    return out.getvalue()
 
 
 async def simpan_ke_sesi(gudang: Gudang, sesi, daftar: List[dict]) -> List[dict]:
@@ -147,7 +170,7 @@ async def simpan_ke_sesi(gudang: Gudang, sesi, daftar: List[dict]) -> List[dict]
         # terpasang; pratinjau ikut umur percakapan). Gagal = tanpa pratinjau (FE kartu berkas), tak pernah memblok pesan.
         if b["jenis"].startswith("image/"):
             try:
-                kecil = await asyncio.to_thread(thumbnail, b["isi"])
+                kecil = await asyncio.wait_for(asyncio.to_thread(thumbnail, b["isi"]), PRATINJAU_BATAS_DETIK)
                 m["pratinjau"] = await gudang.simpan(sesi.tenant_id, sesi.sesi_id, id_ + "-pratinjau", "image/jpeg", kecil)
             except Exception:  # noqa: BLE001
                 pass
