@@ -25,6 +25,11 @@ OPENING_BALANCE_EQUITY = "3-50000"  # Modal Saldo Awal
 BANK_PARENT_CODE = "1-10200"  # Aset - Bank (bank, cash, petty_cash, e_wallet)
 CREDIT_CARD_PARENT_CODE = "2-10600"  # Liabilitas - Hutang Kartu Kredit
 KARTU = "credit_card"
+# 6 Des (putusan pemilik): induk akun perkiraan per JENIS (ikut Accurate). Dipakai hanya bila KODE dan NAMA cocok (seed lama: 1-10300 = Piutang Usaha;
+# kaos: 2-10600 = PPN Keluaran). (kode induk, nama induk, awalan kode anak, nama untuk pesan)
+INDUK_JENIS = {"cash": ("1-10100", "kas", "1-101", "Kas"), "petty_cash": ("1-10300", "kas kecil", "1-103", "Kas Kecil"),
+               "bank": ("1-10200", "bank", "1-102", "Bank"), "e_wallet": ("1-10200", "bank", "1-102", "Bank"),
+               KARTU: ("2-10600", "hutang kartu kredit", "2-106", "Hutang Kartu Kredit")}
 NOL = Decimal(0)
 LABEL_MEDAN = {
     "account_name": "Nama rekening", "account_number": "Nomor rekening", "bank_name": "Nama bank", "bank_branch": "Cabang",
@@ -41,6 +46,22 @@ async def kode_coa_berikut(conn, tid: str, prefix: str):
                                   AND LENGTH(account_code) = 7 ORDER BY account_code DESC LIMIT 1""", tid, f"{prefix}%")
     n = int(last[-2:]) + 1 if last else 1
     return f"{prefix}{n:02d}" if n <= 99 else None
+
+
+async def induk_untuk_jenis(conn, tid: str, jenis: str, bl: Blok):
+    """-> (baris induk | None, awalan kode anak, kode induk). Induk jenis (Kas/Kas Kecil/Bank/kartu) hanya bila nama cocok; Kas/Kas Kecil yang tak cocok
+    jatuh ke 1-10200 Bank (perilaku lama); Bank/kartu yang tak cocok = blok berkalimat (jangan menaruh akun di bawah induk yang salah)."""
+    kode, nama, prefix, tampil = INDUK_JENIS.get(jenis, INDUK_JENIS["bank"])
+    for kode, nama, prefix, tampil in ((kode, nama, prefix, tampil),) + ((INDUK_JENIS["bank"],) if jenis in ("cash", "petty_cash") else ()):
+        r = await conn.fetchrow("SELECT id, account_code, name FROM chart_of_accounts WHERE account_code = $1 AND tenant_id = $2", kode, tid)
+        if r and (r["name"] or "").strip().lower() == nama:
+            return r, prefix, kode
+    if not r:
+        bl.galat("COA_INDUK_TIDAK_ADA", 400, f"Akun induk {kode} belum ada di daftar akun usaha ini; akun perkiraan rekening tidak bisa dibuat.")
+    else:
+        bl.galat("COA_INDUK_TIDAK_SESUAI", 400, f"Akun {kode} di usaha ini bernama '{r['name']}', bukan '{tampil}', jadi akun baru tidak bisa dibuat di bawahnya. "
+                 "Tautkan ke akun perkiraan yang sudah ada.")
+    return None, prefix, kode
 
 
 async def _rencana_coa(conn, tid: str, body, bl: Blok) -> dict:
@@ -62,10 +83,8 @@ async def _rencana_coa(conn, tid: str, body, bl: Blok) -> dict:
             bl.galat("COA_TIPE_SALAH", 400, "Bank account must be linked to an ASSET type CoA (e.g., Kas or Bank)")
         return {"id": coa["id"], "account_code": coa["account_code"], "name": coa["name"], "account_type": coa["account_type"], "baru": False}
     kartu = body.account_type == KARTU
-    induk_kode, prefix = (CREDIT_CARD_PARENT_CODE, "2-106") if kartu else (BANK_PARENT_CODE, "1-102")
-    induk = await conn.fetchrow("SELECT id, account_code, name FROM chart_of_accounts WHERE account_code = $1 AND tenant_id = $2", induk_kode, tid)
+    induk, prefix, induk_kode = await induk_untuk_jenis(conn, tid, body.account_type, bl)
     if not induk:
-        bl.galat("COA_INDUK_TIDAK_ADA", 400, f"Akun induk {induk_kode} belum ada di daftar akun usaha ini; akun perkiraan rekening tidak bisa dibuat.")
         return {}
     kode = await kode_coa_berikut(conn, tid, prefix)
     if not kode:
