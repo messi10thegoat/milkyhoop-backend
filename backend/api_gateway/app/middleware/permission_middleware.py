@@ -510,9 +510,10 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/payroll/[^/]+/void$", ["POST"], "payroll", "V"),
     (r"^/api/payroll/[^/]+/journal-entries$", ["GET"], "payroll", "R"),
     (r"^/api/payroll/[^/]+/allocations$", ["GET"], "payroll", "R"),
-    # Reports - require Export permission
-    (r"^/api/reports", ["GET"], "reports", "R"),
+    # Reports: ekspor (E) WAJIB di atas baca (R) -- pencocokan = aturan PERTAMA (putusan pemilik LANGSUNG 6 Des, opsi A;
+    # V531 memberi E ke 7 preset yang dulu R saja, jadi akses tak berubah saat aturan ini aktif)
     (r"^/api/reports/.*/export$", ["GET", "POST"], "reports", "E"),
+    (r"^/api/reports", ["GET"], "reports", "R"),
     # Journals
     (r"^/api/journals$", ["GET"], "journal", "R"),
     (r"^/api/journals/export$", ["GET"], "journal", "R"),  # ekspor jurnal: salinan persis GET /api/journals (butir 6, GO MASTER 2 Des)
