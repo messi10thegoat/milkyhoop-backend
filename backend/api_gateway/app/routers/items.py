@@ -3737,7 +3737,8 @@ async def get_item_history(
             _sd = dt or await tanggal_dokumen(conn, tenant_id)
             _tq = await conn.fetchval(TB.SQL_KARTU_QTY, tenant_id, str(item_id), _sd)
             _hpp = await conn.fetchval(TB.SQL_KARTU_HPP, tenant_id, str(item_id), _sd)
-            transit = TB.bentuk(_tq, (Decimal(str(_tq or 0)) * Decimal(str(_hpp or 0))).quantize(Decimal("0.01")), await presisi_tenant(conn, tenant_id), barang=1, dasar="saldo di atas")
+            transit = TB.bentuk(_tq, (Decimal(str(_tq or 0)) * Decimal(str(_hpp or 0))).quantize(Decimal("0.01")), await presisi_tenant(conn, tenant_id), barang=1, dasar="saldo akhir",
+                             uraian=f"{TLP.qty(Decimal(str(_tq or 0)))} {item['satuan'] or ''} {item['nama_produk'] or ''}".replace("  ", " ").strip())
         return TLP.tambah_teks_kartu_stok({   # BUG-272: teks tampil server aditif (medan lama utuh)
             "success": True,
             "dalam_perjalanan": transit,

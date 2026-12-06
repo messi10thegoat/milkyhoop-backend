@@ -28,7 +28,7 @@ def _rp(n: int) -> str:
     return "Rp " + f"{n:,}".replace(",", ".")
 
 
-def bentuk(qty, nilai, presisi: int, barang=None, dasar: str = "total di atas") -> Optional[dict]:
+def bentuk(qty, nilai, presisi: int, barang=None, dasar: str = "total", uraian=None) -> Optional[dict]:
     """Medan aditif lama (qty/qty_text/nilai/nilai_text) utuh; TAMBAH jumlah_barang + nilai_bulat(_text) (rupiah bulat HALF_UP, sama dgn daftar Gudang)
     dan `teks` = kalimat lengkap utk FE tampil apa adanya. Transit SUDAH termasuk dalam total/saldo laporan (laporan menjumlah SEMUA gudang tanpa saringan gudang)."""
     q, n = Decimal(str(qty or 0)), Decimal(str(nilai or 0))
@@ -37,6 +37,6 @@ def bentuk(qty, nilai, presisi: int, barang=None, dasar: str = "total di atas") 
     qt, nt = TLP.qty(q), tg.angka_laporan(n, presisi)
     bulat = int(n.quantize(Decimal(1), rounding=ROUND_HALF_UP))
     jb = None if barang is None else int(barang)
-    awal = f"{jb} barang dalam perjalanan antar gudang senilai {_rp(bulat)}" if jb else f"Dalam perjalanan antar gudang: senilai {_rp(bulat)}"
+    awal = f"{uraian} dalam perjalanan antar gudang senilai {_rp(bulat)}" if uraian else f"{jb} barang dalam perjalanan antar gudang senilai {_rp(bulat)}" if jb else f"Dalam perjalanan antar gudang: senilai {_rp(bulat)}"
     return {"qty": float(q), "qty_text": qt, "nilai": float(n), "nilai_text": nt, "jumlah_barang": jb, "nilai_bulat": bulat, "nilai_bulat_text": _rp(bulat),
             "sudah_termasuk_total": True, "teks": f"{awal} (sudah termasuk dalam {dasar})"}

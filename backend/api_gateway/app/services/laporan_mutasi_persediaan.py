@@ -117,7 +117,7 @@ async def muat_mutasi_persediaan(conn, tid: str, dari: date, sampai: date, presi
     if gudang_id is None and kat is None:
         from . import transit_baca as TB
         t = await conn.fetchrow(TB.SQL_MUTASI, tid, sampai)
-        transit = TB.bentuk(t["qty"], _r2(t["nilai"]), presisi, barang=t.get("barang"), dasar="akhir periode di atas")
+        transit = TB.bentuk(t["qty"], _r2(t["nilai"]), presisi, barang=t.get("barang"), dasar="saldo akhir periode")
     return {"dalam_perjalanan": transit, "dari": dari.isoformat(), "sampai": sampai.isoformat(), "periode_text": tg.rentang_tanggal(dari, sampai), "kelompok": kelompok,
             "saringan": {"gudang_id": None if gudang_id is None else str(gudang_id), "kategori": kat, "sertakan_nol": bool(sertakan_nol)},
             "satuan_text": "(Disajikan dalam Rupiah)",
