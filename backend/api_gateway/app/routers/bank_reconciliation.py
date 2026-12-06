@@ -51,11 +51,6 @@ def _sen(nilai) -> Decimal:
     return Decimal(str(nilai or 0)).quantize(Decimal("0.01"))
 
 
-def _selisih(row):
-    """Selisih sesi DIHITUNG ULANG dari kolom NUMERIC (rekening koran akhir − cleared), bukan dibaca dari kolom BIGINT difference
-    yang memotong sen. None bila salah satu belum ada."""
-    v = RS.hitung(row.get("statement_beginning_balance"), row.get("statement_ending_balance"), row.get("cleared_balance"))
-    return None if v is None else float(v)
 from ..services.teks_giro_anggaran import uang_text
 from ..schemas.bank_reconciliation import (
     CreateSessionRequest,
@@ -287,6 +282,9 @@ async def list_sessions(
                 *params,
             )
 
+            # difference = penentu SAMA dengan detail (services/rekon_selisih.selisih_sesi), satu kueri per halaman
+            selisih = {k: None if v[1] is None else float(v[1]) for k, v in (await RS.selisih_sesi(conn, ctx["tenant_id"], rows)).items()}
+
             sessions = [
                 {
                     "id": str(row["id"]),
@@ -302,8 +300,8 @@ async def list_sessions(
                     "cleared_balance": row["cleared_balance"],
                     "cleared_count": row["matched_count"] or 0,
                     "uncleared_count": row["unmatched_count"] or 0,
-                    "difference": _selisih(row),
-                    "difference_text": uang_text(_selisih(row)) if _selisih(row) is not None else None,
+                    "difference": selisih[row["id"]],
+                    "difference_text": uang_text(selisih[row["id"]]) if selisih[row["id"]] is not None else None,
                     "created_at": row["created_at"].isoformat()
                     if row["created_at"]
                     else None,
@@ -453,8 +451,7 @@ async def get_session(request: Request, session_id: UUID):
 
             # Compute ledger_balance from journal_lines (BankSync Rule 6)
             # Selisih = SATU rumus (services/rekon_selisih) dari baris tercocok BERTANDA -> can_complete = penentu /complete
-            _tercocok = await conn.fetchval(RS.SQL_TERCOCOK_BERTANDA, session_id, ctx["tenant_id"])
-            _sel = RS.hitung(row["statement_beginning_balance"], row["statement_ending_balance"], _tercocok)
+            _tercocok, _sel = (await RS.selisih_sesi(conn, ctx["tenant_id"], [row]))[row["id"]]
             _st = RS.status_selesai(_sel)
             _stc = RS.saldo_tercocok(row["statement_beginning_balance"], _tercocok)
 

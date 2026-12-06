@@ -67,6 +67,9 @@ class _ConnSesi:
     async def execute(self, *a):
         pass
 
+    async def fetch(self, sql, *a):
+        return []  # SQL_TERCOCOK_BANYAK: sesi tanpa baris tercocok
+
     async def fetchrow(self, sql, *a):
         if "FROM reconciliation_sessions" in sql:
             return {"id": "s1", "account_id": "r1", "account_name": "BCA", "statement_date": "2026-12-01",

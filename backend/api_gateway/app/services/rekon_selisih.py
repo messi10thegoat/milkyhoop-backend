@@ -14,6 +14,26 @@ SQL_TERCOCOK_BERTANDA = """SELECT COALESCE(SUM(CASE WHEN l.type = 'credit' THEN 
                            WHERE l.session_id = $1 AND s.tenant_id = $2"""
 
 
+SQL_TERCOCOK_BANYAK = """SELECT l.session_id, COALESCE(SUM(CASE WHEN l.type = 'credit' THEN l.amount ELSE -l.amount END)
+                                    FILTER (WHERE l.match_status = 'matched'), 0) AS tercocok
+                         FROM bank_statement_lines_v2 l JOIN reconciliation_sessions s ON s.id = l.session_id
+                         WHERE l.session_id = ANY($1::uuid[]) AND s.tenant_id = $2 GROUP BY l.session_id"""
+
+
+async def selisih_sesi(conn, tid: str, rows) -> dict:
+    """SATU fungsi server untuk daftar DAN detail: {id sesi: (tercocok bertanda, selisih)} dari BARIS rekening koran, bukan kolom
+    cache cleared_balance (bisa basi). rows: baris reconciliation_sessions (id + saldo awal/akhir). Sesi tanpa baris -> tercocok 0."""
+    rows = list(rows)
+    if not rows:
+        return {}
+    peta = {r["session_id"]: r["tercocok"] for r in await conn.fetch(SQL_TERCOCOK_BANYAK, [r["id"] for r in rows], tid)}
+    out = {}
+    for r in rows:
+        t = _d(peta.get(r["id"]) or 0)
+        out[r["id"]] = (t, hitung(r["statement_beginning_balance"], r["statement_ending_balance"], t))
+    return out
+
+
 def _d(x) -> Decimal:
     return Decimal(str(x)).quantize(Decimal("0.01"))
 

@@ -106,10 +106,14 @@ def test_tak_ada_int_pemotong_nominal_di_impor_dan_ofx():
     assert 'jumlah=abs(t.jumlah)' in inspect.getsource(BP.ofx_baris_sesi)
 
 
-def test_selisih_dihitung_ulang_dari_numeric_bukan_kolom_bigint():
-    row = {"statement_beginning_balance": Decimal("0"), "statement_ending_balance": Decimal("1000.75"), "cleared_balance": Decimal("1000.00"), "difference": 1}
-    assert BR._selisih(row) == 0.75
-    assert BR._selisih({"statement_beginning_balance": 0, "statement_ending_balance": None, "cleared_balance": 1}) is None
+def test_selisih_dihitung_dari_numeric_sampai_sen_bukan_kolom_bigint():
+    from app.services import rekon_selisih as RS
+
+    class C:
+        async def fetch(self, sql, *a):
+            return [{"session_id": 1, "tercocok": Decimal("1000.00")}]
+    row = {"id": 1, "statement_beginning_balance": Decimal("0"), "statement_ending_balance": Decimal("1000.75"), "difference": 1}
+    assert asyncio.run(RS.selisih_sesi(C(), "t", [row]))[1][1] == Decimal("0.75")
     assert "difference = $3::numeric" in inspect.getsource(BR.update_reconciliation_session_stats)
     d = SessionDetail.model_fields
     assert d["difference"].annotation.__args__[0] is float and "difference_text" in d and d["cleared_balance"].annotation.__args__[0] is float
@@ -135,8 +139,9 @@ def test_satu_rumus_selisih_stats_respons_complete():
     assert sel2 == Decimal("0.50") and not st["can_complete"] and BR.blok_selesai(sel2, [])["code"] == st["blocked_code"]
     assert RS.status_selesai(None)["blocked_code"] == "SELISIH_REKONSILIASI"
     assert "CASE WHEN l.type = 'credit' THEN l.amount ELSE -l.amount END" in RS.SQL_TERCOCOK_BERTANDA
-    for f in (BR.update_reconciliation_session_stats, BR.get_session, BR.complete_session):
+    for f in (BR.update_reconciliation_session_stats, BR.complete_session):
         src = inspect.getsource(f)
         assert "RS.SQL_TERCOCOK_BERTANDA" in src and "RS.hitung(" in src, f.__name__
-    assert "RS.hitung(" in inspect.getsource(BR._selisih)
+    assert "RS.selisih_sesi(" in inspect.getsource(BR.get_session) and "RS.selisih_sesi(" in inspect.getsource(BR.list_sessions)
+    assert "CASE WHEN l.type = 'credit' THEN l.amount ELSE -l.amount END" in RS.SQL_TERCOCOK_BANYAK and "hitung(" in inspect.getsource(RS.selisih_sesi)
     assert 'data.get("can_complete")' in inspect.getsource(BR.get_session_summary)
