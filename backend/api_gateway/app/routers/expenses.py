@@ -18,6 +18,7 @@ import asyncpg
 from ..services import teks_galat as tg
 from ..services import kasbank_tulis as KT
 from ..services import biaya_daftar as BD
+from ..services import biaya_ppn_baris as _BP
 from ..services import idem_buat
 from ..services import audit_dokumen as _ad_biaya  # BUG-187: nama event audit ubah draf Biaya
 from ..services.galat_berkode import GalatBerkode
@@ -1301,6 +1302,18 @@ async def buat_biaya_inti(conn, ctx: dict, body: CreateExpenseRequest) -> dict:
 
     tax_amount, pph_amount, total_amount = _hitung_total(subtotal, body.tax_rate, body.pph_rate)
 
+    # V534 (flag gelap biaya_ppn_baris_v1): PPN per baris / harga termasuk pajak. Hasil = neto per baris (expense_items.amount) + pajak; jalur jurnal lama tak berubah.
+    ppn_baris = None
+    if _BP.dipakai(body):
+        if not await _BP.aktif(conn, ctx["tenant_id"]):
+            raise HTTPException(status_code=422, detail={"code": "PPN_BARIS_BELUM_AKTIF", "message": "PPN per baris / harga termasuk pajak belum diaktifkan untuk usaha ini."})
+        ppn_baris = await _BP.rencana(conn, ctx["tenant_id"], body)
+        body = ppn_baris["body"]
+        subtotal = ppn_baris["subtotal"]
+        _, pph_amount, _ = _hitung_total(subtotal, 0, body.pph_rate)
+        tax_amount = Decimal(ppn_baris["pajak"])
+        total_amount = Decimal(subtotal) + tax_amount - pph_amount
+
     # Get paid_through account info
     paid_through = await conn.fetchrow(
         """
@@ -1336,11 +1349,11 @@ async def buat_biaya_inti(conn, ctx: dict, body: CreateExpenseRequest) -> dict:
             pph_type, pph_rate, pph_amount,
             total_amount, is_itemized, status,
             is_billable, billed_to_customer_id, reference, notes, has_receipt,
-            created_by
+            created_by, harga_termasuk_pajak
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
             $11, $12, $13, $14, $15, $16, $17, $18, $19,
-            $20, $21, $22, $23, $24, $25, $26, $27, $28
+            $20, $21, $22, $23, $24, $25, $26, $27, $28, $29
         ) RETURNING id
     """,
         ctx["tenant_id"],
@@ -1373,6 +1386,7 @@ async def buat_biaya_inti(conn, ctx: dict, body: CreateExpenseRequest) -> dict:
         body.notes,
         has_receipt,
         str(ctx["user_id"]),
+        bool(body.harga_termasuk_pajak),
     )
 
     # Insert line items if itemized
@@ -1382,8 +1396,8 @@ async def buat_biaya_inti(conn, ctx: dict, body: CreateExpenseRequest) -> dict:
                 """
                 INSERT INTO expense_items (
                     tenant_id, expense_id, account_id, account_name,
-                    amount, notes, line_number
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                    amount, notes, line_number, tax_id, tax_rate, tax_amount
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             """,
                 ctx["tenant_id"],
                 str(expense_id),
@@ -1392,6 +1406,9 @@ async def buat_biaya_inti(conn, ctx: dict, body: CreateExpenseRequest) -> dict:
                 item.amount,
                 item.notes,
                 idx,
+                str(item.tax_id) if item.tax_id else None,
+                Decimal(str(item.tax_rate or 0)),
+                ppn_baris["pajak_baris"][idx - 1] if ppn_baris else 0,
             )
 
     # Draf: TIDAK menjurnal dan TIDAK menyentuh saldo bank.

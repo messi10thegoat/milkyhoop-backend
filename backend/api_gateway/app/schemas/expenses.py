@@ -25,6 +25,9 @@ class ExpenseItemRequest(BaseModel):
     account_name: Optional[str] = Field(None, description="Account name for display")
     amount: int = Field(..., ge=0, description="Amount in Rupiah")
     notes: Optional[str] = Field(None, max_length=500, description="Item description")
+    # V534 (flag gelap biaya_ppn_baris_v1): PPN per baris. tax_id = kode pajak (penentu tarif+dpp_factor); tax_rate = cermin/tarif bila tanpa kode.
+    tax_id: Optional[UUID] = Field(None, description="FK to tax_codes (per baris)")
+    tax_rate: Decimal = Field(Decimal("0"), ge=0, le=100, description="Tax rate % per baris")
 
 
 class CreateExpenseRequest(BaseModel):
@@ -58,6 +61,7 @@ class CreateExpenseRequest(BaseModel):
     tax_id: Optional[UUID] = Field(None, description="FK to tax_codes")
     tax_name: Optional[str] = Field(None, description="Tax name (e.g., PPN 11%)")
     tax_rate: Decimal = Field(Decimal("0"), ge=0, le=100, description="Tax rate %")
+    harga_termasuk_pajak: bool = Field(False, description="V534 (flag biaya_ppn_baris_v1): jumlah yang dikirim sudah TERMASUK PPN; server memisahkan neto + pajak")
 
     # PPh withholding
     pph_type: Optional[Literal["PPH_21", "PPH_23", "PPH_4_2"]] = Field(
