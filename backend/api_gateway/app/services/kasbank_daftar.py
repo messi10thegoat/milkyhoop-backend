@@ -235,23 +235,23 @@ def alasan_hapus_rekening(is_active: bool, jumlah_mutasi: int, terbukukan: bool 
     """None = boleh (permanen bila tanpa mutasi, nonaktifkan bila bermutasi). Sama dengan galat delete_bank_account.
     terbukukan (hanya berarti bila tanpa mutasi) = CoA dipakai jurnal saldo awal/POSTED -> permanen tak mungkin."""
     if jumlah_mutasi > 0 and not is_active:
-        return "Rekening ini sudah nonaktif dan punya mutasi, jadi tidak bisa dihapus permanen."
+        return "Akun ini sudah nonaktif dan punya mutasi, jadi tidak bisa dihapus permanen."
     if jumlah_mutasi == 0 and terbukukan:
-        return ("Rekening ini sudah nonaktif dan punya saldo awal yang sudah dibukukan, jadi tidak bisa dihapus permanen." if not is_active
-                else "Rekening punya saldo awal yang sudah dibukukan, jadi tidak bisa dihapus permanen. Nonaktifkan saja.")
+        return ("Akun ini sudah nonaktif dan punya saldo awal yang sudah dibukukan, jadi tidak bisa dihapus permanen." if not is_active
+                else "Akun punya saldo awal yang sudah dibukukan, jadi tidak bisa dihapus permanen. Nonaktifkan saja.")
     return None
 
 
 async def aksi_tersedia_rekening(conn, tid: str, ba) -> dict:
     aktif = bool(ba["is_active"])
-    mati = "Rekening ini nonaktif."  # == blok REKENING_NONAKTIF penentu B8
+    mati = "Akun ini nonaktif."  # == blok REKENING_NONAKTIF penentu B8
     n = await jumlah_mutasi_nyata(conn, tid, ba["id"])
     hapus = alasan_hapus_rekening(aktif, n, n == 0 and await coa_terbukukan(conn, tid, ba))  # == delete_bank_account
     return {
         "uang_masuk": aksi(aktif, mati), "uang_keluar": aksi(aktif, mati), "transfer": aksi(aktif, mati),
-        "hitung_fisik": aksi(aktif, "Rekening nonaktif tidak bisa disesuaikan."),
+        "hitung_fisik": aksi(aktif, "Akun nonaktif tidak bisa disesuaikan."),
         "ubah": aksi(True, None),
-        "nonaktifkan": aksi(aktif, "Rekening ini sudah nonaktif."),
-        "aktifkan": aksi(not aktif, "Rekening ini sudah aktif."),
+        "nonaktifkan": aksi(aktif, "Akun ini sudah nonaktif."),
+        "aktifkan": aksi(not aktif, "Akun ini sudah aktif."),
         "hapus": aksi(hapus is None, hapus),
     }

@@ -164,11 +164,11 @@ async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dic
     hasil = {"blocks": bl.daftar, "peringatan": bl.peringatan, "akun": None, "baris": [], "saldo": []}
     a = await akun(conn, tid, ba_id)
     if not a:
-        bl.galat("REKENING_TIDAK_DITEMUKAN", 404, "Rekening tidak ditemukan di usaha ini.")
+        bl.galat("REKENING_TIDAK_DITEMUKAN", 404, "Akun tidak ditemukan di usaha ini.")
         return hasil
     hasil["akun"] = a
     if not a["is_active"]:
-        bl.galat("REKENING_NONAKTIF", 400, "Rekening ini nonaktif.")
+        bl.galat("REKENING_NONAKTIF", 400, "Akun ini nonaktif.")
     if body.direction not in ("in", "out"):
         bl.galat("ARAH_TIDAK_SAH", 400, "Arah harus 'in' (uang masuk) atau 'out' (uang keluar).")
     if getattr(body, "baris", None):     # C1 (flag kasbank_multibaris_v1): beberapa baris akun + pajak -- jalur tunggal di bawah tak berubah
@@ -199,7 +199,7 @@ async def rencana_hitung_fisik(conn, tid: str, ba_id, body, pratinjau: bool) -> 
     fisik = getattr(body, "jumlah_fisik", None)
     a = await akun(conn, tid, ba_id, body.adjustment_date if fisik is not None else None)
     if not a:
-        bl.galat("REKENING_TIDAK_DITEMUKAN", 404, "Rekening tidak ditemukan di usaha ini.")
+        bl.galat("REKENING_TIDAK_DITEMUKAN", 404, "Akun tidak ditemukan di usaha ini.")
         return hasil
     hasil["akun"] = a
     if not a["is_active"]:

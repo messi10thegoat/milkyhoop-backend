@@ -283,7 +283,7 @@ def test_dokumen_baris():
 
 def test_hapus_rekening_satu_penentu():
     assert KD.alasan_hapus_rekening(True, 3) is None and KD.alasan_hapus_rekening(False, 0) is None
-    assert KD.alasan_hapus_rekening(False, 3).startswith("Rekening ini sudah nonaktif")
+    assert KD.alasan_hapus_rekening(False, 3).startswith("Akun ini sudah nonaktif")
     src = (APP / "routers/bank_accounts.py").read_text()
     assert "KR2.rencana_hapus_rekening(" in src and "Bank account already inactive" not in src  # penulis memanggil rencana bersama
     rek = (APP / "services/kasbank_rekening.py").read_text()
@@ -307,7 +307,7 @@ def test_aksi_tersedia_manual_dan_transfer():
 def test_aksi_tersedia_rekening():
     a = jalan(KD.aksi_tersedia_rekening(Kon(), T, {"id": BA_ID, "is_active": False}))
     assert list(a) == ["uang_masuk", "uang_keluar", "transfer", "hitung_fisik", "ubah", "nonaktifkan", "aktifkan", "hapus"]
-    assert a["uang_keluar"] == {"tersedia": False, "alasan": "Rekening ini nonaktif."} and a["aktifkan"]["tersedia"] is True
+    assert a["uang_keluar"] == {"tersedia": False, "alasan": "Akun ini nonaktif."} and a["aktifkan"]["tersedia"] is True
 
 
 # ---------------------------------------------------------------- rute /api/bank-transactions

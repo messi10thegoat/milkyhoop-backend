@@ -29,7 +29,7 @@ NOL = Decimal(0)
 LABEL_MEDAN = {
     "account_name": "Nama rekening", "account_number": "Nomor rekening", "bank_name": "Nama bank", "bank_branch": "Cabang",
     "bank_address": "Alamat cabang", "swift_code": "Kode SWIFT", "account_holder_name": "Nama pemilik rekening",
-    "account_type": "Jenis", "is_active": "Status", "is_default": "Rekening utama", "notes": "Catatan",
+    "account_type": "Jenis", "is_active": "Status", "is_default": "Akun utama", "notes": "Catatan",
 }
 SQL_REKENING = f"SELECT ba.*, {KD.sql_saldo('ba')} AS saldo FROM bank_accounts ba WHERE ba.id = $1 AND ba.tenant_id = $2"
 MEDAN_TEKS = ("account_number", "bank_name", "bank_branch", "bank_address", "swift_code", "account_holder_name", "notes")
@@ -115,7 +115,7 @@ async def rencana_buat_rekening(conn, tid: str, body, pratinjau: bool) -> dict:
     if coa.get("baru"):
         hasil["catatan"] = f"Akun perkiraan baru {coa['account_code']} '{coa['name']}' akan dibuat di bawah {coa['parent_code']} {coa['induk_nama']}."
     elif coa:
-        hasil["catatan"] = f"Rekening ditautkan ke akun perkiraan {coa['account_code']} {coa['name']}."
+        hasil["catatan"] = f"Akun ditautkan ke akun perkiraan {coa['account_code']} {coa['name']}."
     return hasil
 
 
@@ -162,8 +162,8 @@ async def rencana_ubah_rekening(conn, tid: str, ba_id, body, pratinjau: bool) ->
             if await conn.fetchval("SELECT account_type FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2", ba["coa_id"], tid) != perlu:
                 bl.galat("TIPE_COA_TIDAK_KONSISTEN", 400, f"Tipe akun tidak konsisten dengan CoA tertaut (butuh {perlu})")
             elif body.account_type != ba["account_type"] and await _sudah_bertransaksi(conn, tid, ba):
-                bl.galat("JENIS_TERKUNCI_ADA_TRANSAKSI", 409, "Jenis rekening tidak bisa diubah karena sudah ada transaksi atau jurnal. "
-                         "Buat rekening baru dengan jenis yang benar, lalu pindahkan saldonya lewat Transfer.")
+                bl.galat("JENIS_TERKUNCI_ADA_TRANSAKSI", 409, "Jenis akun tidak bisa diubah karena sudah ada transaksi atau jurnal. "
+                         "Buat akun baru dengan jenis yang benar, lalu pindahkan saldonya lewat Transfer.")
     for m in LABEL_MEDAN:
         if m not in dikirim or getattr(body, m) is None and m not in MEDAN_TEKS:
             continue
@@ -175,9 +175,9 @@ async def rencana_ubah_rekening(conn, tid: str, ba_id, body, pratinjau: bool) ->
     saldo = Decimal(str(ba["saldo"] or 0))
     if body.is_active is False and ba["is_active"]:
         if ba["is_default"]:
-            hasil["peringatan"].append("Ini rekening utama; sesudah dinonaktifkan, pilih rekening utama lain.")
+            hasil["peringatan"].append("Ini akun utama; sesudah dinonaktifkan, pilih akun utama lain.")
         if saldo != 0:
-            hasil["peringatan"].append(f"Saldo {tg.rp(abs(saldo))} tetap tercatat; rekening nonaktif tidak bisa dipakai transaksi baru.")
+            hasil["peringatan"].append(f"Saldo {tg.rp(abs(saldo))} tetap tercatat; akun nonaktif tidak bisa dipakai transaksi baru.")
     hasil["saldo"] = [{"bank_account_id": str(ba["id"]), "account_name": ba["account_name"], "sebelum": saldo, "sesudah": saldo}]
     hasil["catatan"] = None if hasil["perubahan"] else "Tidak ada perubahan."
     return hasil
@@ -203,12 +203,12 @@ async def rencana_hapus_rekening(conn, tid: str, ba_id, pratinjau: bool) -> dict
     hasil["saldo"] = [{"bank_account_id": str(ba["id"]), "account_name": ba["account_name"], "sebelum": saldo, "sesudah": saldo}]
     if n > 0:
         hasil["akibat"] = "nonaktifkan"
-        hasil["catatan"] = f"Rekening punya {n} mutasi; tidak dihapus, hanya dinonaktifkan (riwayat tetap tersimpan)."
+        hasil["catatan"] = f"Akun punya {n} mutasi; tidak dihapus, hanya dinonaktifkan (riwayat tetap tersimpan)."
     else:
         coa = await conn.fetchrow("SELECT account_code, name FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2", ba["coa_id"], tid)
         sesi = await conn.fetchval("SELECT count(*) FROM reconciliation_sessions WHERE account_id = $1 AND tenant_id = $2", ba_id, tid)
         hasil["akibat"] = "permanen"
-        hasil["catatan"] = (f"Rekening {ba['account_name']}" + (f", akun perkiraan {coa['account_code']} {coa['name']}" if coa else "")
+        hasil["catatan"] = (f"Akun {ba['account_name']}" + (f", akun perkiraan {coa['account_code']} {coa['name']}" if coa else "")
                             + (f", dan {sesi} sesi rekonsiliasi" if sesi else "") + " DIHAPUS PERMANEN dan tidak bisa dibatalkan.")
     return hasil
 
