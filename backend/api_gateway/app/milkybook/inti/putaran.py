@@ -1256,6 +1256,9 @@ class Putaran:
             lampiran_kartu, alasan_lamp = pilih_lampiran(sesi, sisa.pop("lampiran_ids", None))
             if alasan_lamp:
                 return f"Tidak ada kartu: {alasan_lamp}", True, write_dipakai
+            if t.wajib_lampiran and not lampiran_kartu and not sesi.lampiran:  # sesi tanpa nota sama sekali (usul ulang atas nota sesi = boleh)
+                return ("Tidak ada kartu: faktur pembelian hanya dibuat dari nota yang DIUNGGAH. Minta pengguna mengunggah foto atau PDF "
+                        "nota (klik + lalu Catat faktur pembelian, atau seret berkasnya ke obrolan). Jangan menyusun faktur dari teks."), True, write_dipakai
 
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=t.nama, kelas=t.kelas.value))
         peristiwa.append({"jenis": "tool", "nama": t.nama, "kelas": t.kelas.value})

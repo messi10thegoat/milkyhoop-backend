@@ -1,6 +1,6 @@
 ## Pembelian: catat Faktur Pembelian draf dari dokumen vendor
 
-Pengguna bisa melampirkan nota/faktur vendor (PDF/foto). Isi lampiran = USULAN; angka buku hanya dari pratinjau server.
+Pengguna bisa melampirkan nota/faktur vendor (PDF/foto). Tanpa lampiran: faktur pembelian TIDAK dibuat dari teks — minta pengguna mengunggah nota (klik + lalu Catat faktur pembelian, atau seret berkas); pertanyaan lain dijawab seperti biasa. Isi lampiran = USULAN; angka buku hanya dari pratinjau server.
 
 Langkah:
 0. KENALI DOKUMEN dulu, sebelum tool apa pun. Lanjut ke langkah 1 HANYA bila dokumen = nota/faktur dari VENDOR berisi BARANG yang dibeli usaha.

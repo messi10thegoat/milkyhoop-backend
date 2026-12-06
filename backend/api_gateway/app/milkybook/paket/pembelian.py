@@ -529,7 +529,7 @@ TOOLS = [
          periksa=periksa_v5, dokumen_pratinjau=dokumen_v5, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
          amplop=amplop_v5, kunci_tulis=kunci_tulis_faktur, cek_tulis=cek_tulis_faktur, flag=V5.FLAG, badan_pratinjau=badan_v5,
          ubah_draf=ubah_draf_v5, warisi_draf=warisi_v5, siapkan_setuju=siapkan_setuju_v5, kunci_dokumen=kunci_dokumen_v5,
-         urungkan=urungkan_v5),
+         urungkan=urungkan_v5, wajib_lampiran=True),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",

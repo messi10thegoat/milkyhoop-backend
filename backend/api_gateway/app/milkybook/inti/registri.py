@@ -104,6 +104,8 @@ class Tool:
     # Setuju sukses; paket WAJIB memeriksa status dokumen di server (DRAF tanpa jurnal) sebelum menghapus lewat rute hapus yang sama.
     urungkan: Optional[Callable] = None
     urungkan_detik: int = 8
+    # BUG-499 di agen (MASTER 6 Des, teks tanpa dokumen -> agen): kartu tulis WAJIB membawa lampiran sesi (nota); tanpa = tanpa kartu
+    wajib_lampiran: bool = False
 
     def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
         f = set(fitur or ())
