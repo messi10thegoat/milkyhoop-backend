@@ -112,12 +112,11 @@ async def muat_nilai_persediaan(conn, tid: str, per_tanggal: date, presisi: int,
     if len(baris) > BATAS_BARIS:
         raise LaporanTerlaluBesar()
     total = sum((_d(x["nilai"]) for x in baris), Decimal(0))
-    if pakai_ledger and gudang_id is None and kat is None:   # tanpa saringan: Total = nilai ledger; selisih pembulatan HPP jadi SATU baris agar Σ baris = Total
+    penyesuaian = None
+    if pakai_ledger and gudang_id is None and kat is None:   # tanpa saringan: Total = nilai ledger; selisih pembulatan HPP = SATU baris penutup TERPISAH (bukan barang): Σ baris + ini = Total
         adj = _r2(nilai_ledger) - _r2(total)
         if adj != 0:
-            baris.append({"item_id": None, "kode": None, "nama": LABEL_PENYESUAIAN, "kategori": None, "satuan": None, "qty": 0.0, "qty_text": "", "hpp_satuan": None,
-                          "hpp_satuan_text": "", "nilai": float(adj), "nilai_text": tg.angka_laporan(adj, presisi), "minus": False, "penyesuaian": True,
-                          **({"gudang": {"id": None, "nama": ""}} if kelompok == "gudang" else {})})
+            penyesuaian = {"label": LABEL_PENYESUAIAN, "nilai": float(adj), "nilai_text": tg.angka_laporan(adj, presisi)}
             total += adj
     transit = None
     if gudang_id is None and kat is None:   # irisan Transit hanya bermakna untuk laporan tanpa saringan gudang/kategori
@@ -128,6 +127,6 @@ async def muat_nilai_persediaan(conn, tid: str, per_tanggal: date, presisi: int,
                             barang=sum(1 for r in tq if _d(r["qty"]) != 0))
     return {"dalam_perjalanan": transit, "per_tanggal": per_tanggal.isoformat(), "kelompok": kelompok,
             "saringan": {"gudang_id": None if gudang_id is None else str(gudang_id), "kategori": kat, "sertakan_nol": bool(sertakan_nol)},
-            "satuan_text": "(Disajikan dalam Rupiah)", "baris": baris, "jumlah_baris": len(baris), "jumlah_minus": sum(1 for x in baris if x["minus"]),
+            "satuan_text": "(Disajikan dalam Rupiah)", "baris": baris, "penyesuaian_pembulatan": penyesuaian, "jumlah_baris": len(baris), "jumlah_minus": sum(1 for x in baris if x["minus"]),
             "total_nilai": float(_r2(total)), "total_nilai_text": tg.angka_laporan(total, presisi),
             "rekonsiliasi": rekon, "catatan_rekonsiliasi": "Rekonsiliasi memakai SEMUA barang dan gudang (saringan tak berlaku)."}

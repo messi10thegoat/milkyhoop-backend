@@ -49,7 +49,7 @@ def tabel_nilai(d: dict) -> tuple:
         baris.append(([(x.get("gudang") or {}).get("nama")] if per_gudang else []) +
                      [x["kode"], x["nama"], x["kategori"], x["satuan"], A(x["qty_text"], x.get("qty")), A(x["hpp_satuan_text"], x.get("hpp_satuan")),
                       A(x["nilai_text"], x.get("nilai"))])
-    bawah = [[], ["Total nilai", d["total_nilai_text"]], [f"Per tanggal {d['per_tanggal']}", d["satuan_text"]]]
+    bawah = [[]] + ([[d["penyesuaian_pembulatan"]["label"], d["penyesuaian_pembulatan"]["nilai_text"]]] if d.get("penyesuaian_pembulatan") else []) + [["Total nilai", d["total_nilai_text"]], [f"Per tanggal {d['per_tanggal']}", d["satuan_text"]]]
     if d.get("dalam_perjalanan"):
         bawah.append(["Dalam perjalanan (Transit)", d["dalam_perjalanan"]["qty_text"], d["dalam_perjalanan"]["nilai_text"]])
     rk = d["rekonsiliasi"]

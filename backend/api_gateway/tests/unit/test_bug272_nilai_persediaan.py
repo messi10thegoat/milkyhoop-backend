@@ -135,24 +135,24 @@ def test_rute_dan_izin_laporan():
 
 def test_flag_ledger_mati_perilaku_lama():
     d = jalan(kasus_dasar(gl="2992"))
-    assert d["total_nilai"] == 2992.0 and not any(x.get("penyesuaian") for x in d["baris"])
+    assert d["total_nilai"] == 2992.0 and d["penyesuaian_pembulatan"] is None
 
 
-def test_flag_ledger_total_dasar_ledger_baris_penyesuaian_dan_rekon_nol():
+def test_flag_ledger_total_dasar_ledger_penyesuaian_terpisah_dan_rekon_nol():
     k = kasus_dasar(gl="2992.91")
     k.ledger = {"a": "1000.40", "b": "2002.51", "c": "-10"}     # Σ ledger = 2992.91 vs Σ qty×HPP = 2992
     d = jalan(k)
-    adj = [x for x in d["baris"] if x.get("penyesuaian")]
-    assert len(adj) == 1 and adj[0]["nama"] == "Penyesuaian pembulatan HPP" and adj[0]["nilai"] == 0.91 and d["baris"][-1] is adj[0]
-    assert d["total_nilai"] == 2992.91 and round(sum(x["nilai"] for x in d["baris"]), 2) == d["total_nilai"]
+    assert d["penyesuaian_pembulatan"] == {"label": "Penyesuaian pembulatan HPP", "nilai": 0.91, "nilai_text": "1"}
+    assert len(d["baris"]) == 3 == d["jumlah_baris"] and not any("penyesuaian" in x for x in d["baris"])      # BUKAN barang
+    assert d["total_nilai"] == 2992.91 and round(sum(x["nilai"] for x in d["baris"]) + d["penyesuaian_pembulatan"]["nilai"], 2) == d["total_nilai"]
     assert d["rekonsiliasi"]["selisih"] == 0.0 and d["rekonsiliasi"]["status_text"] == "Cocok dengan buku besar"
 
 
 def test_flag_ledger_tanpa_penyesuaian_bila_sama_dan_disaring_gudang_tak_berubah():
     k = kasus_dasar(gl="2992")
     k.ledger = {"a": "1000", "b": "2002", "c": "-10"}
-    assert not any(x.get("penyesuaian") for x in jalan(k)["baris"])
+    assert jalan(k)["penyesuaian_pembulatan"] is None
     k2 = kasus_dasar(gl="2992.91")
     k2.ledger = {"a": "1000.40", "b": "2002.51", "c": "-10"}
     d2 = jalan(k2, kategori="Minuman")
-    assert not any(x.get("penyesuaian") for x in d2["baris"]) and d2["total_nilai"] == 1000.0
+    assert d2["penyesuaian_pembulatan"] is None and d2["total_nilai"] == 1000.0

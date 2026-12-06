@@ -99,3 +99,10 @@ def test_tabel_laba_barang():
     k, b, bawah = E.tabel_laba_barang(LABA)
     assert k[0] == "Barang" and b == [["Kaos", "3 pcs", "900", "0", "600", "300", "33,3%", "2 faktur", "0"]]
     assert bawah[1][0] == "Total" and "Rekonsiliasi dengan laba rugi" in str(bawah)
+
+
+def test_nilai_ekspor_baris_penyesuaian_pembulatan_di_bawah_bukan_barang():
+    from app.services import ekspor_laporan_persediaan as ELP
+    d = dict(NILAI, penyesuaian_pembulatan={"label": "Penyesuaian pembulatan HPP", "nilai": 0.91, "nilai_text": "1"})
+    _, baris, bawah = ELP.tabel_nilai(d)
+    assert ["Penyesuaian pembulatan HPP", "1"] in bawah and len(baris) == len(NILAI["baris"])
