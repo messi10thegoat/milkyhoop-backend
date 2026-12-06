@@ -103,7 +103,7 @@ async def daftar_tampil(conn, tenant_id: str) -> list:
             jt = tgl_text(r["due_date"]) if r["due_date"] else None
             out.append({"id": str(r["id"]), "bill_id": str(r["bill_id"]), "nomor": r["invoice_number"], "vendor": r["vendor_name"],
                         "sisa_text": uang_text(sisa), "jatuh_tempo_text": jt,
-                        "teks": f"{r["invoice_number"] or 'Faktur'} {r['vendor_name'] or ''} belum lunas — sisa {uang_text(sisa)}, jatuh tempo {jt}."})
+                        "teks": f"{r['invoice_number'] or 'Faktur'} {r['vendor_name'] or ''} belum lunas — sisa {uang_text(sisa)}, jatuh tempo {jt}."})
     return out
 
 
