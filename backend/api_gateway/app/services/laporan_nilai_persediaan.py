@@ -107,7 +107,8 @@ async def muat_nilai_persediaan(conn, tid: str, per_tanggal: date, presisi: int,
         from . import transit_baca as TB
         tq = await conn.fetch(TB.SQL_NILAI, tid, per_tanggal)
         transit = TB.bentuk(sum((_d(r["qty"]) for r in tq), Decimal(0)),
-                            sum((_r2(_d(r["qty"]) * wac.get(str(r["product_id"]), Decimal(0))) for r in tq), Decimal(0)), presisi)
+                            sum((_r2(_d(r["qty"]) * wac.get(str(r["product_id"]), Decimal(0))) for r in tq), Decimal(0)), presisi,
+                            barang=sum(1 for r in tq if _d(r["qty"]) != 0))
     return {"dalam_perjalanan": transit, "per_tanggal": per_tanggal.isoformat(), "kelompok": kelompok,
             "saringan": {"gudang_id": None if gudang_id is None else str(gudang_id), "kategori": kat, "sertakan_nol": bool(sertakan_nol)},
             "satuan_text": "(Disajikan dalam Rupiah)", "baris": baris, "jumlah_baris": len(baris), "jumlah_minus": sum(1 for x in baris if x["minus"]),

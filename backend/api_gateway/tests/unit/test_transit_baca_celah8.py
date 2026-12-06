@@ -13,8 +13,16 @@ def test_bentuk_kosong_none():
 
 def test_bentuk_isi():
     b = TB.bentuk(Decimal("12"), Decimal("120000"), 0)
-    assert b["qty"] == 12.0 and b["nilai"] == 120000.0 and b["teks"].startswith("Dalam perjalanan: ")
-    assert b["qty_text"] in b["teks"] and b["nilai_text"] in b["teks"]
+    assert b["qty"] == 12.0 and b["nilai"] == 120000.0 and b["nilai_bulat"] == 120000
+    assert b["teks"] == "Dalam perjalanan antar gudang: senilai Rp 120.000 (sudah termasuk dalam total di atas)"
+
+
+def test_bentuk_teks_lengkap_barang_dan_nilai_bulat():
+    b = TB.bentuk(Decimal("13"), Decimal("99316.25"), 2, barang=2)
+    assert b["jumlah_barang"] == 2 and b["nilai_bulat"] == 99316 and b["nilai_bulat_text"] == "Rp 99.316" and b["sudah_termasuk_total"] is True
+    assert b["teks"] == "2 barang dalam perjalanan antar gudang senilai Rp 99.316 (sudah termasuk dalam total di atas)"
+    assert TB.bentuk(1, Decimal("0.5"), 0, barang=1)["nilai_bulat"] == 1          # HALF_UP
+    assert TB.bentuk(1, 5, 0, barang=1, dasar="saldo di atas")["teks"].endswith("(sudah termasuk dalam saldo di atas)")
 
 
 class Kon:
@@ -41,6 +49,7 @@ def _muat(**kw):
 def test_nilai_transit_pakai_hpp_laporan():
     d = _muat()
     assert d["dalam_perjalanan"]["qty"] == 5.0 and d["dalam_perjalanan"]["nilai"] == 4000.0   # 3×1000 + 2×500
+    assert d["dalam_perjalanan"]["jumlah_barang"] == 2 and "2 barang dalam perjalanan antar gudang senilai Rp 4.000" in d["dalam_perjalanan"]["teks"]
 
 
 def test_nilai_transit_none_bila_disaring_gudang():
