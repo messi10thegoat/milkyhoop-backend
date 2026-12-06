@@ -13,7 +13,7 @@ AKSI = (("uang_masuk", "Uang masuk", f"/api/bank-accounts/{_ID}/transactions"),
         ("transfer", "Transfer", "/api/bank-transfers"),
         ("hitung_fisik", "Hitung fisik kas", f"/api/bank-accounts/{_ID}/adjust"),
         ("impor", "Impor mutasi", f"/api/bank-accounts/{_ID}/mutasi-bank/impor"),
-        ("tambah", "Tambah rekening", "/api/bank-accounts"))
+        ("tambah", "Tambah akun", "/api/bank-accounts"))  # 6 Des (keluhan pemilik): yang ditambah bisa kas, e-wallet, kartu kredit; seragam dgn kepala "N akun"
 ALASAN = "Anda belum diberi izin untuk aksi ini. Hubungi pemilik usaha."
 ALASAN_GAGAL = "Izin belum bisa diperiksa, coba lagi sebentar lagi."
 

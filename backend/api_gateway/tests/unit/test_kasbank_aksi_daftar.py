@@ -57,7 +57,7 @@ def test_peran_buat_saja_mengikuti_tabel_rute(monkeypatch):
     o = _aksi()
     for k, _, j in KAD.AKSI:
         assert o[k]["boleh"] is (PM.izin_untuk_jalur(j, "POST") == ("kas_bank", "C")), k
-    assert o["transfer"]["boleh"] and o["uang_masuk"]["alasan"] is None and o["tambah"]["label"] == "Tambah rekening"
+    assert o["transfer"]["boleh"] and o["uang_masuk"]["alasan"] is None and o["tambah"]["label"] == "Tambah akun"
 
 
 @pytest.mark.parametrize("flag,mode", [(True, "halaman"), (False, "contoh_chatbox"), (None, "contoh_chatbox")])
