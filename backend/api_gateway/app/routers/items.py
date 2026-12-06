@@ -3467,9 +3467,20 @@ async def get_default_accounts(request: Request):
         if not cogs:
             cogs = await resolve("EXPENSE", "5-10100", "harga pokok")
 
+        # V533 (pembelian generik, milkybook_jasa_v1): akun Beban Angkut Pembelian (freight-in, HPP) dari PERAN FREIGHT_IN_PURCHASE.
+        # BACA saja; peran belum ada = None (aktivasi lewat pastikan_jasa_angkut per tenant, bukan dari GET ini).
+        _fr = await conn.fetchrow(
+            """SELECT c.id, c.account_code, c.name FROM account_roles r JOIN chart_of_accounts c ON c.id = r.account_id
+               WHERE r.tenant_id = $1 AND r.role_key = 'FREIGHT_IN_PURCHASE' AND c.tenant_id = $1 AND c.is_active""",
+            tenant_id,
+        )
+        freight = {"id": str(_fr["id"]), "code": _fr["account_code"], "name": _fr["name"]} if _fr else None
+
         return {
             "success": True,
             "data": {
+                "default_freight_in_account_id": freight["id"] if freight else None,
+                "default_freight_in_account": freight,
                 "default_sales_account_id": sales["id"] if sales else None,
                 "default_sales_account": sales,
                 "default_service_sales_account_id": (service_sales or sales or {}).get(

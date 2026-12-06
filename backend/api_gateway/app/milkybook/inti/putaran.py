@@ -72,7 +72,9 @@ TOOL_UBAH_DRAF = {
                    "Tidak menyimpan apa pun; kartu baru menunggu Setuju.",
     "input_schema": {"type": "object", "properties": {"ubah": {"type": "array", "items": {"type": "object", "properties": {
         "op": {"type": "string", "enum": ["set", "pakai_saran"]}, "path": {"type": "string"}, "nilai": {},
-        "saran_id": {"type": "string"}}, "required": ["op"], "additionalProperties": False}}},
+        "saran_id": {"type": "string"},
+        "alasan": {"type": "string", "description": "Alasan pengguna bila mengubah klasifikasi bawaan yang diberi peringatan"}},
+        "required": ["op"], "additionalProperties": False}}},
         "required": ["ubah"], "additionalProperties": False},
 }
 # Tool inti untuk giliran BACA (model murah): satu-satunya jalan ke tulis = minta dialihkan ke model penulis.

@@ -27,6 +27,26 @@ KODE_JENIS = {k for k, _ in JENIS}
 # 'biaya' tetap dikenal untuk barang LAMA (jasa di master; tampil terkunci).
 JENIS_BARU = [(k, l) for k, l in JENIS if k != "biaya"]
 KODE_JENIS_BARU = {k for k, _ in JENIS_BARU}
+# Pembelian generik (flag milkybook_jasa_v1): baris JASA tanpa stok. jasa_angkut = ongkos angkut PEMBELIAN -> akun Beban Angkut Pembelian
+# (kelompok HPP, PSAK 14; peran FREIGHT_IN_PURCHASE). Flag MATI = daftar lama persis.
+FLAG_JASA = "milkybook_jasa_v1"
+JENIS_JASA = [("jasa", "Jasa (tanpa stok)"), ("jasa_angkut", "Jasa angkut pembelian (HPP)")]
+KODE_JENIS_JASA = {k for k, _ in JENIS_JASA}
+# ATURAN DESAIN TETAP (pemilik 6 Des): klasifikasi bawaan PSAK boleh diubah pengguna dengan peringatan + alasan WAJIB + jejak.
+PERINGATAN_JENIS = {"jasa_angkut": "Ongkos angkut pembelian biasanya masuk HPP (PSAK 14). Tulis alasan bila tetap diubah."}
+
+
+def jasa_nyala() -> bool:
+    from ..inti.registri import fitur_aktif
+    return FLAG_JASA in fitur_aktif()
+
+
+def jenis_baru(jasa: Optional[bool] = None) -> list:
+    return JENIS_BARU + (JENIS_JASA if (jasa_nyala() if jasa is None else jasa) else [])
+
+
+def kode_jenis_baru(jasa: Optional[bool] = None) -> set:
+    return {k for k, _ in jenis_baru(jasa)}
 PAJAK = [("tanpa", "Tanpa faktur pajak"), ("ppn11", "PPN 11%")]
 MEDAN_DOK = ("pemasok", "no_nota", "tanggal", "jatuh_tempo", "pajak")
 _PATH_BARIS = re.compile(r"^baris\[(\d+)\]\.(qty|harga|dicatat_sebagai)$")
@@ -111,8 +131,17 @@ def terapkan_ubah(draf: dict, ubah: list, versi: Optional[int] = None) -> dict:
                 if jenis_terkunci(b):  # pagar b menang lebih dulu (409), apa pun nilainya
                     raise GalatUbah("JENIS_BARANG_LAMA", 409, f"{(b.get('barang') or {}).get('nama') or 'Barang ini'} sudah ada di master; "
                                     "jenis dan akunnya mengikuti master. Ubah lewat halaman Barang bila perlu.", path)
-                if nilai not in KODE_JENIS_BARU:
+                if nilai not in kode_jenis_baru(jasa_nyala() or b.get("dicatat_sebagai") in KODE_JENIS_JASA):
                     raise GalatUbah("NILAI_TAK_SAH", 422, "Pilihan jenis tidak dikenal.", path)
+                asal = b.get("jenis_bawaan") or b.get("dicatat_sebagai")
+                if asal in PERINGATAN_JENIS and nilai != asal:
+                    alasan = str(u.get("alasan") or "").strip()
+                    if not alasan:
+                        raise GalatUbah("ALASAN_WAJIB", 422, PERINGATAN_JENIS[asal], path)
+                    b["jenis_bawaan"] = asal
+                    b["ubah_jenis"] = {"dari": asal, "ke": nilai, "alasan": alasan[:200]}
+                elif nilai == asal:
+                    b.pop("ubah_jenis", None)
                 b["dicatat_sebagai"] = nilai
             else:
                 b[medan] = int(_angka_positif(nilai, path)) if medan == "harga" else float(_angka_positif(nilai, path))
@@ -199,8 +228,13 @@ def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
             "qty": _isian(b.get("qty"), F.qty(b.get("qty")) or "—", diubah="qty" in dub), "satuan": b.get("satuan"),
             "harga": _isian(b.get("harga"), F.rupiah(b.get("harga")) or "—", diubah="harga" in dub),
             "jumlah": F.nilai_teks(jml, "uang"),
-            "dicatat_sebagai": {"nilai": b.get("dicatat_sebagai"), "pilihan": [{"nilai": k, "label": l} for k, l in (JENIS_BARU if not jenis_terkunci(b) else JENIS)],
-                                "terkunci": jenis_terkunci(b), "alasan": b.get("alasan") or ""}})
+            "dicatat_sebagai": {"nilai": b.get("dicatat_sebagai"), "pilihan": [{"nilai": k, "label": l} for k, l in (
+                                    jenis_baru(jasa_nyala() or b.get("dicatat_sebagai") in KODE_JENIS_JASA) if not jenis_terkunci(b)
+                                    else JENIS)],
+                                "terkunci": jenis_terkunci(b), "alasan": b.get("alasan") or "",
+                                **({"peringatan": PERINGATAN_JENIS[(b.get("jenis_bawaan") or b.get("dicatat_sebagai"))]}
+                                   if (b.get("jenis_bawaan") or b.get("dicatat_sebagai")) in PERINGATAN_JENIS and not jenis_terkunci(b) else {}),
+                                **({"ubah_jenis": b["ubah_jenis"]} if b.get("ubah_jenis") else {})}})
         if i not in hi:
             perlu.append({"path": f"baris[{i}].harga", "tanya": f"Berapa harga {b.get('pendek') or b['barang'].get('nama')} per {b.get('satuan') or 'satuan'}?",
                           "saran": [s for s in sar if s["path"] == f"baris[{i}].harga"]})

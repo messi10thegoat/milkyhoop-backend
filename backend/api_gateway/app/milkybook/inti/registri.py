@@ -14,9 +14,17 @@ oleh Milkybook (rancangan §2.3).
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+# Flag tenant giliran/permintaan berjalan (diisi tools_untuk; dibaca paket lewat fitur_aktif()). None = tak diketahui -> flag MATI.
+_FITUR: ContextVar = ContextVar("milkybook_fitur", default=None)
+
+
+def fitur_aktif() -> frozenset:
+    return frozenset(_FITUR.get() or ())
 
 
 class Kelas(str, Enum):
@@ -108,6 +116,9 @@ class Tool:
     wajib_lampiran: bool = False
     # medan OPSIONAL yang tak pernah memblok: bentuk salah = medan DIBUANG (bukan "Masukan tidak sah"); mis. nota_terbaca v5 §13.
     medan_lunak: tuple = ()
+    # (flag, skema_sempit): flag MATI -> model & validasi giliran memakai skema_sempit (perilaku lama persis); `skema` = bentuk lengkap
+    # (dipakai juga memvalidasi ulang kartu yang sudah lahir).
+    skema_bila_mati: Optional[tuple] = None
 
     def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
         f = set(fitur or ())
@@ -307,10 +318,13 @@ class Registri:
         mendarat = set(gap_mendarat)
         kandidat: List[Tool] = []
         fitur = getattr(izin_fn, "fitur", None)
+        _FITUR.set(frozenset(fitur or ()))
         for p in self.aktif(fitur):
             for t in p.tools:
                 if not t.berlaku(fitur):
                     continue
+                if t.skema_bila_mati and t.skema_bila_mati[0] not in set(fitur or ()):
+                    t = replace(t, skema=t.skema_bila_mati[1])
                 belum = [g for g in t.butuh if g not in mendarat]
                 if belum and t.kelas == Kelas.WRITE:
                     t = turunkan_ke_nav(t, f"menunggu {', '.join(belum)}")

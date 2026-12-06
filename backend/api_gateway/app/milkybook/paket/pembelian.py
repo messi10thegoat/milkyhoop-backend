@@ -230,8 +230,12 @@ def _objek_tulis(m, j):
 from . import draf_v5 as V5  # noqa: E402
 from . import nota_terbaca as NT  # noqa: E402
 
-_JENIS_ENUM = {"type": "string", "enum": sorted(V5.KODE_JENIS),
-               "description": "Hanya untuk barang BARU (tanpa product_id): persediaan | non_inventory_kirim | non_inventory (biaya BELUM tersedia)"}
+_JENIS_ENUM = {"type": "string", "enum": sorted(V5.KODE_JENIS | V5.KODE_JENIS_JASA),
+               "description": "Hanya untuk barang BARU (tanpa product_id): persediaan | non_inventory_kirim | non_inventory | jasa | "
+                              "jasa_angkut (ongkos angkut/kirim PEMBELIAN). biaya BELUM tersedia"}
+# flag milkybook_jasa_v1 MATI: model & validasi giliran memakai enum lama persis (Tool.skema_bila_mati)
+_JENIS_ENUM_LAMA = {"type": "string", "enum": sorted(V5.KODE_JENIS),
+                    "description": "Hanya untuk barang BARU (tanpa product_id): persediaan | non_inventory_kirim | non_inventory (biaya BELUM tersedia)"}
 _BARIS_V5 = _obj({
     "product_id": {"type": "string", "description": "UUID hasil cari_barang bila barang SUDAH ADA; kosongkan bila barang baru"},
     "nama": S("Nama barang (master bila ada; selain itu seperti di nota)"),
@@ -260,6 +264,10 @@ SKEMA_V5 = _obj({
 }, ["pemasok", "jatuh_tempo", "baris"])
 
 
+SKEMA_V5_LAMA = json.loads(json.dumps(SKEMA_V5))
+SKEMA_V5_LAMA["properties"]["baris"]["items"]["properties"]["dicatat_sebagai"] = _JENIS_ENUM_LAMA
+
+
 def periksa_v5(p: dict) -> Optional[str]:
     baris = p.get("baris") or []
     if not baris:
@@ -272,7 +280,7 @@ def periksa_v5(p: dict) -> Optional[str]:
         if not b.get("product_id") and b.get("dicatat_sebagai") == "biaya":
             return (f"Baris {i + 1} barang baru: 'biaya' belum tersedia di sini (fokus pembelian barang). Pilih persediaan atau "
                     "non_inventory; biaya operasional dicatat lewat menu Biaya.")
-        if not b.get("product_id") and b.get("dicatat_sebagai") not in V5.KODE_JENIS_BARU:
+        if not b.get("product_id") and b.get("dicatat_sebagai") not in V5.kode_jenis_baru(True):  # enum skema giliran = pagar flag
             return f"Baris {i + 1} barang baru: isi dicatat_sebagai."
         if b.get("harga") is not None and (V5.F.angka(b.get("harga")) or 0) <= 0:
             return f"Baris {i + 1}: harga harus lebih dari 0 atau dikosongkan."
@@ -352,7 +360,12 @@ async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
             barang, jenis, alasan = {"id": None, "nama": b.get("nama"), "baru": True}, b.get("dicatat_sebagai"), b.get("alasan") or ""
         baris.append({"barang": barang, "pendek": b.get("pendek") or barang["nama"], "qty": b.get("qty"), "satuan": b.get("satuan"),
                       "harga": b.get("harga"), "dicatat_sebagai": jenis, "alasan": alasan})
-    jj = await pelaksana.kirim("POST", "/api/bills/preview-journal", badan=badan_kanonik(badan_jurnal_v5(payload, baris)))
+    angkut = None
+    if any(b.get("dicatat_sebagai") == "jasa_angkut" and not b["barang"].get("id") for b in baris):
+        angkut = await akun_angkut(pelaksana)
+        if not angkut:
+            return None, PESAN_AKUN_ANGKUT
+    jj = await pelaksana.kirim("POST", "/api/bills/preview-journal", badan=badan_kanonik(badan_jurnal_v5(payload, baris, angkut)))
     if jj.status >= 400 or not isinstance(jj.isi, dict):
         return None, "Pratinjau jurnal gagal dibaca."
     peringatan = [p for p in (d.get("peringatan") or []) if isinstance(p, dict)]
@@ -375,7 +388,7 @@ async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
     return {"draf": draf, "hitung": hitung, "akun": {"journal_lines": jj.isi.get("journal_lines") or []}}, None
 
 
-def badan_jurnal_v5(payload: dict, baris: list) -> dict:
+def badan_jurnal_v5(payload: dict, baris: list, akun_angkut: Optional[str] = None) -> dict:
     """Badan /bills/preview-journal = badan_v5 + (BE2 2b9d71003 LIVE) untuk baris BARU tanpa product_id: item_type/track_inventory dari
     dicatat_sebagai -> jurnal rencana memakai akun bawaan jenis itu (sama dgn posting sesudah barang dibuat). HANYA pratinjau."""
     out = badan_v5(payload)
@@ -384,7 +397,27 @@ def badan_jurnal_v5(payload: dict, baris: list) -> dict:
         if not it.get("product_id") and b.get("dicatat_sebagai") in _ITEM_V5:
             j = _ITEM_V5[b["dicatat_sebagai"]]
             it.update(item_type=j["item_type"], track_inventory=j["track_inventory"])
+            if b["dicatat_sebagai"] == "jasa_angkut" and akun_angkut:
+                it["purchase_account_id"] = akun_angkut  # akun pratinjau == akun posting (barang dibuat dgn akun ini)
     return out
+
+
+PESAN_AKUN_ANGKUT = ("Akun Beban Angkut Pembelian belum diaktifkan untuk usaha ini, jadi ongkos angkut belum bisa dicatat sebagai "
+                     "jasa angkut. Pilih Jasa biasa, atau minta admin mengaktifkannya.")
+
+
+async def akun_angkut(pelaksana) -> Optional[str]:
+    """Id akun peran FREIGHT_IN_PURCHASE (V533) dari GET /api/items/default-accounts (baca saja). None = belum diaktifkan."""
+    jb = await pelaksana.kirim("GET", "/api/items/default-accounts")
+    d = _data(jb.isi) if jb is not None and jb.status < 400 else None
+    return (d or {}).get("default_freight_in_account_id") if isinstance(d, dict) else None
+
+
+def _catatan_jejak(draf: Optional[dict]) -> Optional[str]:
+    """Jejak ganti klasifikasi (ATURAN DESAIN TETAP): dari->ke + alasan per baris, ditulis ke catatan faktur draf (kolom yang ADA)."""
+    jejak = [f"{b.get('pendek') or (b.get('barang') or {}).get('nama')}: {u['dari']} -> {u['ke']} (alasan: {u['alasan']})"
+             for b in (draf or {}).get("baris") or [] for u in [b.get("ubah_jenis")] if isinstance(u, dict)]
+    return ("Klasifikasi diubah pengguna di Tinjau MilkyBook — " + "; ".join(jejak)) if jejak else None
 
 
 def badan_kanonik_v5(payload: dict) -> bytes:
@@ -434,6 +467,9 @@ def warisi_v5(dokumen: dict, warisan: dict) -> None:
     for b, w in zip(d.get("baris") or [], warisan.get("baris") or []):
         if w.get("diubah"):
             b["diubah"] = list(w["diubah"])
+        for medan in ("jenis_bawaan", "ubah_jenis"):  # jejak ganti klasifikasi bertahan lintas pratinjau ulang
+            if w.get(medan):
+                b[medan] = w[medan]
 
 
 # Langkah 4 (Setuju berlangkah): pemasok baru -> barang baru -> faktur DRAF (inti) -> lampiran (inti). Kunci per KUNCI DRAF.
@@ -441,7 +477,10 @@ _ITEM_V5 = {"persediaan": {"item_type": "goods", "track_inventory": True},
             "non_inventory_kirim": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": True},
             "non_inventory": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": False},
             # GAP (kontrak §3): 'biaya' = non_inventory + akun beban KATEGORI; resolve kategori belum ada -> akun bawaan non-inventory.
-            "biaya": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": False}}
+            "biaya": {"item_type": "non_inventory", "track_inventory": False, "bisa_dikirim": False},
+            # flag milkybook_jasa_v1: jasa tanpa stok (akun bawaan jasa COGS_SERVICE); jasa_angkut + purchase_account_id peran FREIGHT_IN
+            "jasa": {"item_type": "service", "track_inventory": False},
+            "jasa_angkut": {"item_type": "service", "track_inventory": False}}
 
 
 def _id_dari(jb) -> Optional[str]:
@@ -474,19 +513,29 @@ async def siapkan_setuju_v5(k, pelaksana, kirim) -> tuple:
                 return "sebagian", {"selesai": selesai(), "gagal": {"langkah": "pemasok", "nama": pem.get("nama"), "pesan": _pesan_galat(jb)}}
             sel["pemasok"] = vid
         pem["vendor_id"] = sel["pemasok"]
+    angkut = None
     for i, b in enumerate(p.get("baris") or []):
         if b.get("product_id"):
             continue
         kunci = f"barang:{i}"
         if not sel.get(kunci):
             badan = {"name": b.get("nama"), "base_unit": b.get("satuan") or "pcs", **_ITEM_V5[b.get("dicatat_sebagai")]}
+            if b.get("dicatat_sebagai") == "jasa_angkut":
+                angkut = angkut or await akun_angkut(pelaksana)
+                if not angkut:
+                    return "blok", {"kode": "AKUN_ANGKUT_BELUM_AKTIF", "pesan": PESAN_AKUN_ANGKUT}
+                badan["purchase_account_id"] = angkut
             jb = await kirim("POST", "/api/items", badan, V5.kunci_langkah(kd, "barang", str(i)))
             pid = _id_dari(jb)
             if not pid:
                 return "sebagian", {"selesai": selesai(), "gagal": {"langkah": kunci, "nama": b.get("nama"), "pesan": _pesan_galat(jb)}}
             sel[kunci] = pid
         b["product_id"] = sel[kunci]
-    return "faktur", badan_v5(p)
+    out = badan_v5(p)
+    jejak = _catatan_jejak((k.dokumen or {}).get("draf"))
+    if jejak:
+        out["notes"] = jejak
+    return "faktur", out
 
 
 async def urungkan_v5(k, pelaksana, kirim) -> Optional[dict]:
@@ -510,6 +559,8 @@ async def urungkan_v5(k, pelaksana, kirim) -> Optional[dict]:
 def kunci_dokumen_v5(k) -> str:
     return V5.kunci_langkah(k.kunci_draf, "faktur")
 
+
+FLAG_JASA_TOOL = V5.FLAG_JASA
 
 TOOLS = [
     Tool("cari_vendor", Kelas.READ, "Cari vendor (pemasok) menurut nama/kode/kontak. Wajib sebelum membuat faktur pembelian.",
@@ -536,7 +587,8 @@ TOOLS = [
          periksa=periksa_v5, dokumen_pratinjau=dokumen_v5, lampiran_ke=lampiran_ke_faktur, objek=_objek_tulis,
          amplop=amplop_v5, kunci_tulis=kunci_tulis_faktur, cek_tulis=cek_tulis_faktur, flag=V5.FLAG, badan_pratinjau=badan_v5,
          ubah_draf=ubah_draf_v5, warisi_draf=warisi_v5, siapkan_setuju=siapkan_setuju_v5, kunci_dokumen=kunci_dokumen_v5,
-         urungkan=urungkan_v5, wajib_lampiran=True, medan_lunak=("nota_terbaca",)),
+         urungkan=urungkan_v5, wajib_lampiran=True, medan_lunak=("nota_terbaca",),
+         skema_bila_mati=(FLAG_JASA_TOOL, SKEMA_V5_LAMA)),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",
