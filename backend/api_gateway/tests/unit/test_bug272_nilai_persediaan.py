@@ -17,11 +17,14 @@ TGL = date(2026, 11, 16)
 class Konn:
     """Kunci per SQL konstanta modul. wac/qty_semua/qty/barang/gudang/gl disetel per tes."""
     def __init__(self, wac, qty_semua, qty, barang, gudang=None, gl="0"):
+        self.ledger = None   # flag laporan_nilai_ledger_v1: {product_id: nilai ledger} atau None = flag mati
         self.d = {"wac": wac, "semua": qty_semua, "qty": qty, "barang": barang, "gudang": gudang or [], "gl": gl}
         self.panggilan = []
 
     async def fetch(self, sql, *a):
         self.panggilan.append((sql, a))
+        if sql == LN.SQL_NILAI_LEDGER:
+            return [{"product_id": k, "nilai": D(str(v))} for k, v in self.ledger.items()]
         if sql == LN.SQL_WAC:
             return self.d["wac"]
         if sql == LN.SQL_QTY_SEMUA:
@@ -39,6 +42,8 @@ class Konn:
 
     async def fetchval(self, sql, *a):
         self.panggilan.append((sql, a))
+        if sql == LN.SQL_FLAG:
+            return self.ledger is not None
         assert sql == LN.SQL_GL
         return self.d["gl"]
 
@@ -126,3 +131,28 @@ def test_rute_dan_izin_laporan():
     assert '@router.get("/inventory-valuation")' in src and "LNP.muat_nilai_persediaan(" in src and "AccountRole.INVENTORY_MERCHANDISE" in src
     assert "conn.transaction(readonly=True)" in src.split("async def get_inventory_valuation")[1].split("@router.get")[0]
     assert '(r"^/api/reports", ["GET"], "reports", "R")' in (APP / "middleware" / "permission_middleware.py").read_text()
+
+
+def test_flag_ledger_mati_perilaku_lama():
+    d = jalan(kasus_dasar(gl="2992"))
+    assert d["total_nilai"] == 2992.0 and not any(x.get("penyesuaian") for x in d["baris"])
+
+
+def test_flag_ledger_total_dasar_ledger_baris_penyesuaian_dan_rekon_nol():
+    k = kasus_dasar(gl="2992.91")
+    k.ledger = {"a": "1000.40", "b": "2002.51", "c": "-10"}     # Σ ledger = 2992.91 vs Σ qty×HPP = 2992
+    d = jalan(k)
+    adj = [x for x in d["baris"] if x.get("penyesuaian")]
+    assert len(adj) == 1 and adj[0]["nama"] == "Penyesuaian pembulatan HPP" and adj[0]["nilai"] == 0.91 and d["baris"][-1] is adj[0]
+    assert d["total_nilai"] == 2992.91 and round(sum(x["nilai"] for x in d["baris"]), 2) == d["total_nilai"]
+    assert d["rekonsiliasi"]["selisih"] == 0.0 and d["rekonsiliasi"]["status_text"] == "Cocok dengan buku besar"
+
+
+def test_flag_ledger_tanpa_penyesuaian_bila_sama_dan_disaring_gudang_tak_berubah():
+    k = kasus_dasar(gl="2992")
+    k.ledger = {"a": "1000", "b": "2002", "c": "-10"}
+    assert not any(x.get("penyesuaian") for x in jalan(k)["baris"])
+    k2 = kasus_dasar(gl="2992.91")
+    k2.ledger = {"a": "1000.40", "b": "2002.51", "c": "-10"}
+    d2 = jalan(k2, kategori="Minuman")
+    assert not any(x.get("penyesuaian") for x in d2["baris"]) and d2["total_nilai"] == 1000.0

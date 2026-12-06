@@ -34,6 +34,14 @@ SQL_GL = ("SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS gl FROM journal_line
           "WHERE je.tenant_id = $1 AND jl.account_id = $2 AND je.journal_date <= $3 AND is_effective_journal(je.id)")
 
 
+FLAG = "laporan_nilai_ledger_v1"   # GO pemilik LANGSUNG 6 Des ("Go A"): Total = dasar ledger/GL (Σ total_cost), bukan Σ qty×HPP
+SQL_FLAG = "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)"
+# nilai ledger per barang = Σ total_cost bertanda (SAMA dgn Laporan Mutasi, basis jurnal/GL); semua gudang
+SQL_NILAI_LEDGER = ("SELECT il.product_id, COALESCE(SUM(CASE WHEN COALESCE(il.quantity_out, 0) > 0 THEN -il.total_cost ELSE il.total_cost END), 0) AS nilai "
+                    + _GERAKAN + " GROUP BY il.product_id")
+LABEL_PENYESUAIAN = "Penyesuaian pembulatan HPP"
+
+
 def _d(x) -> Decimal:
     return Decimal(str(x if x is not None else 0))
 
@@ -53,9 +61,9 @@ def teks_status_rekon(ok: bool, sel: Decimal) -> str:
     return "Cocok dengan buku besar" if sel == 0 else f"Cocok dengan buku besar · selisih pembulatan {tg.rp(abs(sel))}"
 
 
-def rekonsiliasi(qty_hpp, gl: Optional[Decimal], presisi: int) -> dict:
+def rekonsiliasi(qty_hpp, gl: Optional[Decimal], presisi: int, sub_ledger: Optional[Decimal] = None) -> dict:
     """qty_hpp = [(qty, hpp)] SEMUA barang. gl None = peran INVENTORY_MERCHANDISE belum dipetakan. -> status cocok | selisih | tak_terpetakan."""
-    sub = _r2(sum((_d(q) * _d(h) for q, h in qty_hpp), Decimal(0)))
+    sub = _r2(sum((_d(q) * _d(h) for q, h in qty_hpp), Decimal(0))) if sub_ledger is None else _r2(sub_ledger)   # flag laporan_nilai_ledger_v1: dasar ledger
     tol = _r2(sum((abs(_d(q)) * Decimal("0.005") for q, _ in qty_hpp), Decimal(0)) + SEN)
     if gl is None:
         return {"status": "tak_terpetakan", "status_text": "Akun persediaan belum dipetakan", "sub_ledger": float(sub), "gl": None, "selisih": None, "toleransi": float(tol),
@@ -77,7 +85,9 @@ async def muat_nilai_persediaan(conn, tid: str, per_tanggal: date, presisi: int,
     gl = None
     if akun_persediaan is not None:
         gl = _d(await conn.fetchval(SQL_GL, tid, str(akun_persediaan), per_tanggal))
-    rekon = rekonsiliasi([(r["qty"], wac.get(str(r["product_id"]), Decimal(0))) for r in semua], gl, presisi)
+    pakai_ledger = (await conn.fetchval(SQL_FLAG, tid, FLAG)) is True
+    nilai_ledger = sum((_d(r["nilai"]) for r in await conn.fetch(SQL_NILAI_LEDGER, tid, per_tanggal)), Decimal(0)) if pakai_ledger else None
+    rekon = rekonsiliasi([(r["qty"], wac.get(str(r["product_id"]), Decimal(0))) for r in semua], gl, presisi, nilai_ledger)
     rows = await conn.fetch(SQL_QTY_GUDANG if kelompok == "gudang" else SQL_QTY_BARANG, tid, per_tanggal, None if gudang_id is None else str(gudang_id))
     rows = [r for r in rows if sertakan_nol or _d(r["qty"]) != 0]
     info = {str(r["id"]): r for r in await conn.fetch(SQL_BARANG, tid, sorted({str(r["product_id"]) for r in rows}))} if rows else {}
@@ -102,6 +112,13 @@ async def muat_nilai_persediaan(conn, tid: str, per_tanggal: date, presisi: int,
     if len(baris) > BATAS_BARIS:
         raise LaporanTerlaluBesar()
     total = sum((_d(x["nilai"]) for x in baris), Decimal(0))
+    if pakai_ledger and gudang_id is None and kat is None:   # tanpa saringan: Total = nilai ledger; selisih pembulatan HPP jadi SATU baris agar Σ baris = Total
+        adj = _r2(nilai_ledger) - _r2(total)
+        if adj != 0:
+            baris.append({"item_id": None, "kode": None, "nama": LABEL_PENYESUAIAN, "kategori": None, "satuan": None, "qty": 0.0, "qty_text": "", "hpp_satuan": None,
+                          "hpp_satuan_text": "", "nilai": float(adj), "nilai_text": tg.angka_laporan(adj, presisi), "minus": False, "penyesuaian": True,
+                          **({"gudang": {"id": None, "nama": ""}} if kelompok == "gudang" else {})})
+            total += adj
     transit = None
     if gudang_id is None and kat is None:   # irisan Transit hanya bermakna untuk laporan tanpa saringan gudang/kategori
         from . import transit_baca as TB
