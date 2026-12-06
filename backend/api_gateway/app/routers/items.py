@@ -829,6 +829,13 @@ async def form_bawaan_barang(request: Request):
     return {"success": True, "data": await _baca_saja(f)}
 
 
+def _satuan_text(b) -> str:
+    """Satuan dasar + konversi yang akan disimpan, mis. 'Satuan dasar pcs; 1 dus = 12 pcs'."""
+    bagian = [f"Satuan dasar {b.base_unit}"]
+    bagian += [f"1 {c.conversion_unit} = {c.conversion_factor.normalize():f} {b.base_unit}" for c in (b.conversions or [])]
+    return "; ".join(bagian)
+
+
 @router.post("/items/preview")
 async def preview_create_item(request: Request, body: dict):
     """Pratinjau BUAT barang (AS-G14): penentu SAMA dengan POST /items (tanpa_stok_bila_bukan_barang + periksa_badan_item +
@@ -886,7 +893,12 @@ async def preview_create_item(request: Request, body: dict):
         peringatan.append("Jasa dan barang non-stok tidak melacak stok; tidak ada stok awal, kartu stok, atau HPP.")
     kat_terakhir = KAK.terakhir()
     rencana = {"name": b.name, "item_type": b.item_type, "track_inventory": b.track_inventory, "bisa_dikirim": b.bisa_dikirim,
-               "base_unit": b.base_unit, "sales_price": b.sales_price, "item_code": kode[0], "sku": kode[1], "efek": efek, "dimensi_rinci": dimensi_rinci, "merek_rinci": BA.rinci_merek(b.merek),
+               "base_unit": b.base_unit, "sales_price": b.sales_price, "item_code": kode[0], "sku": kode[1], "efek": efek,
+               # Aksi uang wajib memperlihatkan angka yang AKAN disimpan (teks server; FE tak menghitung). Aditif; None = tak diisi.
+               "purchase_price": b.purchase_price,
+               "harga_jual_text": tg.rp(b.sales_price) if b.sales_price is not None else None,
+               "harga_beli_text": tg.rp(b.purchase_price) if b.purchase_price is not None else None,
+               "satuan_text": _satuan_text(b), "dimensi_rinci": dimensi_rinci, "merek_rinci": BA.rinci_merek(b.merek),
                "kategori": b.kategori, "kategori_diisi_bawaan": bool(b.kategori) and not kat_awal,
                "kategori_text": (f"Kategori '{b.kategori}' diisi otomatis (kategori bawaan usaha)." if (b.kategori and not kat_awal) else None),
                "berlaku": berlaku, "peringatan": peringatan, "stok_awal_tanggal": sa["tanggal"].isoformat() if sa and sa["tanggal"] else None,
