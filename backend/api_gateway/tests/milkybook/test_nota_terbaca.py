@@ -31,6 +31,7 @@ async def _kartu(nota, model=None):
     model = model or ModelPalsu([panggil(("usul_faktur_v5", {**DRAF, "nota_terbaca": nota})), teks("Kartu siap.")])
     p = Putaran(Registri(semua()), model, AuditMemori())
     s = Sesi(sesi_id="s1", tenant_id="t", user_id="u")
+    s.lampiran, s.jenis_dokumen = [{"id": "lmp-1", "status": "staging", "nama": "nota.pdf", "jenis": "application/pdf"}], "nota_pembelian_barang"  # v5 wajib nota (8c2c4ade5)
     tok = aliran.pasang(aliran.Aliran())
     try:
         ev = await p.giliran(s, "catat nota ini", be, NYALA)
