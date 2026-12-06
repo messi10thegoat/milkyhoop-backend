@@ -46,6 +46,7 @@ async def _kartu(draf=DRAF, be=None):
     be = be or be_v5()
     p = Putaran(Registri(semua()), ModelPalsu([panggil(("usul_faktur_v5", draf)), teks("Kartu siap.")]), AuditMemori())
     s = Sesi(sesi_id="s1", tenant_id="t", user_id="u")
+    s.lampiran, s.jenis_dokumen = [{"id": "lmp-1", "status": "staging", "nama": "nota.pdf", "jenis": "application/pdf"}], "nota_pembelian_barang"  # v5 wajib nota (BUG-499 di agen)
     tok = aliran.pasang(aliran.Aliran())
     try:
         ev = await p.giliran(s, "catat nota ini", be, NYALA)
@@ -241,6 +242,7 @@ async def test_ubah_obrolan_sama_dengan_panel():
     p2 = Putaran(Registri(semua()), ModelPalsu([panggil(("usul_faktur_v5", DRAF)), teks("Kartu siap."),
                                                panggil(("ubah_draf", {"ubah": ubah})), teks("Harga krah 126 ribu.")]), AuditMemori())
     s2 = Sesi(sesi_id="s2", tenant_id="t", user_id="u")
+    s2.lampiran, s2.jenis_dokumen = [{"id": "lmp-1", "status": "staging", "nama": "nota.pdf", "jenis": "application/pdf"}], "nota_pembelian_barang"  # v5 wajib nota (BUG-499 di agen)
     tok = aliran.pasang(aliran.Aliran())
     try:
         await p2.giliran(s2, "catat nota ini", be2, NYALA)
@@ -396,3 +398,36 @@ def test_badan_v5_pemasok_baru_kirim_vendor_name_tanpa_id():
     assert b["vendor_name"] == "UJI TOKO ASAP" and "vendor_id" not in b
     b2 = badan_v5({"pemasok": {"vendor_id": VID, "nama": "knitto"}, "baris": []})
     assert b2["vendor_id"] == VID and "vendor_name" not in b2
+
+
+async def test_bug499_di_agen_usul_faktur_v5_tanpa_lampiran_tanpa_kartu_arahkan_unggah():
+    """MASTER 6 Des: teks tanpa dokumen -> agen; faktur pembelian TETAP hanya dari nota diunggah (kontrol merah: wajib_lampiran dilepas)."""
+    be = be_v5()
+    model = ModelPalsu([panggil(("usul_faktur_v5", DRAF)), teks("Silakan unggah nota.")])
+    p = Putaran(Registri(semua()), model, AuditMemori())
+    s = Sesi(sesi_id="s9", tenant_id="t", user_id="u")
+    tok = aliran.pasang(aliran.Aliran())
+    try:
+        ev = await p.giliran(s, "catat pembelian benang 10 kg dari toko UJI", be, NYALA)
+    finally:
+        aliran.lepas(tok)
+    assert not [e for e in ev if e.get("jenis") == "kartu"] and not s.kartu
+    hasil = [b for r in model.permintaan[1:] for m in r["messages"] if m["role"] == "user" and isinstance(m["content"], list)
+             for b in m["content"] if b.get("type") == "tool_result"]
+    assert hasil and "DIUNGGAH" in json.dumps(hasil, ensure_ascii=False)
+    assert not [c for c in be.panggilan if c["metode"] == "POST"]      # nol pratinjau/tulis
+
+
+async def test_bug499_usul_ulang_saat_kartu_lama_menunggu_tetap_boleh():
+    """Lampiran sudah diklaim kartu menunggu: model mengusulkan ulang (kartu lama BASI) -> TIDAK ditolak wajib_lampiran."""
+    be = be_v5()
+    p = Putaran(Registri(semua()), ModelPalsu([panggil(("usul_faktur_v5", DRAF)), teks("Kartu."), panggil(("usul_faktur_v5", DRAF)), teks("Kartu baru.")]), AuditMemori())
+    s = Sesi(sesi_id="s10", tenant_id="t", user_id="u")
+    s.lampiran, s.jenis_dokumen = [{"id": "lmp-1", "status": "staging", "nama": "nota.pdf", "jenis": "application/pdf"}], "nota_pembelian_barang"
+    tok = aliran.pasang(aliran.Aliran())
+    try:
+        await p.giliran(s, "catat nota ini", be, NYALA)
+        ev = await p.giliran(s, "usulkan ulang", be, NYALA)
+    finally:
+        aliran.lepas(tok)
+    assert [e for e in ev if e.get("jenis") == "kartu"]
