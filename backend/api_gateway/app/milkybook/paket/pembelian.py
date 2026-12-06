@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 from typing import Optional
 
@@ -286,7 +287,17 @@ def periksa_v5(p: dict) -> Optional[str]:
             return f"Baris {i + 1}: harga harus lebih dari 0 atau dikosongkan."
     if p.get("pajak") == "ppn11" and not p.get("tax_code_id"):
         return "Pajak PPN: isi tax_code_id dari opsi_pajak (masukan)."
+    # MASTER tahap 3 (PSAK 14, biaya dapat diatribusikan): pada resi/tagihan EKSPEDISI (ada baris jasa_angkut) biaya admin/packing/
+    # asuransi/kemas = bagian ongkos angkut -> jasa_angkut, bukan jasa umum. Model diminta mengulang (pagar, bukan tebakan diam-diam).
+    if any(b.get("dicatat_sebagai") == "jasa_angkut" for b in baris):
+        for i, b in enumerate(baris):
+            if not b.get("product_id") and b.get("dicatat_sebagai") == "jasa" and _BIAYA_RESI.search(str(b.get("nama") or "")):
+                return (f"Baris {i + 1} ({b.get('nama')}) pada resi ekspedisi adalah bagian ongkos angkut pembelian (PSAK 14): "
+                        "isi dicatat_sebagai jasa_angkut.")
     return None
+
+
+_BIAYA_RESI = re.compile(r"admin|packing|pengemas|kemas|asuransi|handling|surcharge|biaya\s+resi", re.I)
 
 
 def badan_v5(p: dict) -> dict:

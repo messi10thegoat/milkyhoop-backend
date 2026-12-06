@@ -84,3 +84,16 @@ class _Pel:
 async def test_akun_angkut_dari_default_accounts():
     assert await PB.akun_angkut(_Pel({"default_freight_in_account_id": "a1"})) == "a1"
     assert await PB.akun_angkut(_Pel({})) is None
+
+
+def test_admin_resi_ekspedisi_wajib_jasa_angkut():
+    p = {"pemasok": {"nama": "ABN"}, "jatuh_tempo": "2026-12-19",
+         "baris": [{"nama": "Ongkos kirim 18 kg", "qty": 18, "harga": 59541, "dicatat_sebagai": "jasa_angkut"},
+                   {"nama": "Biaya admin", "qty": 1, "harga": 20000, "dicatat_sebagai": "jasa"}]}
+    assert "jasa_angkut" in PB.periksa_v5(p) and "PSAK 14" in PB.periksa_v5(p)
+    p["baris"][1]["dicatat_sebagai"] = "jasa_angkut"
+    assert PB.periksa_v5(p) is None
+    # dokumen tanpa ongkos angkut: admin jasa biasa tetap sah
+    q = {"pemasok": {"nama": "Notaris"}, "jatuh_tempo": "2026-12-19",
+         "baris": [{"nama": "Biaya admin akta", "qty": 1, "harga": 50000, "dicatat_sebagai": "jasa"}]}
+    assert PB.periksa_v5(q) is None
