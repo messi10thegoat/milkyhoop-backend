@@ -858,7 +858,7 @@ async def reverse_journal(
                 )
                 # T2 (7 Nov): diperiksa ULANG sesudah lock -- dua "Balik" bersamaan dulu menabrak idx_je_single_reversal (500)
                 kini = await conn.fetchrow(
-                    """SELECT je.status, je.reversed_by_id, je.reversal_of_id, je.source_type, rb.journal_number AS nomor_pembalik
+                    """SELECT je.status, je.journal_number, je.reversed_by_id, je.reversal_of_id, je.source_type, rb.journal_number AS nomor_pembalik
                        FROM journal_entries je LEFT JOIN journal_entries rb ON rb.id = je.reversed_by_id AND rb.tenant_id = je.tenant_id
                        WHERE je.id = $1 AND je.tenant_id = $2 FOR UPDATE OF je""", journal_id, ctx["tenant_id"])
                 alasan = JD.alasan_tak_bisa_balik({**dict(kini), "dokumen_asal": asal})

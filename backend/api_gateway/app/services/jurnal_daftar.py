@@ -166,6 +166,8 @@ def alasan_tak_bisa_balik(b: dict) -> Optional[str]:
     if b.get("reversal_of_id"):
         return "Jurnal ini sendiri adalah pembalikan; pembalikan atas pembalikan tidak diizinkan (Law 26)."
     st = b.get("source_type") or ""
+    if st == "RECONCILIATION_ADJUSTMENT" and str(b.get("journal_number") or "").startswith("REK-"):
+        return "Jurnal penyesuaian rekonsiliasi — koreksi lewat mutasi Kas & Bank yang berlawanan."  # pembalik umum = mutasi bank yatim
     if st not in REVERSAL_ALLOWLIST:
         sebutan, tindakan = sebutan_dan_tindakan(st)
         nomor = (b.get("dokumen_asal") or {}).get("nomor")

@@ -27,7 +27,7 @@ Endpoints:
 - POST /sessions/:id/complete - Complete reconciliation session
 """
 
-from fastapi import APIRouter, HTTPException, Request, Query, UploadFile, File, Form
+from fastapi import Response, APIRouter, HTTPException, Request, Query, UploadFile, File, Form
 from pydantic import BaseModel
 from typing import Optional, Literal
 from uuid import UUID
@@ -44,6 +44,9 @@ from ..services import kasbank_rekon_laporan as KRL
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services import saldo_rekening as SR
 from ..services import rekon_selisih as RS
+from ..services import rekon_penyesuaian as RP
+from ..services import idem_buat
+from ..services.galat_berkode import GalatBerkode
 
 
 def _sen(nilai) -> Decimal:
@@ -330,7 +333,7 @@ async def list_sessions(
 
 
 @router.post("/sessions", response_model=SessionCreateResponse)
-async def create_session(request: Request, body: CreateSessionRequest):
+async def create_session(request: Request, body: CreateSessionRequest, response: Response = None):
     """Start a new reconciliation session."""
     try:
         ctx = get_user_context(request)
@@ -352,59 +355,70 @@ async def create_session(request: Request, body: CreateSessionRequest):
             if not account["is_active"]:
                 raise HTTPException(status_code=400, detail="Bank account is inactive")
 
-            # Check no in-progress session exists
-            existing = await conn.fetchval(
-                """
-                SELECT id FROM reconciliation_sessions
-                WHERE account_id = $1 AND tenant_id = $2 AND status = 'in_progress'
-                """,
-                UUID(body.account_id),
-                ctx["tenant_id"],
-            )
-
-            if existing:
-                raise HTTPException(
-                    status_code=400,
-                    detail="An in-progress reconciliation session already exists for this account",
-                )
-
-            # Create session
-            session_id = uuid.uuid4()
-            now = datetime.utcnow()
-
-            await conn.execute(
-                """
-                INSERT INTO reconciliation_sessions (
-                    id, tenant_id, account_id, statement_date,
-                    statement_start_date, statement_end_date,
-                    statement_beginning_balance, statement_ending_balance,
-                    status, created_by, created_at, updated_at
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
-                """,
-                session_id,
-                ctx["tenant_id"],
-                UUID(body.account_id),
-                body.statement_date,
-                body.statement_start_date,
-                body.statement_end_date,
-                body.statement_beginning_balance,
-                body.statement_ending_balance,
-                "in_progress",
-                ctx["user_id"],
-                now,
-            )
-
-            return {
-                "id": str(session_id),
-                "status": "in_progress",
-                "created_at": now.isoformat(),
-            }
+            async with conn.transaction():
+                return await _buat_sesi(conn, request, response, ctx, body)
 
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Error creating session: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to create session")
+
+
+async def _buat_sesi(conn, request, response, ctx, body):
+    kp, sidik, lama = await idem_buat.mulai_aksi(conn, ctx, idem_buat.kunci_dari(request), "REKON_SESI", body.account_id,
+                                                 lambda: body.model_dump(mode="json"), response)
+    if lama is not None:
+        return lama
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"RECON_SESSION:{ctx['tenant_id']}:{body.account_id}")
+
+    # Check no in-progress session exists
+    existing = await conn.fetchval(
+        """
+        SELECT id FROM reconciliation_sessions
+        WHERE account_id = $1 AND tenant_id = $2 AND status = 'in_progress'
+        """,
+        UUID(body.account_id),
+        ctx["tenant_id"],
+    )
+
+    if existing:
+        raise HTTPException(
+            status_code=400,
+            detail="An in-progress reconciliation session already exists for this account",
+        )
+
+    # Create session
+    session_id = uuid.uuid4()
+    now = datetime.utcnow()
+
+    await conn.execute(
+        """
+        INSERT INTO reconciliation_sessions (
+            id, tenant_id, account_id, statement_date,
+            statement_start_date, statement_end_date,
+            statement_beginning_balance, statement_ending_balance,
+            status, created_by, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+        """,
+        session_id,
+        ctx["tenant_id"],
+        UUID(body.account_id),
+        body.statement_date,
+        body.statement_start_date,
+        body.statement_end_date,
+        body.statement_beginning_balance,
+        body.statement_ending_balance,
+        "in_progress",
+        ctx["user_id"],
+        now,
+    )
+
+    return await idem_buat.simpan(conn, ctx, kp, sidik, "REKON_SESI", {
+        "id": str(session_id),
+        "status": "in_progress",
+        "created_at": now.isoformat(),
+    }, session_id)
 
 
 @router.get("/sessions/{session_id}", response_model=SessionDetailResponse)
@@ -453,6 +467,7 @@ async def get_session(request: Request, session_id: UUID):
             # Selisih = SATU rumus (services/rekon_selisih) dari baris tercocok BERTANDA -> can_complete = penentu /complete
             _tercocok, _sel = (await RS.selisih_sesi(conn, ctx["tenant_id"], [row]))[row["id"]]
             _st = RS.status_selesai(_sel)
+            _boleh = await RP.aktif(conn, ctx["tenant_id"])
             _stc = RS.saldo_tercocok(row["statement_beginning_balance"], _tercocok)
 
             # Saldo buku = SATU definisi dgn /bank-accounts (jurnal efektif + tenant eksplisit, Law 16); Decimal sampai sen
@@ -482,6 +497,7 @@ async def get_session(request: Request, session_id: UUID):
                     "saldo_tercocok": None if _stc is None else float(_stc),
                     "saldo_tercocok_text": None if _stc is None else uang_text(_stc),
                     **_st,
+                    "boleh_penyesuaian": _boleh,
                     "ledger_balance": float(ledger_balance),
                     "ledger_balance_text": uang_text(ledger_balance),
                     "statistics": {
@@ -2458,6 +2474,27 @@ def blok_selesai(selisih, penyesuaian) -> Optional[dict]:
     return None if st["can_complete"] else {"code": st["blocked_code"], "message": st["blocked_message"]}
 
 
+SQL_SESI_KUNCI = """SELECT id, status, account_id, statement_beginning_balance, statement_ending_balance, statement_end_date
+FROM reconciliation_sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE"""
+
+
+@router.post("/sessions/{session_id}/complete/preview")
+async def preview_complete_session(request: Request, session_id: UUID, body: CompleteSessionRequest):
+    """Tinjau penyesuaian selisih (flag rekon_penyesuaian_v1): selisih, penghalang, baris jurnal dari penentu yang SAMA dengan /complete. Baca saja."""
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            if not await RP.aktif(conn, ctx["tenant_id"]):
+                raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Penyesuaian selisih rekonsiliasi belum diaktifkan untuk usaha ini.")
+            sesi = await conn.fetchrow(SQL_SESI_KUNCI.replace(" FOR UPDATE", ""), session_id, ctx["tenant_id"])
+            if not sesi:
+                raise HTTPException(status_code=404, detail="Session not found")
+            if sesi["status"] != "in_progress":
+                raise HTTPException(status_code=400, detail="Can only complete in-progress sessions")
+            return {"success": True, "data": RP.tampil(await RP.rencana(conn, ctx["tenant_id"], sesi, body.adjustments))}
+
+
 @router.post("/sessions/{session_id}/complete", response_model=CompleteResponse)
 async def complete_session(
     request: Request,
@@ -2505,11 +2542,13 @@ async def complete_session(
             # selisih DIHITUNG ULANG (kolom difference bisa NULL/basi bila statistik sesi tak pernah diperbarui): rekening koran akhir vs
             # (awal + Σ baris tercocok) DAN rumus statistik lama (akhir - Σ tercocok); salah satu != 0 -> blok
             # SATU rumus selisih (services/rekon_selisih) = penentu yang SAMA dengan can_complete di respons sesi
-            tercocok = await conn.fetchval(RS.SQL_TERCOCOK_BERTANDA, session_id, ctx["tenant_id"])
-            tolak = blok_selesai(RS.hitung(session["statement_beginning_balance"], session["statement_ending_balance"], tercocok),
-                                 body.adjustments)
-            if tolak:
-                raise HTTPException(status_code=409, detail=tolak)
+            boleh = bool(body.adjustments) and await RP.aktif(conn, ctx["tenant_id"])  # flag rekon_penyesuaian_v1
+            if not boleh:
+                tercocok = await conn.fetchval(RS.SQL_TERCOCOK_BERTANDA, session_id, ctx["tenant_id"])
+                tolak = blok_selesai(RS.hitung(session["statement_beginning_balance"], session["statement_ending_balance"], tercocok),
+                                     body.adjustments)
+                if tolak:
+                    raise HTTPException(status_code=409, detail=tolak)
 
             async with conn.transaction():
                 # Law 13: Advisory lock on session completion
@@ -2519,6 +2558,15 @@ async def complete_session(
                 )
 
                 now = datetime.utcnow()
+                rp = None
+                if boleh:  # diukur SESUDAH kunci + baris sesi terkunci: dua "Selesai" bersamaan tak menulis dua jurnal
+                    sesi = await conn.fetchrow(SQL_SESI_KUNCI, session_id, ctx["tenant_id"])
+                    if sesi["status"] != "in_progress":
+                        raise HTTPException(status_code=400, detail="Can only complete in-progress sessions")
+                    rp = await RP.rencana(conn, ctx["tenant_id"], sesi, body.adjustments)
+                    if rp["blocks"]:
+                        raise HTTPException(status_code=409, detail=rp["blocks"][0])
+                    await RP.tulis(conn, ctx, sesi, rp)
 
                 # Mark all matched transactions as reconciled
                 await conn.execute(
@@ -2566,12 +2614,12 @@ async def complete_session(
                     completed_at=now.isoformat(),
                     final_stats=FinalStats(
                         total_matched=matched_count or 0,
-                        total_adjustments=0,
-                        opening_difference=0,
+                        total_adjustments=len(rp["butir"]) if rp else 0,
+                        opening_difference=float(rp["selisih"]) if rp else 0,
                         closing_difference=0,
                         final_difference=0,
                     ),
-                    journal_entries_created=0,  # REKON-LAMA-PAGAR: rekonsiliasi tak pernah menulis jurnal
+                    journal_entries_created=1 if rp else 0,  # tanpa flag/penyesuaian: rekonsiliasi tak menulis jurnal
                 )
 
     except HTTPException:

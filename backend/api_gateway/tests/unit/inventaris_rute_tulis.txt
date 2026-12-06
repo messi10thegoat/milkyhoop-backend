@@ -285,6 +285,7 @@ POST /api/bank-reconciliation/sessions/{session_id}/agentic-reconcile
 POST /api/bank-reconciliation/sessions/{session_id}/auto-match
 POST /api/bank-reconciliation/sessions/{session_id}/cancel
 POST /api/bank-reconciliation/sessions/{session_id}/complete
+POST /api/bank-reconciliation/sessions/{session_id}/complete/preview
 POST /api/bank-reconciliation/sessions/{session_id}/import
 POST /api/bank-reconciliation/sessions/{session_id}/match
 POST /api/bank-transactions/{transaction_id}/void

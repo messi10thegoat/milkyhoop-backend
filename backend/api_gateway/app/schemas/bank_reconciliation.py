@@ -313,6 +313,7 @@ class SessionDetail(BaseModel):
     ledger_balance: Optional[float] = None  # saldo buku jurnal efektif sampai sen (= /bank-accounts)
     ledger_balance_text: Optional[str] = None
     cleared_balance_signed: Optional[float] = None  # Σ baris tercocok bertanda (kredit +, debit −)
+    boleh_penyesuaian: bool = False  # flag rekon_penyesuaian_v1: FE boleh menawarkan penyesuaian selisih (pratinjau POST .../complete/preview)
     can_complete: bool = False  # penentu SAMA dgn POST /complete (services/rekon_selisih)
     blocked_code: Optional[str] = None
     blocked_message: Optional[str] = None

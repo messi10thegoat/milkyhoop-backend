@@ -14,10 +14,16 @@ SQL_TERCOCOK_BERTANDA = """SELECT COALESCE(SUM(CASE WHEN l.type = 'credit' THEN 
                            WHERE l.session_id = $1 AND s.tenant_id = $2"""
 
 
-SQL_TERCOCOK_BANYAK = """SELECT l.session_id, COALESCE(SUM(CASE WHEN l.type = 'credit' THEN l.amount ELSE -l.amount END)
-                                    FILTER (WHERE l.match_status = 'matched'), 0) AS tercocok
-                         FROM bank_statement_lines_v2 l JOIN reconciliation_sessions s ON s.id = l.session_id
-                         WHERE l.session_id = ANY($1::uuid[]) AND s.tenant_id = $2 GROUP BY l.session_id"""
+# + butir penyesuaian rekonsiliasi (jurnal REK-… terbit, services/rekon_penyesuaian) supaya sesi yang diselesaikan dengan penyesuaian tetap selisih 0
+SQL_TERCOCOK_BANYAK = """SELECT x.session_id, COALESCE(SUM(x.v), 0) AS tercocok FROM (
+    SELECT l.session_id, CASE WHEN l.type = 'credit' THEN l.amount ELSE -l.amount END AS v
+    FROM bank_statement_lines_v2 l JOIN reconciliation_sessions s ON s.id = l.session_id
+    WHERE l.session_id = ANY($1::uuid[]) AND s.tenant_id = $2 AND l.match_status = 'matched'
+    UNION ALL
+    SELECT ra.session_id, ra.amount FROM reconciliation_adjustments ra
+    JOIN journal_entries je ON je.id = ra.journal_entry_id AND je.tenant_id = ra.tenant_id
+    WHERE ra.session_id = ANY($1::uuid[]) AND ra.tenant_id = $2 AND je.status = 'POSTED' AND je.journal_number LIKE 'REK-%'
+) x GROUP BY x.session_id"""
 
 
 async def selisih_sesi(conn, tid: str, rows) -> dict:
