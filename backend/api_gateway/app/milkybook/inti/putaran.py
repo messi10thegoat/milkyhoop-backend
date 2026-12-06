@@ -111,10 +111,10 @@ JENIS_DOKUMEN_INTI = ("struk_biaya", "faktur_penjualan_sendiri", "identitas", "p
 NAMA_TOOL_JENIS = "jenis_dokumen"
 
 
-def tool_jenis_dokumen(jenis_paket) -> dict:
+def tool_jenis_dokumen(jenis_paket, petunjuk: Optional[str] = None) -> dict:
     return {
         "name": NAMA_TOOL_JENIS,
-        "description": ("WAJIB dipanggil SEKALI sebelum mengusulkan kartu tulis apa pun untuk dokumen terlampir: pilih jenis dokumen "
+        "description": petunjuk or ("WAJIB dipanggil SEKALI sebelum mengusulkan kartu tulis apa pun untuk dokumen terlampir: pilih jenis dokumen "
                         "seperti yang benar-benar terlihat. Nota/faktur vendor berisi BARANG yang dibeli untuk usaha = nota_pembelian_barang. "
                         "Struk BBM/parkir/tol/listrik/pulsa/makan/ongkir saja = struk_biaya. Faktur penjualan milik usaha sendiri, KTP, "
                         "chat pesanan pelanggan, atau berkas tak terbaca = jenis masing-masing. Tidak menulis apa pun."),
@@ -191,6 +191,8 @@ class Sesi:
     sesi_id: str
     tenant_id: str
     user_id: str
+    # flag tenant giliran berjalan (TIDAK disimpan; diisi _putar). None = tak diketahui (tes/alat) -> varian paket mati.
+    fitur_giliran: Optional[Any] = field(default=None, repr=False)
     messages: List[dict] = field(default_factory=list)
     kartu: Dict[str, Kartu] = field(default_factory=dict)
     sumber_angka: List[Any] = field(default_factory=list)
@@ -920,7 +922,9 @@ class Putaran:
     async def _putar(self, sesi: Sesi, pelaksana: Pelaksana, izin_fn: IzinFn, sesudah_setuju: bool = False,
                      biaya_awal: Optional[float] = None) -> List[dict]:
         tools_semua = [t for t in await self.registri.tools_untuk(izin_fn, self.gap_mendarat) if t.tampil_ke_model]
-        system, system_baca, prompt_hash = self._system_untuk(getattr(izin_fn, "fitur", None))
+        fitur = getattr(izin_fn, "fitur", None)
+        sesi.fitur_giliran = fitur
+        system, system_baca, prompt_hash = self._system_untuk(fitur)
         peristiwa: List[dict] = aliran.Peristiwa()  # #10: anggota baru ikut dipancarkan ke pendengar aktif
         sudah_dikoreksi = False
         menulis_di_giliran = False
@@ -932,7 +936,7 @@ class Putaran:
             if not baca and self._kartu_draf(sesi) is not None:
                 api.append(TOOL_UBAH_DRAF)
             if not baca and _ada_staging(sesi):
-                api.append(tool_jenis_dokumen(self.registri.jenis_berkas_semua()))
+                api.append(tool_jenis_dokumen(self.registri.jenis_berkas_semua(fitur), self.registri.petunjuk_jenis(fitur)))
             return {t.nama: t for t in tl}, api
 
         baca = self.pemanggil_baca is not None and not sesi.mode_tulis and bool(self.saklar_baca())
@@ -1172,7 +1176,7 @@ class Putaran:
         if not sesi.jenis_dokumen:
             return ("Tidak ada kartu: panggil jenis_dokumen dulu untuk dokumen terlampir, lalu ulangi langkah ini "
                     "bila jenisnya memang untuk dicatat di sini.")
-        if sesi.jenis_dokumen not in pk.jenis_berkas:
+        if sesi.jenis_dokumen not in pk.jenis_untuk(sesi.fitur_giliran):
             return (f"Tidak ada kartu: dokumen terlampir berjenis {sesi.jenis_dokumen}, bukan dokumen untuk dicatat di sini. "
                     "Jangan usulkan kartu tulis apa pun untuk dokumen ini; jelaskan singkat dan jujur ke pengguna.")
         return None
@@ -1206,7 +1210,7 @@ class Putaran:
             return json.dumps(hasil), False, write_dipakai
         if c.nama == NAMA_TOOL_JENIS:
             jenis = (c.masukan or {}).get("jenis")
-            if jenis not in (*self.registri.jenis_berkas_semua(), *JENIS_DOKUMEN_INTI):
+            if jenis not in (*self.registri.jenis_berkas_semua(sesi.fitur_giliran), *JENIS_DOKUMEN_INTI):
                 return "Masukan tidak sah: jenis di luar pilihan.", True, write_dipakai
             sesi.jenis_dokumen = jenis
             await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=NAMA_TOOL_JENIS, kelas="INTI",

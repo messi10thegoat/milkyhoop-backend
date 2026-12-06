@@ -553,7 +553,27 @@ TERIMA_BERKAS = {"teks_bawaan": "Catat pembelian dari dokumen ini.",
                  "rute_izin": ("POST", "/api/bills/v2")}
 
 
+# Pembelian GENERIK (pemilik LANGSUNG 6 Des via MASTER; flag gelap milkybook_jasa_v1): semua dokumen pembelian ber-vendor (nota, kwitansi,
+# faktur, resi ekspedisi/kargo, tagihan listrik/sewa) = dokumen_pembelian -> faktur pembelian DRAF; klasifikasi PER BARIS (barang/jasa).
+FLAG_JASA = "milkybook_jasa_v1"
+PETUNJUK_JENIS_GENERIK = (
+    "WAJIB dipanggil SEKALI sebelum mengusulkan kartu tulis apa pun untuk dokumen terlampir: pilih jenis dokumen seperti yang benar-benar "
+    "terlihat. Dokumen TAGIHAN dari vendor/pemasok — nota barang, kwitansi jasa, faktur, resi ekspedisi/kargo, tagihan listrik/air/internet/"
+    "sewa — baik barang maupun JASA = dokumen_pembelian (dicatat sebagai faktur pembelian draf; utang ke vendor). Struk yang sudah LUNAS "
+    "dibayar tunai tanpa vendor tetap (BBM, parkir, tol, makan) = struk_biaya. Faktur penjualan milik usaha sendiri, KTP, chat pesanan "
+    "pelanggan, atau berkas tak terbaca = jenis masing-masing. Ragu tagihan atau struk lunas: pilih dokumen_pembelian lalu tanyakan satu "
+    "pertanyaan. Tidak menulis apa pun.")
+_BERKAS_PENGETAHUAN_JASA = os.path.join(os.path.dirname(__file__), "..", "pengetahuan", "pembelian_generik.md")
+
+
+def _varian_jasa() -> dict:
+    with open(_BERKAS_PENGETAHUAN_JASA, encoding="utf-8") as f:
+        return {"flag": FLAG_JASA, "jenis_berkas": frozenset({"dokumen_pembelian"}), "pengetahuan": f.read(),
+                "petunjuk_jenis": PETUNJUK_JENIS_GENERIK}
+
+
 def paket() -> Paket:
     with open(_BERKAS_PENGETAHUAN, encoding="utf-8") as f:
         return Paket("pembelian", TOOLS, f.read(), flag=FLAG, rute_flag=frozenset(RUTE_FLAG), terima_berkas=TERIMA_BERKAS, jenis_berkas=frozenset({"nota_pembelian_barang"}),
+                     varian=(_varian_jasa(),),
                      izin_modul=("purchase_invoice", "C"))

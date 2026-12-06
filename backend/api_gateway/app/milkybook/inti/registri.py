@@ -174,6 +174,17 @@ class Paket:
     # Tahap 2 BUG-492/501 (GO MASTER 2 Des): jenis dokumen yang SAH untuk tool WRITE paket ini selama sesi memegang berkas staging.
     # Paket penerima berkas WAJIB mengisi; penjaga inti menolak WRITE bila jenis_dokumen belum dipanggil / jenis di luar himpunan ini.
     jenis_berkas: frozenset = frozenset()
+    # Varian per flag tenant (pembelian generik 6 Des, flag gelap): tuple dict {"flag", "jenis_berkas" (frozenset tambahan),
+    # "pengetahuan" (teks tambahan), "petunjuk_jenis" (pengganti uraian tool jenis_dokumen)}. Flag absen = paket persis lama.
+    varian: tuple = ()
+
+    def varian_aktif(self, fitur: Optional[Iterable[str]]) -> list:
+        f = set(fitur or ())
+        return [v for v in self.varian if v.get("flag") in f]
+
+    def jenis_untuk(self, fitur: Optional[Iterable[str]]) -> frozenset:
+        """jenis_berkas paket + tambahan varian yang flag-nya nyala."""
+        return self.jenis_berkas.union(*[frozenset(v.get("jenis_berkas") or ()) for v in self.varian_aktif(fitur)])
 
     def __post_init__(self):
         nama = [t.nama for t in self.tools]
@@ -258,7 +269,11 @@ class Registri:
         return [p for p in self.paket if p.flag is None or p.flag in f]
 
     def pengetahuan(self, fitur: Optional[Iterable[str]] = None) -> str:
-        return "\n\n".join(p.pengetahuan for p in self.aktif(fitur) if p.pengetahuan)
+        bagian = []
+        for p in self.aktif(fitur):
+            bagian += [p.pengetahuan] if p.pengetahuan else []
+            bagian += [v["pengetahuan"] for v in p.varian_aktif(fitur) if v.get("pengetahuan")]
+        return "\n\n".join(bagian)
 
     def rute_mati(self, fitur: Iterable[str]) -> set:
         """Rute tulis paket yang flag-nya absen."""
@@ -269,9 +284,13 @@ class Registri:
         """Paket pemilik tool (None = tool inti / tak dikenal)."""
         return next((p for p in self.paket if any(t.nama == nama for t in p.tools)), None)
 
-    def jenis_berkas_semua(self) -> List[str]:
-        """Gabungan jenis_berkas semua paket (urut, tanpa ganda) — enum tool jenis_dokumen."""
-        return sorted({j for p in self.paket for j in p.jenis_berkas})
+    def jenis_berkas_semua(self, fitur: Optional[Iterable[str]] = None) -> List[str]:
+        """Gabungan jenis_berkas semua paket (+ varian yang flag-nya nyala) (urut, tanpa ganda) — enum tool jenis_dokumen."""
+        return sorted({j for p in self.paket for j in p.jenis_untuk(fitur)})
+
+    def petunjuk_jenis(self, fitur: Optional[Iterable[str]] = None) -> Optional[str]:
+        """Uraian tool jenis_dokumen dari varian aktif (pertama); None = uraian bawaan inti."""
+        return next((v["petunjuk_jenis"] for p in self.aktif(fitur) for v in p.varian_aktif(fitur) if v.get("petunjuk_jenis")), None)
 
     def penerima_berkas(self, fitur: Iterable[str]) -> Optional[Paket]:
         """Paket aktif pertama yang menerima lampiran berkas (urutan paket tetap); None = pesan-dokumen mati."""
