@@ -52,4 +52,4 @@ def test_seed_menyalakan_is_cash_akun_tertaut():
     c = _Conn()
     asyncio.run(seed_rekening_awal(c, "t1", "00000000-0000-0000-0000-000000000001"))
     kas = [a for s, a in c.sql if "is_cash = true" in s]
-    assert kas == [("t1", "coa-1-10100"), ("t1", "coa-1-10200")]
+    assert kas == [("t1",), ("t1", "coa-1-10100"), ("t1", "coa-1-10200")]  # V532: Kas Kecil (by kode+nama) lebih dulu

@@ -70,7 +70,7 @@ def test_rekening_awal_kas_default_dan_bank():
     assert (kas[3], bank[3]) == ("cash", "bank") and (kas[4], bank[4]) == (True, False)   # hanya Kas default (putusan MASTER)
     assert kas[5] == bank[5] == UID
     assert all(a[0] == "t-baru" for _, a in k.sql)            # CoA dicari bertenant
-    assert [a for _, a in k.kas] == [("t-baru", k.coa["1-10100"]), ("t-baru", k.coa["1-10200"])]   # akun tertaut = kas (is_cash)
+    assert [a for _, a in k.kas] == [("t-baru",), ("t-baru", k.coa["1-10100"]), ("t-baru", k.coa["1-10200"])]   # V532 Kas Kecil + akun tertaut = kas (is_cash)
     assert all("is_cash = true" in q and "tenant_id = $1" in q and not re.search(r"journal", q, re.I) for q, _ in k.kas)
 
 
