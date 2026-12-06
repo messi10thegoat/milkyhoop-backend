@@ -119,6 +119,22 @@ class GudangMinio:
         await get_storage_service().delete_file(path)
 
 
+PRATINJAU_PX = 480
+
+
+def thumbnail(isi: bytes) -> bytes:
+    """Gambar -> JPEG <= 480 px sisi terpanjang (orientasi EXIF dihormati). Isi tak pernah dicatat."""
+    import io
+
+    from PIL import Image, ImageOps
+    with Image.open(io.BytesIO(isi)) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        im.thumbnail((PRATINJAU_PX, PRATINJAU_PX))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=80, optimize=True)
+        return out.getvalue()
+
+
 async def simpan_ke_sesi(gudang: Gudang, sesi, daftar: List[dict]) -> List[dict]:
     """Simpan berkas ke gudang + catat METADATA di sesi (tanpa isi). -> metadata yang ditambahkan."""
     meta = []
@@ -127,6 +143,14 @@ async def simpan_ke_sesi(gudang: Gudang, sesi, daftar: List[dict]) -> List[dict]
         path = await gudang.simpan(sesi.tenant_id, sesi.sesi_id, id_, b["jenis"], b["isi"])
         m = {"id": id_, "nama": b["nama"], "jenis": b["jenis"], "ukuran": b["ukuran"], "sha256": b["sha256"],
              "path": path, "status": "staging"}
+        # pratinjau riwayat ala Claude web (pemilik LANGSUNG 6 Des): GAMBAR -> thumbnail kecil TERPISAH dari staging (staging dihapus saat
+        # terpasang; pratinjau ikut umur percakapan). Gagal = tanpa pratinjau (FE kartu berkas), tak pernah memblok pesan.
+        if b["jenis"].startswith("image/"):
+            try:
+                kecil = await asyncio.to_thread(thumbnail, b["isi"])
+                m["pratinjau"] = await gudang.simpan(sesi.tenant_id, sesi.sesi_id, id_ + "-pratinjau", "image/jpeg", kecil)
+            except Exception:  # noqa: BLE001
+                pass
         sesi.lampiran.append(m)
         meta.append(m)
     return meta

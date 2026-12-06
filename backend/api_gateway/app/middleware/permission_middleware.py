@@ -34,6 +34,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     # F (PEMILIK LANGSUNG 1 Des, tabel 14 peran): unggah dokumen = izin MODUL TUJUAN paket penerima berkas (pembelian = Faktur Pembelian C).
     (r"^/api/milkybook/sesi/[^/]+/pesan-dokumen$", ["POST"], "purchase_invoice", "C"),
     (r"^/api/milkybook/sesi/[^/]+$", ["GET"], "quote", "R"),  # #7 pulihkan percakapan (READ-authz: GET tak terpetakan = tertutup)
+    (r"^/api/milkybook/sesi/[^/]+/lampiran/[^/]+/pratinjau$", ["GET"], "quote", "R"),  # thumbnail riwayat = izin pulihkan (salin)
     (r"^/api/milkybook/sesi/[^/]+/antre/[^/]+$", ["DELETE"], "quote", "R"),  # #10 Esc: batalkan pesan antre (izin = pesan)
     (r"^/api/milkybook/sesi/[^/]+/berhenti$", ["POST"], "quote", "R"),  # tombol stop (izin = pesan)
     (r"^/api/milkybook/sesi$", ["GET"], "quote", "R"),  # daftar percakapan
@@ -1428,6 +1429,7 @@ MILKYBOOK_ATAU: Tuple[Tuple[str, str], ...] = (("quote", "R"), ("purchase_invoic
 ROUTE_PERMISSIONS_ATAU: List[Tuple[str, List[str], Tuple[Tuple[str, str], ...]]] = [
     (r"^/api/milkybook/(sesi|sesi/[^/]+/pesan|kartu/[^/]+/(setuju|tolak|ubah))$", ["POST"], MILKYBOOK_ATAU),
     (r"^/api/milkybook/sesi/[^/]+$", ["GET", "PATCH"], MILKYBOOK_ATAU),
+    (r"^/api/milkybook/sesi/[^/]+/lampiran/[^/]+/pratinjau$", ["GET"], MILKYBOOK_ATAU),
     (r"^/api/milkybook/sesi/[^/]+/antre/[^/]+$", ["DELETE"], MILKYBOOK_ATAU),
     (r"^/api/milkybook/sesi/[^/]+/berhenti$", ["POST"], MILKYBOOK_ATAU),
     (r"^/api/milkybook/sesi$", ["GET"], MILKYBOOK_ATAU),

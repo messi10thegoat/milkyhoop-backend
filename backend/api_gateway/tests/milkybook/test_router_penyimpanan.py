@@ -121,7 +121,7 @@ async def test_kunci_giliran_menolak_berbarengan(store_fn):
         pass
 
 
-def _app(store, flag=True, model=None, kembalikan_be=False):
+def _app(store, flag=True, model=None, kembalikan_be=False, gudang=None):
     model = model or ModelPalsu([teks("Halo.")])
     audit = AuditMemori()
     p = Putaran(registri(), model, audit, gap_mendarat=("G1",))
@@ -153,7 +153,8 @@ def _app(store, flag=True, model=None, kembalikan_be=False):
     import app.milkybook.inti.router as R
     R.PelaksanaASGI = PelaksanaUji
     app.include_router(buat_router(lambda: p, store, app_fn=lambda: app, izin_fn_untuk=lambda u: izin_semua,
-                                   flag_fn=flag_fn, hari_ini_fn=hari), prefix="/api/milkybook")
+                                   flag_fn=flag_fn, hari_ini_fn=hari, **({"gudang_fn": lambda: gudang} if gudang else {})),
+                       prefix="/api/milkybook")
     return (app, be) if kembalikan_be else (app, model)
 
 
@@ -215,7 +216,8 @@ def test_pasang_bisa_diimpor_tanpa_db_redis_dan_rute_lengkap():
                      ("/kesehatan-model", "GET"), ("/manifest", "GET"),
                      ("/pekerja/ack/{id_tugas}", "POST"), ("/pekerja/ambil", "POST"), ("/pekerja/detak", "POST"), ("/pekerja/hasil/{id_tugas}", "POST"), ("/sesi", "GET"), ("/sesi", "POST"), ("/sesi/{sesi_id}", "GET"), ("/sesi/{sesi_id}", "PATCH"),
                      ("/sesi/{sesi_id}/antre/{id_pesan}", "DELETE"),
-                     ("/sesi/{sesi_id}/berhenti", "POST"), ("/sesi/{sesi_id}/pesan", "POST"), ("/sesi/{sesi_id}/pesan-dokumen", "POST"),
+                     ("/sesi/{sesi_id}/berhenti", "POST"), ("/sesi/{sesi_id}/lampiran/{lampiran_id}/pratinjau", "GET"),
+                     ("/sesi/{sesi_id}/pesan", "POST"), ("/sesi/{sesi_id}/pesan-dokumen", "POST"),
                      ("/v2/barang", "GET"), ("/v2/biaya", "POST"), ("/v2/biaya/pratinjau", "GET"),
                      ("/v2/pelanggan", "GET"), ("/v2/penawaran", "POST"),
                      ("/v2/pengingat", "GET"), ("/v2/pengingat", "POST"), ("/v2/pengingat/{pid}/baca", "POST"),
@@ -393,3 +395,63 @@ async def test_kotak_masuk_kedua_penyimpanan(store_fn):
         await peg.perpanjang()
         assert await st.sibuk("t", "u", "s")
     assert not await st.sibuk("t", "u", "s")
+
+
+def _gambar(lebar=1600, tinggi=1200) -> bytes:
+    import io
+
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", (lebar, tinggi), (200, 120, 40)).save(out, "PNG")
+    return out.getvalue()
+
+
+async def test_simpan_ke_sesi_gambar_dapat_pratinjau_kecil_terpisah_pdf_tidak():
+    import io
+
+    from PIL import Image
+
+    from app.milkybook.inti import lampiran as L
+    g = L.GudangMemori()
+    s = await PenyimpananSesiMemori().buat("t1", "u1", konteks="", hari_ini=date(2026, 12, 6))
+    meta = await L.simpan_ke_sesi(g, s, [{"nama": "nota.png", "jenis": "image/png", "ukuran": 1, "sha256": "x", "isi": _gambar()},
+                                         {"nama": "nota.pdf", "jenis": "application/pdf", "ukuran": 1, "sha256": "y", "isi": b"%PDF-1.4"}])
+    img, pdf = meta
+    assert img["pratinjau"] != img["path"] and "pratinjau" not in pdf
+    with Image.open(io.BytesIO(g.isi[img["pratinjau"]])) as im:
+        assert im.format == "JPEG" and max(im.size) == L.PRATINJAU_PX
+    await g.hapus(img["path"])                         # staging dihapus saat terpasang -> pratinjau tetap ada
+    assert img["pratinjau"] in g.isi
+
+
+async def test_gambar_rusak_tanpa_pratinjau_tak_memblok():
+    from app.milkybook.inti import lampiran as L
+    s = await PenyimpananSesiMemori().buat("t1", "u1", konteks="", hari_ini=date(2026, 12, 6))
+    (m,) = await L.simpan_ke_sesi(L.GudangMemori(), s, [{"nama": "a.jpg", "jenis": "image/jpeg", "ukuran": 1, "sha256": "z", "isi": b"\xff\xd8\xffrusak"}])
+    assert "pratinjau" not in m and m["status"] == "staging"
+
+
+def test_rute_pratinjau_hanya_sesi_pemilik_404_selainnya():
+    from app.milkybook.inti import lampiran as L
+    store, g = PenyimpananSesiMemori(), L.GudangMemori()
+    app, _ = _app(store, gudang=g)
+    c = TestClient(app)
+    h = {"X-Uji-Tenant": "t1"}
+    sid = c.post("/api/milkybook/sesi", headers=h).json()["sesi_id"]
+    import asyncio
+
+    async def isi():
+        s = await store.ambil("t1", "u1", sid)
+        await L.simpan_ke_sesi(g, s, [{"nama": "nota.png", "jenis": "image/png", "ukuran": 1, "sha256": "x", "isi": _gambar(800, 600)},
+                                      {"nama": "nota.pdf", "jenis": "application/pdf", "ukuran": 1, "sha256": "y", "isi": b"%PDF-1.4"}])
+        await store.simpan(s)
+        return s.lampiran
+    img, pdf = asyncio.run(isi())
+    r = c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau", headers=h)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:3] == b"\xff\xd8\xff"
+    assert "private" in r.headers["cache-control"]
+    assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{pdf['id']}/pratinjau", headers=h).status_code == 404     # PDF: tanpa pratinjau
+    assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/asing/pratinjau", headers=h).status_code == 404
+    assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau", headers={"X-Uji-Tenant": "t2"}).status_code == 404
+    assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau", headers={**h, "X-Uji-User": "u2"}).status_code == 404
+    assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau").status_code == 401

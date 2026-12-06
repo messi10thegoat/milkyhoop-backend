@@ -24,7 +24,7 @@ import uuid
 from typing import Callable, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import aliran
@@ -302,6 +302,21 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
                 "sedang_bekerja": await penyimpanan.sibuk(t, u, sesi_id), "antre": await penyimpanan.antre_daftar(t, u, sesi_id),
                 "konteks": putaran_fn().meter(s)}
 
+    @r.get("/sesi/{sesi_id}/lampiran/{lampiran_id}/pratinjau")
+    async def pratinjau_lampiran(sesi_id: str, lampiran_id: str, request: Request):
+        """Thumbnail gambar lampiran untuk riwayat (ala Claude web). Ruang = sesi pengguna ini (tenant x pengguna); selain itu 404.
+        Server-side (nol URL gudang ke klien, BUG-478)."""
+        user = await _pengguna(request)
+        s = await _sesi(user, sesi_id)
+        x = next((a for a in s.lampiran if a.get("id") == lampiran_id and a.get("pratinjau")), None)
+        if x is None:
+            raise HTTPException(404, "Tidak ditemukan")
+        try:
+            isi = await gudang_fn().ambil(x["pratinjau"])
+        except Exception:  # noqa: BLE001
+            raise HTTPException(404, "Tidak ditemukan")
+        return Response(content=isi, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
     @r.post("/sesi/{sesi_id}/pesan")
     async def pesan(sesi_id: str, body: PesanMasuk, request: Request):
         user = await _pengguna(request)
@@ -459,6 +474,8 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
 
         async def kerja(s):
             meta = await LAMP.simpan_ke_sesi(gudang, s, daftar)
+            masuk["lampiran"] = [{"id": m["id"], "nama": m["nama"], "jenis": m["jenis"], "pratinjau": bool(m.get("pratinjau"))}
+                                 for m in meta]  # riwayat: FE meminta thumbnail lewat GET .../lampiran/{id}/pratinjau
             blok = [x for d, m in zip(daftar, meta) for x in (LAMP.label_id(m), LAMP.blok_model(d))]
             pen = LAMP.penanda(meta)
             try:
