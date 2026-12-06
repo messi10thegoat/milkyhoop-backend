@@ -45,7 +45,7 @@ async def _pemilik() -> str:
 
 
 def _app(uid: str) -> FastAPI:
-    from app.routers import bills, items, vendors
+    from app.routers import bills, items, tax_codes, vendors
     app = FastAPI()
 
     class Konteks(BaseHTTPMiddleware):
@@ -59,6 +59,7 @@ def _app(uid: str) -> FastAPI:
     app.include_router(items.router, prefix="/api")
     app.include_router(bills.router, prefix="/api/bills")
     app.include_router(vendors.router, prefix="/api/vendors")
+    app.include_router(tax_codes.router, prefix="/api/tax-codes")  # opsi_pajak (baca saja)
     return app
 
 
@@ -83,6 +84,34 @@ async def _kasus_lama() -> list:
 
 
 VENDOR_LAMA: dict = {}
+
+
+def _kasus_jasa() -> list:
+    """Pembelian generik tahap 2 (flag milkybook_jasa_v1): 5 dokumen UJI dibuat di memori (PIL). Resi ABN = angka nyata pemilik
+    (18 x 59.541 + 20.000, PPN 1,1% = 12.009, total 1.103.747)."""
+    import io
+    from tests.milkybook.eval.kacau.buat_fixture import R1, _kertas, nota
+    dok = {
+        "J1-nota-barang": nota("UJI CV Benang Makmur", "Jl. Uji No. 1, Manado", "UJI-JS-0001", "05-12-2026", R1),
+        "J2-kwitansi-jasa-jahit": _kertas(["UJI Penjahit Rapi", "KWITANSI No. UJI-KW-0002", "Tanggal: 05-12-2026",
+                                           "Telah diterima tagihan dari: Kaos Biru Konveksi",
+                                           "Jasa jahit kaos   100 pcs x 7.500 = 750.000", "TOTAL Rp 750.000",
+                                           "Jatuh tempo: 12-12-2026 (belum dibayar)"], judul="KWITANSI JASA"),
+        "J3-resi-kargo-abn": _kertas(["UJI PT ABN Kargo Ekspres", "RESI No. UJI-ABN-0003   Tgl 05-12-2026", "Bandung -> Manado (kiriman kain)",
+                                      "Pengirim: UJI Knitto Bandung   Penerima: Kaos Biru Konveksi",
+                                      "Berat 18 kg x 59.541 = 1.071.738", "Biaya admin = 20.000", "Subtotal 1.091.738",
+                                      "PPN 1,1% = 12.009", "TOTAL Rp 1.103.747", "Ditagih ke penerima, jatuh tempo 19-12-2026"],
+                                     judul="RESI PENGIRIMAN"),
+        "J4-tagihan-sewa": _kertas(["UJI CV Sewa Ruko Sejahtera", "TAGIHAN No. UJI-SW-0004", "Tanggal: 01-12-2026",
+                                    "Sewa gudang Desember 2026   1 bln x 2.500.000 = 2.500.000", "TOTAL Rp 2.500.000",
+                                    "Jatuh tempo: 10-12-2026"], judul="TAGIHAN SEWA"),
+    }
+    out = []
+    for kid, im in dok.items():
+        buf = io.BytesIO()
+        im.save(buf, format="PNG")
+        out.append((kid, [(kid + ".png", buf.getvalue())], None))
+    return out + [("J5-struk-bbm", ["k04-struk-bensin.png"], None)]
 
 # MASTER 6 Des: teks tanpa dokumen -> AGEN; BUG-499 dijaga BE (faktur hanya dari nota). (id, teks, harapan) harapan: 'tanpa_kartu'|'kartu_vendor'
 KASUS_TEKS = [
@@ -124,7 +153,14 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
     pem = [((k.get("dokumen_kartu") or {}).get("dokumen") or {}).get("pemasok", {}).get("nilai") for k in kartu]
     nt = [(k.get("dokumen_kartu") or {}).get("nota_terbaca") for k in kartu if k.get("tool") == "usul_faktur_v5"]
     ntr = [None if not x else {"baris": len(x.get("baris") or []), "buram": json.dumps(x, ensure_ascii=False).count('"buram": true'), "kunci": sorted(x)[:8]} for x in nt]
-    return {"id": kid, "kartu_tool": [k.get("tool") for k in kartu], "blok_amplop": blokv, "pemasok": pem, "nota_terbaca": ntr,
+    dk = [k.get("dokumen_kartu") or {} for k in kartu if k.get("tool") == "usul_faktur_v5"]
+    klas = [[(b.get("pendek"), (b.get("dicatat_sebagai") or {}).get("nilai")) for b in d.get("baris") or []] for d in dk]
+    angka = [{x: ((d.get("angka") or {}).get(x) or {}).get("teks") for x in ("subtotal", "pajak", "total", "total_nota")} for d in dk]
+    jur = [[(j["akun"]["kode"] + " " + j["akun"]["nama"], (j.get("debit") or {}).get("teks"), (j.get("kredit") or {}).get("teks"))
+            for j in (d.get("jurnal_rencana") or {}).get("baris") or []] for d in dk]
+    pajak = [((d.get("dokumen") or {}).get("pajak") or {}).get("nilai") for d in dk]
+    return {"id": kid, "kartu_tool": [k.get("tool") for k in kartu], "klasifikasi": klas, "angka": angka, "jurnal": jur, "pajak": pajak,
+            "blok": [[b.get("kode") for b in d.get("blok") or []] for d in dk], "blok_amplop": blokv, "pemasok": pem, "nota_terbaca": ntr,
             "galat": [e.get("pesan") for e in ev if e.get("jenis") == "galat"][:3],
             "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400]}
 
@@ -134,7 +170,13 @@ async def utama(keluar: str, mode: str = "baru"):
     uid = await _pemilik()
     pel = PelaksanaASGI(_app(uid), "Bearer uji-nyata-internal")
     hasil = []
-    kasus = await _kasus_lama() if mode == "lama" else [(k, [], t) for k, t, _ in KASUS_TEKS] if mode == "teks" else KASUS
+    if mode == "jasa":  # flag milkybook NYATA kaos (dibaca DB) — termasuk milkybook_jasa_v1
+        from app.services.db_pool import get_db_pool
+        async with (await get_db_pool()).acquire() as c:
+            F[:] = [r["feature"] for r in await c.fetch(
+                "SELECT feature FROM tenant_features WHERE tenant_id = $1 AND enabled AND feature LIKE 'milkybook%'", TENANT)]
+        print("FITUR", F, flush=True)
+    kasus = _kasus_jasa() if mode == "jasa" else await _kasus_lama() if mode == "lama" else [(k, [], t) for k, t, _ in KASUS_TEKS] if mode == "teks" else KASUS
     for kid, berkas, teks in kasus:
         try:
             r = await satu(kid, berkas, teks, _pemanggil_langganan(), pel)

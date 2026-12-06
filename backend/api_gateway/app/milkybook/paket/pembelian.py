@@ -417,7 +417,7 @@ def _catatan_jejak(draf: Optional[dict]) -> Optional[str]:
     """Jejak ganti klasifikasi (ATURAN DESAIN TETAP): dari->ke + alasan per baris, ditulis ke catatan faktur draf (kolom yang ADA)."""
     jejak = [f"{b.get('pendek') or (b.get('barang') or {}).get('nama')}: {u['dari']} -> {u['ke']} (alasan: {u['alasan']})"
              for b in (draf or {}).get("baris") or [] for u in [b.get("ubah_jenis")] if isinstance(u, dict)]
-    return ("Klasifikasi diubah pengguna di Tinjau MilkyBook — " + "; ".join(jejak)) if jejak else None
+    return ("[klasifikasi] diubah pengguna di Tinjau MilkyBook — " + "; ".join(jejak)) if jejak else None
 
 
 def badan_kanonik_v5(payload: dict) -> bytes:
@@ -533,8 +533,8 @@ async def siapkan_setuju_v5(k, pelaksana, kirim) -> tuple:
         b["product_id"] = sel[kunci]
     out = badan_v5(p)
     jejak = _catatan_jejak((k.dokumen or {}).get("draf"))
-    if jejak:
-        out["notes"] = jejak
+    if jejak:  # MASTER: jangan menimpa catatan pengguna -> TAMBAH baris berawalan [klasifikasi]
+        out["notes"] = "\n".join(x for x in (out.get("notes"), jejak) if x)
     return "faktur", out
 
 
