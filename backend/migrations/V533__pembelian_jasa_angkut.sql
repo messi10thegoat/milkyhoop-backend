@@ -6,7 +6,7 @@
 -- Fungsi (idempoten, advisory lock per tenant):
 --   a. akun "Beban Angkut Pembelian" di KELOMPOK HPP (induk 5-10000, PSAK 14 freight-in; putusan pemilik): pakai akun yang SUDAH ADA
 --      bila namanya cocok (angkut/ongkos kirim pembelian, freight) di bawah 5-10000; selain itu buat kode bebas pertama 5-10500..5-10599
---      (pagar kode: tak pernah menimpa kode terpakai). Tanpa induk 5-10000 header -> NULL (tanpa tulis).
+--      (pagar kode: tak pernah menimpa kode terpakai). Induk 5-10000 tak ada / namanya bukan kelompok HPP -> GALAT jelas (tanpa tulis).
 --   b. peran FREIGHT_IN_PURCHASE -> akun itu.
 --   c. kode pajak PPN-JASA-KIRIM-IN "PPN Jasa Pengiriman 1,1% Masukan": ppn input, tarif 11, DPP 10/100 (PMK 71/2022 jasa pengiriman,
 --      DPP nilai lain 10%) — akun/coa pajak DISALIN dari PPN-11-IN tenant (bukan ditulis keras). Kode sudah ada -> dibiarkan.
@@ -39,7 +39,14 @@ BEGIN
     SELECT account_id INTO v_ada FROM account_roles WHERE tenant_id = p_tenant_id AND role_key = 'FREIGHT_IN_PURCHASE';
     IF v_ada IS NULL THEN
         SELECT level INTO v_level FROM chart_of_accounts WHERE tenant_id = p_tenant_id AND account_code = '5-10000' AND is_header;
-        IF v_level IS NULL THEN RETURN NULL; END IF;
+        IF v_level IS NULL THEN
+            RAISE EXCEPTION 'pastikan_jasa_angkut(%): induk 5-10000 (header) tidak ada — tak menebak induk', p_tenant_id;
+        END IF;
+        -- pagar NAMA grup (pola pagar induk akun BE2): 5-10000 harus benar-benar kelompok HPP
+        IF NOT EXISTS (SELECT 1 FROM chart_of_accounts WHERE tenant_id = p_tenant_id AND account_code = '5-10000'
+                       AND (name ILIKE '%harga pokok%' OR name ILIKE '%hpp%' OR name ILIKE '%cost of goods%' OR name ILIKE '%beban pokok%')) THEN
+            RAISE EXCEPTION 'pastikan_jasa_angkut(%): nama induk 5-10000 bukan kelompok HPP — tak membuat akun', p_tenant_id;
+        END IF;
         -- akun yang sudah ada di kelompok HPP dengan nama cocok (jangan gandakan)
         SELECT id INTO v_id FROM chart_of_accounts
          WHERE tenant_id = p_tenant_id AND parent_code = '5-10000' AND NOT is_header AND COALESCE(is_active, true)
