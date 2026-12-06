@@ -122,7 +122,9 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
     kartu = [e for e in ev if e.get("jenis") == "kartu"]
     blokv = [b.get("kode") for k in kartu for b in ((k.get("dokumen_kartu") or {}).get("blok") or [])]
     pem = [((k.get("dokumen_kartu") or {}).get("dokumen") or {}).get("pemasok", {}).get("nilai") for k in kartu]
-    return {"id": kid, "kartu_tool": [k.get("tool") for k in kartu], "blok_amplop": blokv, "pemasok": pem,
+    nt = [(k.get("dokumen_kartu") or {}).get("nota_terbaca") for k in kartu if k.get("tool") == "usul_faktur_v5"]
+    ntr = [None if not x else {"baris": len(x.get("baris") or []), "buram": json.dumps(x, ensure_ascii=False).count('"buram": true'), "kunci": sorted(x)[:8]} for x in nt]
+    return {"id": kid, "kartu_tool": [k.get("tool") for k in kartu], "blok_amplop": blokv, "pemasok": pem, "nota_terbaca": ntr,
             "galat": [e.get("pesan") for e in ev if e.get("jenis") == "galat"][:3],
             "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400]}
 
