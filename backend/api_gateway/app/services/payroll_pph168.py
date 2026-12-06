@@ -12,6 +12,7 @@ SQL_FLAG = "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AN
 KATEGORI = {"TK0": "A", "TK1": "A", "K0": "A", "TK2": "B", "TK3": "B", "K1": "B", "K2": "B", "K3": "C"}
 PREMI_BRUTO = ("bpjs_kes_er", "bpjs_jkk", "bpjs_jkm")
 
+# Tabel ter_rates 2024 = Lampiran PP 58/2023 sejak migrasi V528 (V129 menanam tarif salah di atas 12,05-12,5 jt).
 SQL_TARIF_TER = """SELECT rate FROM ter_rates
 WHERE category = $1 AND effective_year = $2 AND income_from < $3 AND (income_to IS NULL OR income_to >= $3)
 ORDER BY income_from DESC LIMIT 1"""

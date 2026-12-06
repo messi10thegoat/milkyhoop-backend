@@ -1,6 +1,5 @@
 -- V528: tabel TER PPh 21 = Lampiran PP 58/2023 (peraturan.go.id, SHA-256 69b2e76e...; hlm. PDF 11-24). V129 menanam tarif salah di atas 12,05-12,5 jt.
--- Global (tanpa tenant_id). Slip/pay-run tersimpan TIDAK diubah. Rollback: scripts/ops/rollback-V528.sql
-BEGIN;
+-- Global (tanpa tenant_id). Slip/pay-run tersimpan TIDAK diubah. Rollback: V528__ter_rates_pp58_resmi_ROLLBACK.sql. Tanpa BEGIN/COMMIT (apply_mig satu transaksi).
 CREATE TABLE ter_rates_bak_v528 AS SELECT * FROM ter_rates;
 DELETE FROM ter_rates WHERE effective_year = 2024;
 INSERT INTO ter_rates (category, income_from, income_to, rate, effective_year) VALUES
@@ -132,4 +131,3 @@ INSERT INTO ter_rates (category, income_from, income_to, rate, effective_year) V
 DO $$ BEGIN
   IF (SELECT count(*) FROM ter_rates WHERE effective_year = 2024) <> 125 THEN RAISE EXCEPTION 'V528: jumlah baris <> 125'; END IF;
 END $$;
-COMMIT;
