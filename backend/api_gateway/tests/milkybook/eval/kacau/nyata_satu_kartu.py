@@ -60,6 +60,10 @@ def _app(uid: str) -> FastAPI:
     app.include_router(bills.router, prefix="/api/bills")
     app.include_router(vendors.router, prefix="/api/vendors")
     app.include_router(tax_codes.router, prefix="/api/tax-codes")  # opsi_pajak (baca saja)
+    from app.milkybook import pasang as MBP  # 3b: pratinjau kartu biaya (GET /api/milkybook/v2/biaya/pratinjau); tulis tetap diblok
+    from app.milkybook.v2.router import buat_router_v2
+    app.include_router(buat_router_v2(flag_fn=MBP._flag_v2, conn_fn=MBP._koneksi, izin_fn=MBP._izin_v2, tafsir_fn=MBP._tafsir_v2),
+                       prefix="/api/milkybook/v2")
     return app
 
 
