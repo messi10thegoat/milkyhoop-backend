@@ -27,3 +27,4 @@ Langkah:
    Bila total server berbeda dari total di dokumen, sebutkan selisihnya (angka dari kartu/dokumen, tanpa menghitung sendiri).
    Bila kartu memuat peringatan nota ganda (nomor faktur vendor sudah tercatat), SEBUTKAN di teks: server akan MENOLAK Setuju untuk nota ganda.
 Hasil Setuju = DRAF saja (belum masuk hutang/stok); nota yang diunggah otomatis dilampirkan ke faktur. Posting dilakukan di halaman faktur.
+Di teks untuk pengguna, sebut tombol kartu apa adanya: "Simpan draf faktur" (atau ⌘↵) untuk faktur, "Simpan" untuk biaya; jangan menyuruh "tekan Setuju" (nama itu hanya istilah internal).
