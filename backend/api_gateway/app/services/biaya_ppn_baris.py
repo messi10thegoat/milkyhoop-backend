@@ -65,3 +65,34 @@ async def rencana(conn, tid: str, body) -> dict:
     else:
         body = body.model_copy(update={"amount": hasil[0][0]})
     return {"body": body, "subtotal": sub, "pajak": pajak, "pajak_baris": [p for _, p in hasil]}
+
+
+SENTUH = ("amount", "line_items", "tax_rate", "tax_id", "is_itemized", "harga_termasuk_pajak")
+SQL_BARIS_PAKAI = "SELECT EXISTS (SELECT 1 FROM expense_items WHERE expense_id = $1 AND tenant_id = $2 AND (tax_id IS NOT NULL OR tax_rate > 0))"
+KIRIM_ULANG = "Draf ini memakai PPN per baris / harga termasuk pajak. Kirim ulang jumlah (semua baris) bersama perubahan pajak atau nominal."
+
+
+async def rencana_ubah(conn, tid: str, expense_id: str, lama, body, data: dict) -> Optional[dict]:
+    """Ubah draf. None = jalur lama persis. {"pertahankan": True} = perubahan tak menyentuh uang: pajak tersimpan dipakai (JANGAN hitung ulang dari tarif header).
+    Selain itu hasil rencana(): jumlah dikirim ulang oleh pemanggil (yang tersimpan = NETO, tak boleh dihitung ulang sebagai bruto)."""
+    patch = bool(data.get("harga_termasuk_pajak")) or any((i.tax_id or i.tax_rate) for i in (body.line_items or []))
+    dulu = bool(lama.get("harga_termasuk_pajak")) or (await conn.fetchval(SQL_BARIS_PAKAI, expense_id, tid)) is True
+    if not (patch or dulu):
+        return None
+    if not any(k in data for k in SENTUH):
+        return {"pertahankan": True, "pajak": int(lama["tax_amount"] or 0)}
+    from fastapi import HTTPException
+    if not await aktif(conn, tid):
+        raise HTTPException(status_code=422, detail={"code": "PPN_BARIS_BELUM_AKTIF", "message": "PPN per baris / harga termasuk pajak belum diaktifkan untuk usaha ini."})
+    eff = lambda k: data[k] if k in data else lama.get(k)
+    itemized = True if body.line_items else bool(eff("is_itemized"))
+    if (itemized and not body.line_items) or (not itemized and body.amount is None):
+        raise HTTPException(status_code=422, detail={"code": "PPN_BARIS_KIRIM_ULANG", "message": KIRIM_ULANG})
+    from ..schemas.expenses import CreateExpenseRequest
+    gabung = CreateExpenseRequest.model_construct(
+        is_itemized=itemized, line_items=body.line_items, amount=body.amount, tax_rate=eff("tax_rate") or 0,
+        tax_id=eff("tax_id"), harga_termasuk_pajak=bool(eff("harga_termasuk_pajak")))
+    r = await rencana(conn, tid, gabung)
+    r["inklusif"] = gabung.harga_termasuk_pajak
+    r["baris_pajak"] = [(i.tax_id, i.tax_rate or 0, p) for i, p in zip(body.line_items, r["pajak_baris"])] if itemized else []
+    return r

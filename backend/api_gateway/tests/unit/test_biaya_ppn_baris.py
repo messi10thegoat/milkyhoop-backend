@@ -58,3 +58,60 @@ def test_rencana_baris_menang_atas_header_dan_neto_dipakai():
     r = asyncio.run(BP.rencana(C(), "t", _body(is_itemized=True, line_items=it, harga_termasuk_pajak=True)))
     assert [i.amount for i in r["body"].line_items] == [100000, 50000] and r["pajak_baris"] == [11000, 0]
     assert r["subtotal"] + r["pajak"] == 161000
+
+
+class _C:
+    def __init__(self, baris=False, flag=True):
+        self.baris, self.flag = baris, flag
+
+    async def fetchval(self, sql, *a):
+        return self.flag if "tenant_features" in sql else self.baris
+
+    async def fetchrow(self, *a):
+        return None
+
+    async def fetch(self, *a):
+        return []
+
+
+def _ubah(conn, lama, **data):
+    from app.schemas.expenses import UpdateExpenseRequest
+    b = UpdateExpenseRequest(**data)
+    return asyncio.run(BP.rencana_ubah(conn, "t", "e", lama, b, b.model_dump(exclude_unset=True)))
+
+
+_LAMA = {"harga_termasuk_pajak": True, "tax_amount": 11000, "tax_rate": Decimal("11"), "tax_id": None, "is_itemized": False}
+
+
+def test_ubah_draf_biasa_jalur_lama():
+    assert _ubah(_C(), {"harga_termasuk_pajak": False}, notes="x") is None
+
+
+def test_ubah_non_uang_mempertahankan_pajak_tersimpan():
+    assert _ubah(_C(), _LAMA, notes="x") == {"pertahankan": True, "pajak": 11000}
+    assert _ubah(_C(baris=True), {"harga_termasuk_pajak": False, "tax_amount": 5}, pph_rate=2)["pajak"] == 5
+
+
+def test_ubah_pajak_tanpa_kirim_jumlah_ditolak():
+    from fastapi import HTTPException
+    try:
+        _ubah(_C(), _LAMA, tax_rate=12)
+    except HTTPException as e:
+        assert e.detail["code"] == "PPN_BARIS_KIRIM_ULANG"
+    else:
+        raise AssertionError("harus ditolak: neto tersimpan tak boleh dihitung ulang sebagai bruto")
+
+
+def test_ubah_jumlah_dikirim_ulang_dihitung_sebagai_bruto():
+    r = _ubah(_C(), _LAMA, amount=111000)
+    assert (r["subtotal"], r["pajak"], r["inklusif"], r["body"].amount) == (100000, 11000, True, 100000)
+
+
+def test_ubah_flag_mati_ditolak():
+    from fastapi import HTTPException
+    try:
+        _ubah(_C(flag=False), _LAMA, amount=1000)
+    except HTTPException as e:
+        assert e.detail["code"] == "PPN_BARIS_BELUM_AKTIF"
+    else:
+        raise AssertionError("flag mati")
