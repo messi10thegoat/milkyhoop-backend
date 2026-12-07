@@ -244,7 +244,8 @@ def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
         s = (F.angka(tn) or Decimal(0)) - (F.angka(total) or Decimal(0))
         ket = ("Belum termasuk " + ", ".join(baris[p_]["pendek"] or "" for p_ in [int(_PATH_BARIS.match(x["path"]).group(1)) for x in perlu])) if perlu else \
               ("Cocok dengan total nota" if s == 0 else "Selisih dari total nota")
-        selisih = {**F.nilai_teks(abs(s), "uang"), "nilai": int(s), "keterangan": ket}
+        # label baris rincian (MASTER 7 Des: "Cocok dengan total nota Rp 0" membingungkan) -> "Selisih dengan nota"; keterangan tetap di bawah Total
+        selisih = {**F.nilai_teks(abs(s), "uang"), "nilai": int(s), "keterangan": ket, "label": "Selisih dengan nota"}
     if akun.get("journal_lines") is not None:
         jb = jurnal_dari_server(akun["journal_lines"])
     else:

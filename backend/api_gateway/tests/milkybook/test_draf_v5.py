@@ -72,6 +72,7 @@ def test_angka_server_apa_adanya():
     assert a["angka"]["total"]["nilai"] == 2667000
     assert a["baris"][1]["jumlah"]["nilai"] == 1560000
     assert a["angka"]["selisih_nota"]["nilai"] == 154980 and "Krah" in a["angka"]["selisih_nota"]["keterangan"]
+    assert a["angka"]["selisih_nota"]["label"] == "Selisih dengan nota"
     j = a["jurnal_rencana"]
     assert j["seimbang"] is False and j["baris"][-1]["kredit"]["nilai"] == 2667000
 
