@@ -228,6 +228,6 @@ def milkybook_router():
     from .v2.router import buat_router_v2
     r = buat_router(_putaran, _PenyimpananMalas(), app_fn=_app, izin_fn_untuk=_izin_untuk,
                     flag_fn=_flag, hari_ini_fn=_hari_ini, fitur_fn=_fitur, gudang_fn=_gudang,
-                    antrean_fn=_antrean, token_pekerja_fn=_token_pekerja)
+                    antrean_fn=_antrean, token_pekerja_fn=_token_pekerja, koneksi_fn=_koneksi)
     r.include_router(buat_router_v2(flag_fn=_flag_v2, conn_fn=_koneksi, izin_fn=_izin_v2, tafsir_fn=_tafsir_v2), prefix="/v2")  # flag milkybook_v2 (31 Okt)
     return r

@@ -88,7 +88,7 @@ def izin_berfitur(izin, fitur: set, registri=None):
 def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_untuk: Callable,
                 flag_fn: Callable, hari_ini_fn: Callable, fitur_fn: Optional[Callable] = None,
                 gudang_fn: Optional[Callable] = None, antrean_fn: Optional[Callable] = None,
-                token_pekerja_fn: Optional[Callable] = None) -> APIRouter:
+                token_pekerja_fn: Optional[Callable] = None, koneksi_fn: Optional[Callable] = None) -> APIRouter:
     """putaran_fn() -> Putaran (dibuat malas: kunci API & model dari env saat permintaan pertama);
     app_fn() -> app FastAPI; izin_fn_untuk(user) -> IzinFn; flag_fn(tenant_id) -> awaitable bool;
     hari_ini_fn(tenant_id) -> awaitable date (tanggal bisnis tenant)."""
@@ -495,6 +495,92 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
             return await _jalankan(request, user, sesi_id, kerja, masuk, boleh_sisip=False)
         except SesiSibuk:
             raise HTTPException(409, {"kode": "sesi_sibuk", "detail": "Milkybook sedang memproses percakapan ini. Tunggu lalu kirim ulang."})
+
+    # ------------------------------------------------------------------ MB-U7 antrean dokumen latar (flag gelap milkybook_antrean_v1)
+    MAKS_ANTREAN = 10
+
+    async def _pengguna_antrean(request: Request) -> dict:
+        from ...services import milkybook_antrean as MA
+        user = await _pengguna(request)
+        if MA.FLAG not in request.state.mb_fitur or koneksi_fn is None or gudang_fn is None:
+            raise HTTPException(404, {"kode": "fitur_mati", "detail": "Tidak ditemukan"})
+        return user
+
+    def _pelari(request: Request, user: dict):
+        from . import antrean_latar as AL
+        alat = _alat(request, user)  # token permintaan ini, hanya di memori (putusan MASTER A)
+        batas = BATAS_GILIRAN_BERKAS_LANGGANAN if getattr(putaran_fn().pemanggil, "jarak_jauh", False) else BATAS_GILIRAN_BERKAS
+
+        async def jalankan(job):
+            putaran_fn().gudang = gudang_fn()
+            return await AL.jalankan_satu(job, koneksi_fn=koneksi_fn, penyimpanan=penyimpanan, gudang=gudang_fn(),
+                                          putaran=putaran_fn(), alat=alat, batas_detik=batas)
+        return lambda: AL.lanjutkan(user["tenant_id"], user["user_id"], koneksi_fn=koneksi_fn, jalankan=jalankan)
+
+    @r.post("/antrean")
+    async def antrean_unggah(request: Request, berkas: list[UploadFile] = File(...)):
+        """Unggah banyak nota sekaligus: tiap berkas = satu pekerjaan = satu sesi anak; diproses di latar. 202 + daftar pekerjaan.
+        Berkas sama (isi) oleh pengguna yang sama = pekerjaan lama (idempoten)."""
+        from ...services import milkybook_antrean as MA
+        user = await _pengguna_antrean(request)
+        if _registri_rute().penerima_berkas(request.state.mb_fitur) is None:
+            raise HTTPException(404, {"kode": "fitur_mati", "detail": "Tidak ditemukan"})
+        if len(berkas) > MAKS_ANTREAN:
+            raise HTTPException(422, {"kode": "berkas_terlalu_banyak", "detail": f"Maksimal {MAKS_ANTREAN} dokumen sekali unggah."})
+        daftar = []
+        for f in berkas:
+            try:
+                daftar.extend(LAMP.periksa_berkas([(f.filename, await f.read(LAMP.MAKS_BYTE + 1))]))
+            except LAMP.GalatLampiran as g:
+                raise HTTPException(g.status, {"kode": g.kode, "detail": g.pesan})
+        t, u = user["tenant_id"], user["user_id"]
+        hari_ini = await hari_ini_fn(t)
+        gudang = gudang_fn()
+        hasil = []
+        for d in daftar:
+            kunci = MA.kunci_idempoten(u, d["isi"])
+            async with koneksi_fn() as c:
+                lama = await c.fetchrow("SELECT 1 FROM milkybook_antrean WHERE tenant_id=$1 AND kunci_idempoten=$2", t, kunci)
+            if lama:
+                async with koneksi_fn() as c:
+                    job, _ = await MA.tambah(c, t, u, "", {}, kunci)
+                hasil.append(MA.tampil(job))
+                continue
+            s = await penyimpanan.buat(t, u, konteks=f"Hari ini {hari_ini.isoformat()}.", hari_ini=hari_ini)
+            meta = (await LAMP.simpan_ke_sesi(gudang, s, [d]))[0]
+            d["isi"] = b""
+            await penyimpanan.simpan(s)
+            await penyimpanan.ubah_meta(t, u, s.sesi_id, judul=f"Nota {d['nama']}"[:80])
+            async with koneksi_fn() as c:
+                job, _ = await MA.tambah(c, t, u, s.sesi_id, {k: meta[k] for k in ("id", "nama", "jenis", "ukuran", "path")}, kunci)
+            hasil.append(MA.tampil(job))
+        _latar(_pelari(request, user)())
+        return JSONResponse({"pekerjaan": hasil}, status_code=202)
+
+    @r.get("/antrean")
+    async def antrean_daftar(request: Request):
+        """Daftar pekerjaan pengguna (belum ditinjau) + jumlah siap (lencana "Tinjau (N)"). Poll ringan ini juga MELANJUTKAN
+        pekerjaan 'antre'/'menunggu' dgn token pengguna yang sedang aktif (putusan MASTER C)."""
+        from ...services import milkybook_antrean as MA
+        user = await _pengguna_antrean(request)
+        t, u = user["tenant_id"], user["user_id"]
+        async with koneksi_fn() as c:
+            jobs = await MA.daftar(c, t, u)
+        for j in jobs:  # kartu sudah diputus (Setuju/Tolak/basi tanpa pengganti) -> keluar dari Tinjau
+            if j["status"] != "siap":
+                continue
+            s = await penyimpanan.ambil(t, u, j["sesi_id"])
+            nunggu = [k for k, v in (s.kartu if s else {}).items() if getattr(v.status, "value", v.status) == "menunggu"]
+            async with koneksi_fn() as c:
+                if not nunggu:
+                    await MA.ditinjau(c, t, j["kartu_id"]); j["status"] = "ditinjau"
+                elif j["kartu_id"] not in nunggu:  # kartu diubah -> kartu pengganti
+                    await c.execute("UPDATE milkybook_antrean SET kartu_id=$3 WHERE tenant_id=$1 AND id=$2::uuid", t, j["id"], nunggu[-1])
+                    j["kartu_id"] = nunggu[-1]
+        jobs = [j for j in jobs if j["status"] != "ditinjau"]
+        if any(j["status"] in ("antre", "menunggu") for j in jobs):
+            _latar(_pelari(request, user)())
+        return {"pekerjaan": [MA.tampil(j) for j in jobs], "siap": sum(1 for j in jobs if j["status"] == "siap")}
 
     @r.post("/sesi/{sesi_id}/berhenti")
     async def berhenti(sesi_id: str, request: Request):
