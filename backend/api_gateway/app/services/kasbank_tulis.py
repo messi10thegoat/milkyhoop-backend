@@ -158,6 +158,18 @@ async def cek_akun_lawan(conn, tid: str, bl: Blok, a, lawan_mentah):
     return lawan
 
 
+BATAS_NOMINAL_KECIL = Decimal(100)
+
+
+def _peringatan_kecil(bl: Blok, hasil: dict, pratinjau: bool) -> dict:
+    """Pratinjau Uang Masuk/Keluar: nominal (gerak saldo rekening) di bawah Rp 100 -> PERINGATAN (bukan blok); jalur tulis tak berubah."""
+    if pratinjau and hasil["saldo"]:
+        gerak = abs(hasil["saldo"][0]["sesudah"] - hasil["saldo"][0]["sebelum"])
+        if 0 < gerak < BATAS_NOMINAL_KECIL:
+            bl.peringatan.append({"code": "NOMINAL_SANGAT_KECIL", "message": "Nominal sangat kecil, benar?"})
+    return hasil
+
+
 async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dict:
     """POST /{id}/transactions (+/preview). Urutan blok = urutan pemeriksaan lama; KAS_MINUS (baru) terakhir."""
     bl = Blok(pratinjau)
@@ -173,7 +185,7 @@ async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dic
         bl.galat("ARAH_TIDAK_SAH", 400, "Arah harus 'in' (uang masuk) atau 'out' (uang keluar).")
     if getattr(body, "baris", None):     # C1 (flag kasbank_multibaris_v1): beberapa baris akun + pajak -- jalur tunggal di bawah tak berubah
         from . import kasbank_multibaris as KM
-        return await KM.rencana(conn, tid, ba_id, body, pratinjau, bl, hasil, a)
+        return _peringatan_kecil(bl, await KM.rencana(conn, tid, ba_id, body, pratinjau, bl, hasil, a), pratinjau)
     lawan = await cek_akun_lawan(conn, tid, bl, a, body.contra_account_id)
     await periode_terbuka(conn, tid, body.transaction_date, bl)
     from . import kasbank_kunci_rekon as KK  # C3 (flag kasbank_kunci_rekon_v1): tanggal <= rekon selesai terakhir = blok REKON_TERKUNCI (SESUDAH pagar lama: urutan galat tak bergeser)
@@ -188,7 +200,7 @@ async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dic
     bank, lwn = (a["coa_id"], jumlah, Decimal(0), body.description), (lawan, Decimal(0), jumlah, body.description)
     hasil["baris"] = [bank, lwn] if masuk else [(lawan, jumlah, Decimal(0), body.description), (a["coa_id"], Decimal(0), jumlah, body.description)]
     hasil["saldo"] = [_saldo(a, jumlah if masuk else -jumlah)]
-    return hasil
+    return _peringatan_kecil(bl, hasil, pratinjau)
 
 
 async def rencana_hitung_fisik(conn, tid: str, ba_id, body, pratinjau: bool) -> dict:
