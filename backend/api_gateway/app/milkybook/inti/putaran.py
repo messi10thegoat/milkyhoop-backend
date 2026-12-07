@@ -419,6 +419,15 @@ def _tambah_teks_pengguna(sesi, teks: str) -> None:
         sesi.messages.append({"role": "user", "content": [tambahan]})
 
 
+async def _kirim_pratinjau(pelaksana, t, pr, jalur: str, sisa: dict):
+    """Pratinjau pasangan WRITE: GET (mis. kartu biaya 3b) = medan skalar sebagai query; selain itu badan kanonik (perilaku lama)."""
+    badan = t.badan_pratinjau(sisa) if t.badan_pratinjau else sisa
+    if pr.metode == "GET":
+        return await pelaksana.kirim("GET", jalur, query={k: v for k, v in badan.items()
+                                                          if v is not None and not isinstance(v, (dict, list))})
+    return await pelaksana.kirim(pr.metode, jalur, badan=badan_kanonik(badan))
+
+
 def _ada_blok(isi: Any) -> bool:
     """Pratinjau menolak? Bentuk BE beragam (diukur c8c24092): `blocks` di atas ATAU di dalam `data`
     (void penawaran quotes.py:1750 `{"success", "data": {"ok", "blocks"}}`), atau bendera boleh = False
@@ -843,8 +852,7 @@ class Putaran:
             return [{"jenis": "galat", "kode": "pratinjau_menolak", "kartu_id": kartu_id, "blocks": [],
                      "pesan": f"{alasan} Kartu lama tetap menunggu."}, selesai]
         pr = self.registri.ambil(t.pratinjau)
-        jbp = await pelaksana.kirim(pr.metode, pr.jalur_konkret(masukan)[0],
-                                    badan=badan_kanonik(t.badan_pratinjau(sisa) if t.badan_pratinjau else sisa))
+        jbp = await _kirim_pratinjau(pelaksana, t, pr, pr.jalur_konkret(masukan)[0], sisa)
         if jbp.status >= 400 or _ada_blok(jbp.isi) or not sisa:
             return [{"jenis": "galat", "kode": "pratinjau_menolak", "kartu_id": kartu_id,
                      "blocks": _uk.blok_pratinjau(jbp.status, jbp.isi) if sisa else [],
@@ -860,6 +868,8 @@ class Putaran:
                          "pesan": f"{masalah} Kartu lama tetap menunggu."}, selesai]
         else:
             dokumen = await self._dokumen_kartu(t, masukan, pelaksana, dok_sekarang)
+        if t.lengkapi_payload:
+            sisa = t.lengkapi_payload(sisa, jbp.isi)
         if warisan is not None and t.warisi_draf is not None and dokumen:
             t.warisi_draf(dokumen, warisan)
         sumber = "ubah_obrolan" if dari_obrolan else "ubah_di_kartu"
@@ -1323,7 +1333,7 @@ class Putaran:
                 if not sisa:
                     return ("Tidak ada perubahan: semua medan yang diusulkan sama dengan isi dokumen sekarang. "
                             "Tanyakan ke pengguna apa yang ingin diubah."), True, write_dipakai
-        jbp = await pelaksana.kirim(pr.metode, pr_jalur, badan=badan_kanonik(t.badan_pratinjau(sisa) if t.badan_pratinjau else sisa))
+        jbp = await _kirim_pratinjau(pelaksana, t, pr, pr_jalur, sisa)
         sesi.sumber_angka.append(jbp.isi)
         if jbp.status >= 400 or _ada_blok(jbp.isi):
             return _ringkas({"status": jbp.status, "pratinjau": jbp.isi,
@@ -1338,6 +1348,8 @@ class Putaran:
                 return _ringkas({"pratinjau": jbp.isi, "catatan": f"Tidak ada kartu: {masalah} Jelaskan ke pengguna."}), True, True
         else:
             dokumen = await self._dokumen_kartu(t, c.masukan, pelaksana, dok_sekarang)
+        if t.lengkapi_payload:
+            sisa = t.lengkapi_payload(sisa, jbp.isi)
         jejak.update(isi=jbp.isi, dokumen=dokumen)
         lama = sesi.kartu_menunggu()
         if lama is not None:

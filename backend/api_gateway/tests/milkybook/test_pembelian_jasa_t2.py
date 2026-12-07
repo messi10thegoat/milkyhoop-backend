@@ -97,3 +97,48 @@ def test_admin_resi_ekspedisi_wajib_jasa_angkut():
     q = {"pemasok": {"nama": "Notaris"}, "jatuh_tempo": "2026-12-19",
          "baris": [{"nama": "Biaya admin akta", "qty": 1, "harga": 50000, "dicatat_sebagai": "jasa"}]}
     assert PB.periksa_v5(q) is None
+
+
+# ── Tahap 3b: struk lunas -> kartu Usul Biaya (jalur biaya v2 yang ada) ──
+
+async def test_usul_biaya_hanya_bila_flag_jasa():
+    reg = Registri(semua())
+    nyala = {t.nama for t in await reg.tools_untuk(JASA)}
+    mati = {t.nama for t in await reg.tools_untuk(TANPA_JASA)}
+    assert "usul_biaya" in nyala and "usul_biaya" not in mati
+    assert "struk_biaya" in reg.jenis_berkas_semua(frozenset({PB.FLAG, V5.FLAG, V5.FLAG_JASA}))
+    assert "struk_biaya" not in reg.jenis_berkas_semua(frozenset({PB.FLAG, V5.FLAG}))  # kontrol: flag mati = ditolak seperti lama
+
+
+def test_lengkapi_biaya_pakai_pilihan_server_bukan_model():
+    pr = {"dari": {"id": "11111111-1111-1111-1111-111111111111", "nama": "Kas Kecil"},
+          "akun": {"id": "22222222-2222-2222-2222-222222222222", "nama": "Beban BBM"}}
+    out = PB.lengkapi_biaya({"untuk": "BBM", "jumlah": 150000, "tanggal": "", "dari_id": "tebakan", "akun_id": None}, pr)
+    assert out == {"untuk": "BBM", "jumlah": 150000, "dari_id": pr["dari"]["id"], "akun_id": pr["akun"]["id"]}
+    kosong = PB.lengkapi_biaya({"untuk": "BBM", "jumlah": 1, "dari_id": "x"}, {"dari": None, "akun": None})
+    assert "dari_id" not in kosong and "akun_id" not in kosong  # server kosong = tetap kosong (Setuju -> 422 berkode)
+
+
+def test_badan_biaya_buang_id_bukan_uuid_dan_periksa():
+    b = PB.badan_biaya({"untuk": "Parkir", "jumlah": 5000, "dari_id": "kas", "akun_id": "22222222-2222-2222-2222-222222222222", "tanggal": ""})
+    assert b == {"untuk": "Parkir", "jumlah": 5000, "akun_id": "22222222-2222-2222-2222-222222222222"}
+    assert PB.periksa_biaya({"untuk": "x", "jumlah": 0})
+    assert PB.periksa_biaya({"untuk": "x", "jumlah": 1, "tanggal": "7/12/2026"})
+    assert PB.periksa_biaya({"untuk": "x", "jumlah": 1, "tanggal": "2026-12-07"}) is None
+    assert PB.lampiran_ke_biaya({"data": {"id": "33333333-3333-3333-3333-333333333333"}}) == \
+        "/api/expenses/33333333-3333-3333-3333-333333333333/attachments"
+    assert PB.lampiran_ke_biaya({"data": {}}) is None
+
+
+async def test_kirim_pratinjau_get_pakai_query():
+    from app.milkybook.inti.putaran import _kirim_pratinjau
+    reg = Registri(semua())
+    t, pr = reg.ambil("usul_biaya"), reg.ambil("pratinjau_biaya_struk")
+
+    class P:
+        async def kirim(self, metode, jalur, *, query=None, badan=None, header=None):
+            self.c = (metode, jalur, query, badan)
+            return JawabanBE(200, {})
+    p = P()
+    await _kirim_pratinjau(p, t, pr, pr.jalur, {"untuk": "BBM", "jumlah": 150000, "dari_id": "x"})
+    assert p.c == ("GET", "/api/milkybook/v2/biaya/pratinjau", {"untuk": "BBM", "jumlah": 150000}, None)

@@ -102,13 +102,23 @@ def pilih_akun(rows) -> Optional[dict]:
     return None
 
 
-async def pratinjau(conn, tenant_id: str, untuk: str, jumlah: Optional[int], tanggal: date) -> dict:
-    """Kartu tinjau (BACA saja): Untuk · Dari · Akun · Tanggal · Jumlah + pilihan pengganti. siap = boleh Simpan."""
+def _pilihan_pengguna(rows, pilih: Optional[UUID]) -> Optional[dict]:
+    """Pilihan pengguna di kartu (dari_id/akun_id) dipakai HANYA bila ada di daftar sah tenant ini; selain itu None (pakai bawaan)."""
+    if pilih is None:
+        return None
+    return next((_ke_pilihan(r) for r in rows if str(r["id"]) == str(pilih)), None)
+
+
+async def pratinjau(conn, tenant_id: str, untuk: str, jumlah: Optional[int], tanggal: date,
+                    dari_id: Optional[UUID] = None, akun_id: Optional[UUID] = None) -> dict:
+    """Kartu tinjau (BACA saja): Untuk · Dari · Akun · Tanggal · Jumlah + pilihan pengganti. siap = boleh Simpan.
+    dari_id/akun_id (opsional, tahap 3b kartu agen) = pilihan pengguna; tak sah di tenant ini = diabaikan (bawaan riwayat)."""
     untuk = _bersih(untuk)
     pola = _pola(untuk)
     dari_rows = await conn.fetch(SQL_DARI, tenant_id, HARI_RIWAYAT, pola, list(PERAN_KAS))
     akun_rows = await conn.fetch(SQL_AKUN, tenant_id, HARI_RIWAYAT, pola, PERAN_BEBAN_LAIN)
-    dari, akun = pilih_dari(dari_rows), pilih_akun(akun_rows)
+    dari = _pilihan_pengguna(dari_rows, dari_id) or pilih_dari(dari_rows)
+    akun = _pilihan_pengguna(akun_rows, akun_id) or pilih_akun(akun_rows)
     kurang = [n for n, v in (("untuk", untuk), ("jumlah", jumlah), ("dari", dari), ("akun", akun)) if not v]
     return {"untuk": untuk, "jumlah": rupiah(jumlah) if jumlah else None, "tanggal": tanggal.isoformat(),
             "dari": dari, "akun": akun, "kurang": kurang, "siap": not kurang,

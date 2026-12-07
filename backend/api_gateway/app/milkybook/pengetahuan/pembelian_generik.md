@@ -6,5 +6,5 @@
 - Pada resi/tagihan ekspedisi, SEMUA baris biaya resi (ongkos per kg, biaya admin, packing, asuransi kiriman) = `jasa_angkut`, bukan `jasa`.
 - Baca pajak tertulis di dokumen SEBELUM mengusulkan kartu: bila ada PPN (mis. "PPN 1,1%"), isi pajak + tax_code_id sejak usulan PERTAMA — satu dokumen = satu kartu.
 - Pajak: pakai kode pajak dari `opsi_pajak` yang cocok dengan dokumen (mis. resi kargo "PPN 1,1%" = kode PPN jasa pengiriman DPP nilai lain). Angka pajak dan total dihitung SERVER; jangan menghitung sendiri. Tenant non-PKP: tetap isi kode pajak — server memasukkan PPN ke nilai baris.
-- Struk yang sudah LUNAS tanpa vendor tetap (BBM, parkir, makan): jelaskan bahwa ini struk biaya dan tawarkan dicatat lewat Biaya; bukan faktur.
+- Struk yang sudah LUNAS tanpa vendor tetap (BBM, parkir, tol, makan) = jenis struk_biaya: panggil usul_biaya (untuk singkat, jumlah = total DIBAYAR, tanggal struk); kas/bank dan akun beban JANGAN ditebak — server memilih dan pengguna bisa mengganti di kartu. Sebut di jawaban bahwa ini dicatat sebagai Biaya (sudah dibayar), dan bila ternyata tagihan vendor yang belum dibayar, pengguna bisa minta jadi faktur (usul_faktur_v5). Jumlah tak terbaca = tanyakan, jangan panggil.
 - Semua usulan tetap DRAF + Tinjau; pengguna boleh mengubah klasifikasi di Tinjau.

@@ -573,6 +573,65 @@ def kunci_dokumen_v5(k) -> str:
 
 FLAG_JASA_TOOL = V5.FLAG_JASA
 
+
+# ── Tahap 3b: struk LUNAS (BBM, parkir, tol, makan) -> kartu Usul Biaya (pilihan, bukan penolakan) lewat jalur biaya v2 yang ADA
+# (GET /api/milkybook/v2/biaya/pratinjau + POST /api/milkybook/v2/biaya = expenses.buat_biaya_inti posted, idem wajib, izin posting
+# dicek di handler). Dari/Akun = pilihan server di kartu (belajar riwayat); tak ada tebakan model. Flag gelap milkybook_jasa_v1.
+JALUR_BIAYA = "/api/milkybook/v2/biaya"
+SKEMA_BIAYA = _obj({
+    "untuk": S("Untuk apa (singkat, dari struk): mis. 'BBM Pertalite', 'Parkir', 'Tol Jagorawi'"),
+    "jumlah": {"type": "integer", "description": "Total yang DIBAYAR di struk (rupiah bulat). Tak terbaca = jangan panggil; tanyakan."},
+    "tanggal": {"type": "string", "description": "Tanggal struk YYYY-MM-DD (kosong = hari ini)"},
+    "dari_id": {"type": "string", "description": "Kosongkan; kas/bank dipilih server dan pengguna di kartu"},
+    "akun_id": {"type": "string", "description": "Kosongkan; akun beban dipilih server dan pengguna di kartu"},
+}, ["untuk", "jumlah"])
+
+
+def lengkapi_biaya(payload: dict, pratinjau) -> dict:
+    """Dari/Akun yang TAMPIL di kartu (hasil pratinjau server) = yang disimpan saat Setuju. Kosong di server = tetap kosong
+    (Setuju -> 422 PILIH_DARI_AKUN_DULU; pengguna memilih di kartu)."""
+    out = {k: v for k, v in payload.items() if k not in ("dari_id", "akun_id") and v not in (None, "")}
+    p = pratinjau if isinstance(pratinjau, dict) else {}
+    for medan, kunci in (("dari", "dari_id"), ("akun", "akun_id")):
+        pilih = p.get(medan)
+        if isinstance(pilih, dict) and pilih.get("id"):
+            out[kunci] = str(pilih["id"])
+    return out
+
+
+async def dokumen_biaya(payload: dict, pratinjau: dict, pelaksana) -> tuple:
+    """Ringkasan kartu Usul Biaya dari pratinjau SERVER (angka/akun server, bukan model)."""
+    p = pratinjau if isinstance(pratinjau, dict) else {}
+    return ({"jenis": "biaya", "untuk": p.get("untuk"), "jumlah": p.get("jumlah"), "tanggal": p.get("tanggal"),
+             "dari": p.get("dari"), "akun": p.get("akun"), "kurang": p.get("kurang") or [], "siap": bool(p.get("siap")),
+             "pilihan_dari": p.get("pilihan_dari") or [], "pilihan_akun": p.get("pilihan_akun") or []}, None)
+
+
+def lampiran_ke_biaya(hasil) -> Optional[str]:
+    """Struk dipasang ke biaya hasil Setuju: /api/expenses/{id}/attachments (rute lampiran biaya yang sama)."""
+    data = (hasil or {}).get("data") if isinstance(hasil, dict) else None
+    eid = str((data or {}).get("id") or "")
+    return f"/api/expenses/{eid}/attachments" if re.fullmatch(r"[0-9a-fA-F-]{36}", eid) else None
+
+
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def badan_biaya(m: dict) -> dict:
+    """Query pratinjau: dari_id/akun_id bukan UUID (tebakan model) dibuang -> bawaan server; tanggal kosong dibuang."""
+    return {k: v for k, v in m.items()
+            if v not in (None, "") and (k not in ("dari_id", "akun_id") or _UUID.fullmatch(str(v)))}
+
+
+def periksa_biaya(m: dict) -> Optional[str]:
+    j = m.get("jumlah")
+    if not isinstance(j, int) or j <= 0:
+        return "jumlah struk wajib angka bulat > 0 (yang dibayar). Tak terbaca = tanyakan ke pengguna."
+    t = m.get("tanggal")
+    if t not in (None, "") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(t)):
+        return "tanggal wajib YYYY-MM-DD atau dikosongkan."
+    return None
+
 TOOLS = [
     Tool("cari_vendor", Kelas.READ, "Cari vendor (pemasok) menurut nama/kode/kontak. Wajib sebelum membuat faktur pembelian.",
          _obj({"search": S("Kata kunci (nama di kop/cap dokumen)"), "limit": {"type": "integer"}}, ["search"]),
@@ -600,6 +659,15 @@ TOOLS = [
          ubah_draf=ubah_draf_v5, warisi_draf=warisi_v5, siapkan_setuju=siapkan_setuju_v5, kunci_dokumen=kunci_dokumen_v5,
          urungkan=urungkan_v5, wajib_lampiran=True, medan_lunak=("nota_terbaca",),
          skema_bila_mati=(FLAG_JASA_TOOL, SKEMA_V5_LAMA)),
+    Tool("pratinjau_biaya_struk", Kelas.PREVIEW, "Pratinjau kartu biaya dari server (tanpa menyimpan).",
+         SKEMA_BIAYA, "GET", JALUR_BIAYA + "/pratinjau", tampil_ke_model=False, flag=FLAG_JASA_TOOL),
+    Tool("usul_biaya", Kelas.WRITE,
+         "Usulkan SATU kartu Tinjau BIAYA (pengeluaran yang SUDAH DIBAYAR) dari struk lunas tanpa vendor tetap (BBM, parkir, tol, makan). "
+         "Isi untuk + jumlah dibayar + tanggal struk; kas/bank & akun beban dipilih server di kartu. Tersimpan (dijurnal) hanya bila "
+         "pengguna Setuju. Tagihan vendor yang belum dibayar = usul_faktur_v5, bukan ini.",
+         SKEMA_BIAYA, "POST", JALUR_BIAYA, pratinjau="pratinjau_biaya_struk", judul_kartu="Biaya",
+         halaman="/biaya", periksa=periksa_biaya, dokumen_pratinjau=dokumen_biaya, lampiran_ke=lampiran_ke_biaya,
+         objek=_objek_kata("untuk"), flag=FLAG_JASA_TOOL, wajib_lampiran=True, lengkapi_payload=lengkapi_biaya, badan_pratinjau=badan_biaya),
     Tool("pratinjau_vendor_baru", Kelas.PREVIEW, "Pratinjau vendor baru dari server (tanpa menyimpan).",
          SKEMA_VENDOR, "POST", "/api/vendors/preview", tampil_ke_model=False),
     Tool("buat_vendor", Kelas.WRITE, "Usulkan vendor baru (tanpa saldo awal) dari data di dokumen. Kartu Tinjau; tersimpan sesudah Setuju.",
@@ -631,7 +699,7 @@ _BERKAS_PENGETAHUAN_JASA = os.path.join(os.path.dirname(__file__), "..", "penget
 
 def _varian_jasa() -> dict:
     with open(_BERKAS_PENGETAHUAN_JASA, encoding="utf-8") as f:
-        return {"flag": FLAG_JASA, "jenis_berkas": frozenset({"dokumen_pembelian"}), "pengetahuan": f.read(),
+        return {"flag": FLAG_JASA, "jenis_berkas": frozenset({"dokumen_pembelian", "struk_biaya"}), "pengetahuan": f.read(),
                 "petunjuk_jenis": PETUNJUK_JENIS_GENERIK}
 
 

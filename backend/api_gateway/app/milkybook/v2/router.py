@@ -2,6 +2,8 @@
 Izin per rute di ROUTE_PERMISSIONS (READ-authz: GET tak terpetakan = tertutup)."""
 from __future__ import annotations
 
+from datetime import date
+from uuid import UUID
 from typing import Callable, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -85,13 +87,15 @@ def buat_router_v2(*, flag_fn: Callable, conn_fn: Callable, izin_fn: Callable,
 
     @r.get("/biaya/pratinjau")
     async def pratinjau_biaya_v2(request: Request, untuk: str = Query("", max_length=100),
-                                 jumlah: Optional[int] = Query(None, gt=0, le=biaya.MAKS_JUMLAH)):
+                                 jumlah: Optional[int] = Query(None, gt=0, le=biaya.MAKS_JUMLAH),
+                                 dari_id: Optional[UUID] = Query(None), akun_id: Optional[UUID] = Query(None),
+                                 tanggal: Optional[date] = Query(None)):
         """Kartu tinjau catat biaya (02-ALUR §F): Dari/Akun belajar dari riwayat; baca saja."""
         from ...utils.tanggal_tenant import tanggal_dokumen
         user = await _pengguna(request)
         async with conn_fn() as conn:
             hari_ini = await tanggal_dokumen(conn, user["tenant_id"])
-            return await biaya.pratinjau(conn, user["tenant_id"], untuk, jumlah, hari_ini)
+            return await biaya.pratinjau(conn, user["tenant_id"], untuk, jumlah, tanggal or hari_ini, dari_id, akun_id)
 
     @r.post("/biaya")
     async def catat_biaya_v2(request: Request, body: biaya.CatatBiaya, response: Response):

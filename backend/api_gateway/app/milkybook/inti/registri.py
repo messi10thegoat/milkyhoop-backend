@@ -119,6 +119,9 @@ class Tool:
     # (flag, skema_sempit): flag MATI -> model & validasi giliran memakai skema_sempit (perilaku lama persis); `skema` = bentuk lengkap
     # (dipakai juga memvalidasi ulang kartu yang sudah lahir).
     skema_bila_mati: Optional[tuple] = None
+    # 3b (kartu biaya): fn(payload, isi_pratinjau) -> payload kartu; mengisi pilihan yang TAMPIL di kartu (mis. Dari/Akun hasil pratinjau
+    # server) agar yang disetujui = yang dilihat pengguna. None = payload apa adanya.
+    lengkapi_payload: Optional[Callable[[dict, Any], dict]] = None
 
     def berlaku(self, fitur: Optional[Iterable[str]]) -> bool:
         f = set(fitur or ())
