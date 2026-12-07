@@ -836,6 +836,19 @@ def _satuan_text(b) -> str:
     return "; ".join(bagian)
 
 
+def _konversi_rinci(b) -> list:
+    """Satu teks per konversi: '1 karung = 50 kg · jual Rp 100.000,50 · beli Rp 90.000,25' (harga hanya bila diisi)."""
+    out = []
+    for c in (b.conversions or []):
+        t = f"1 {c.conversion_unit} = {c.conversion_factor.normalize():f} {b.base_unit}"
+        if getattr(c, "sales_price", None) is not None:
+            t += f" · jual {tg.rp(c.sales_price)}"
+        if getattr(c, "purchase_price", None) is not None:
+            t += f" · beli {tg.rp(c.purchase_price)}"
+        out.append({"conversion_unit": c.conversion_unit, "conversion_factor": str(c.conversion_factor.normalize()), "konversi_text": t})
+    return out
+
+
 @router.post("/items/preview")
 async def preview_create_item(request: Request, body: dict):
     """Pratinjau BUAT barang (AS-G14): penentu SAMA dengan POST /items (tanpa_stok_bila_bukan_barang + periksa_badan_item +
@@ -898,7 +911,7 @@ async def preview_create_item(request: Request, body: dict):
                "purchase_price": b.purchase_price,
                "harga_jual_text": tg.rp(b.sales_price) if b.sales_price is not None else None,
                "harga_beli_text": tg.rp(b.purchase_price) if b.purchase_price is not None else None,
-               "satuan_text": _satuan_text(b), "dimensi_rinci": dimensi_rinci, "merek_rinci": BA.rinci_merek(b.merek),
+               "satuan_text": _satuan_text(b), "konversi": _konversi_rinci(b), "dimensi_rinci": dimensi_rinci, "merek_rinci": BA.rinci_merek(b.merek),
                "kategori": b.kategori, "kategori_diisi_bawaan": bool(b.kategori) and not kat_awal,
                "kategori_text": (f"Kategori '{b.kategori}' diisi otomatis (kategori bawaan usaha)." if (b.kategori and not kat_awal) else None),
                "berlaku": berlaku, "peringatan": peringatan, "stok_awal_tanggal": sa["tanggal"].isoformat() if sa and sa["tanggal"] else None,
