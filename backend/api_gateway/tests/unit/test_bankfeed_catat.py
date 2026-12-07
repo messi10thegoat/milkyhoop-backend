@@ -320,7 +320,7 @@ def test_pratinjau_batalkan_menampilkan_tiga_hal_terpisah_dan_menyaring_blok_tau
     h = _prev(_K(_m(status="dicatat", cara="catat"), tautan=[_tt()]), "batalkan", {"alasan": "salah catat"})
     assert h["blocks"] == []                                   # tautan baris INI dilepas lebih dulu saat tulis -> bukan penghalang
     assert p["void_rencana"][-1][2] is True and p["void_rencana"][-1][3] is False        # pratinjau READ ONLY, tanpa kunci
-    assert h["kalimat_tiga"] == ["Dokumen MT-AB12CD34 dibatalkan", "Jurnal pembalik RV-MT-AB12CD34 dibuat", "Baris kembali ke Untuk ditinjau"]
+    assert h["kalimat_tiga"] == ["Dokumen MT-AB12CD34 akan dibatalkan", "Jurnal pembalik RV-MT-AB12CD34 akan dibuat", "Baris akan kembali ke Untuk ditinjau"]
 
 
 def test_pratinjau_batalkan_blok_lain_tetap_tampil(monkeypatch):

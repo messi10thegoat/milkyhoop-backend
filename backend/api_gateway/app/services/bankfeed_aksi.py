@@ -605,7 +605,7 @@ async def rencana_batalkan(conn, tid: str, rekening_id, mutasi_id, body: dict, b
         for b in bl2.daftar:
             if not _penjaga_tautan(b["code"], b.get("message")):
                 bl.daftar.append(b)
-        h["kalimat_tiga"] = [f"Dokumen {nomor} dibatalkan", f"Jurnal pembalik RV-{nomor} dibuat", f"Baris kembali ke {BD.STATUS_TEKS[h['kembali_ke']]}"]
+        h["kalimat_tiga"] = [f"Dokumen {nomor} akan dibatalkan", f"Jurnal pembalik RV-{nomor} akan dibuat", f"Baris akan kembali ke {BD.STATUS_TEKS[h['kembali_ke']]}"]
         h["kalimat"] = "; ".join(h["kalimat_tiga"]) + "."
     return h
 
