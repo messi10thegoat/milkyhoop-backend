@@ -79,10 +79,12 @@ async def perpanjang(conn, tenant_id: str, job_id: str) -> None:
                        job_id, SEWA_DETIK)
 
 
-async def selesai(conn, tenant_id: str, job_id: str, *, kartu_id: Optional[str] = None, galat: Optional[str] = None) -> None:
-    """kartu_id -> 'siap'; galat -> 'gagal' (pesan server untuk kartu). Hanya dari 'proses' (idempoten)."""
+async def selesai(conn, tenant_id: str, job_id: str, *, kartu_id: Optional[str] = None, galat: Optional[str] = None,
+                  perlu_jawaban: bool = False) -> None:
+    """kartu_id -> 'siap'; perlu_jawaban (agen bertanya, tanpa kartu) -> 'siap' kartu_id NULL; galat -> 'gagal'.
+    Hanya dari 'proses' (idempoten)."""
     await _tenant(conn, tenant_id)
-    status = "siap" if kartu_id else "gagal"
+    status = "siap" if (kartu_id or perlu_jawaban) else "gagal"
     await conn.execute("UPDATE milkybook_antrean SET status=$2, kartu_id=$3, galat=$4, selesai_at=now(), sewa_sampai=NULL "
                        "WHERE id=$1 AND status='proses'", job_id, status, kartu_id, (galat or None) and galat[:500])
 
@@ -131,8 +133,12 @@ TEKS_STATUS = {
 }
 
 
+TEKS_PERLU_JAWABAN = "Perlu jawaban Anda"
+
+
 def tampil(job: dict) -> dict:
     """Bentuk untuk FE: teks status dari server (FE tak merangkai)."""
     b = job.get("berkas") or {}
-    return {"id": job["id"], "nama": b.get("nama"), "status": job["status"], "status_teks": TEKS_STATUS.get(job["status"], job["status"]),
+    teks = TEKS_PERLU_JAWABAN if job["status"] in ("siap", "ditinjau") and not job.get("kartu_id") else TEKS_STATUS.get(job["status"], job["status"])
+    return {"id": job["id"], "nama": b.get("nama"), "status": job["status"], "status_teks": teks,
             "sesi_id": job["sesi_id"], "kartu_id": job.get("kartu_id"), "galat": job.get("galat")}

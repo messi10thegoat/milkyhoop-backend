@@ -35,6 +35,10 @@ def pesan_galat(peristiwa: list) -> Optional[str]:
     return None
 
 
+def ada_balasan_teks(peristiwa: list) -> bool:
+    return any(e.get("jenis") == "teks" and str(e.get("teks") or "").strip() for e in peristiwa)
+
+
 async def jalankan_satu(job: dict, *, koneksi_fn: Callable, penyimpanan, gudang, putaran, alat, batas_detik: float,
                         teks: str = TEKS_BAWAAN) -> str:
     """Satu job yang SUDAH diklaim ('proses', bersewa). -> status akhir: 'siap' | 'gagal' | 'menunggu'."""
@@ -73,7 +77,12 @@ async def jalankan_satu(job: dict, *, koneksi_fn: Callable, penyimpanan, gudang,
             if kid:
                 await MA.selesai(c, tenant_id, job["id"], kartu_id=kid)
                 return "siap"
-            await MA.selesai(c, tenant_id, job["id"], galat=pesan_galat(peristiwa) or PESAN_GAGAL)
+            g = pesan_galat(peristiwa)
+            if g is None and ada_balasan_teks(peristiwa):
+                # agen membaca lalu BERTANYA (jatuh tempo, vendor baru, ...) = bukan gagal: perlu jawaban pengguna
+                await MA.selesai(c, tenant_id, job["id"], perlu_jawaban=True)
+                return "siap"
+            await MA.selesai(c, tenant_id, job["id"], galat=g or PESAN_GAGAL)
             return "gagal"
     except asyncio.TimeoutError:
         async with koneksi_fn() as c:

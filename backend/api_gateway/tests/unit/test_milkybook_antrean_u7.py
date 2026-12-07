@@ -25,7 +25,8 @@ class _Catat:
 
 
 def _pasang_ma(monkeypatch, catat):
-    async def selesai(c, t, jid, *, kartu_id=None, galat=None): catat.panggil.append(("selesai", jid, kartu_id, galat))
+    async def selesai(c, t, jid, *, kartu_id=None, galat=None, perlu_jawaban=False):
+        catat.panggil.append(("selesai", jid, kartu_id, galat) if not perlu_jawaban else ("perlu_jawaban", jid))
     async def tertunda(c, t, jid, alasan="token"): catat.panggil.append(("tertunda", jid))
     async def perpanjang(c, t, jid): catat.panggil.append(("perpanjang", jid))
     monkeypatch.setattr(MA, "selesai", selesai)
@@ -103,8 +104,18 @@ def test_tanpa_kartu_gagal_dengan_pesan_server(monkeypatch):
     assert _jalan(_Penyimpanan(), _Putaran([{"jenis": "galat", "pesan": "Nota ini bukan faktur."}])) == "gagal"
     assert ("selesai", "j1", None, "Nota ini bukan faktur.") in c.panggil
     c2 = _Catat(); _pasang_ma(monkeypatch, c2)
-    assert _jalan(_Penyimpanan(), _Putaran([{"jenis": "teks", "teks": "hmm"}])) == "gagal"
+    assert _jalan(_Penyimpanan(), _Putaran([{"jenis": "selesai"}])) == "gagal"
     assert c2.panggil[-1][3] == AL.PESAN_GAGAL
+
+
+def test_agen_bertanya_tanpa_kartu_perlu_jawaban_bukan_gagal(monkeypatch):
+    """Uji nyata kaos 8 Des: agen membaca nota lalu bertanya jatuh tempo -> dulu 'gagal' 'tidak bisa dibaca' (menyesatkan)."""
+    c = _Catat(); _pasang_ma(monkeypatch, c)
+    assert _jalan(_Penyimpanan(), _Putaran([{"jenis": "teks", "teks": "Kapan jatuh temponya?"}, {"jenis": "selesai"}])) == "siap"
+    assert ("perlu_jawaban", "j1") in c.panggil and not any(p[0] == "selesai" for p in c.panggil)
+    t = MA.tampil({"id": "j", "berkas": {}, "status": "siap", "sesi_id": "s", "kartu_id": None, "galat": None})
+    assert t["status_teks"] == "Perlu jawaban Anda"
+    assert MA.tampil({"id": "j", "berkas": {}, "status": "siap", "sesi_id": "s", "kartu_id": "k", "galat": None})["status_teks"] == "Siap ditinjau"
 
 
 def test_sesi_sibuk_atau_token_menunggu_bukan_gagal(monkeypatch):
