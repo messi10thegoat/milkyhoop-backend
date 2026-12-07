@@ -1,8 +1,9 @@
--- V534: MilkyBook MB-U7 — antrean dokumen latar (unggah banyak nota → satu pekerjaan per dokumen → kartu siap ditinjau).
+-- V535: MilkyBook MB-U7 — antrean dokumen latar (unggah banyak nota → satu pekerjaan per dokumen → kartu siap ditinjau).
 -- GO migrasi pemilik LANGSUNG 7 Des 2026 17:49 WIB (sesi MILKYBOOK, "Oke"). Putusan MASTER: tabel sendiri (job ≠ obrolan; retry/idempoten/kunci per tenant).
 -- SATU tabel baru KOSONG; nol baris lama berubah; nol jurnal/uang. Draf faktur tetap HANYA lewat Tinjau + Setuju (⌘↵) seperti sekarang.
 -- Kode di balik flag gelap milkybook_antrean_v1 (flag mati = tabel tak dikueri, pekerja melewati tenant). Pekerja = mbpekerja (putusan 1 Des), batas paralel per tenant.
--- Pembalik: V534__milkybook_antrean_ROLLBACK.sql (gagal keras bila berisi).
+-- Nomor V535: V534 dipakai BE2 (PPN Biaya per baris) — koordinasi MASTER 7 Des.
+-- Pembalik: V535__milkybook_antrean_ROLLBACK.sql (gagal keras bila berisi).
 
 CREATE TABLE milkybook_antrean (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -17,10 +18,12 @@ CREATE TABLE milkybook_antrean (
   kunci_idempoten text NOT NULL,               -- sha256 isi berkas + sesi: unggah ulang = baris sama
   dibuat timestamptz NOT NULL DEFAULT now(),
   mulai_at timestamptz,
+  sewa_sampai timestamptz,                     -- lease pekerja: 'proses' lewat sewa_sampai (restart/window) kembali ke 'antre' (percobaan maks 2)
   selesai_at timestamptz,
   UNIQUE (tenant_id, kunci_idempoten)
 );
 CREATE INDEX ix_mba_ambil ON milkybook_antrean (status, dibuat) WHERE status = 'antre';
+CREATE INDEX ix_mba_sewa ON milkybook_antrean (sewa_sampai) WHERE status = 'proses';
 CREATE INDEX ix_mba_tinjau ON milkybook_antrean (tenant_id, user_id, status, dibuat);
 ALTER TABLE milkybook_antrean ENABLE ROW LEVEL SECURITY;
 ALTER TABLE milkybook_antrean FORCE ROW LEVEL SECURITY;
