@@ -29,7 +29,8 @@ IZIN_V2 = {"/api/milkybook/kesehatan-model": ("tenant_settings", "U"),  # PROBE-
            "/api/milkybook/v2/biaya/pratinjau": ("expense", "R"),  # catat biaya: izin modul pengeluaran
            "/api/milkybook/v2/biaya": ("expense", "C"),
            "/api/milkybook/v2/pengingat": ("purchase_invoice", "R"),  # v5 t3: salin izin baca FPB (butir 6)
-           "/api/milkybook/v2/pengingat/{pid}/baca": ("purchase_invoice", "R")}  # buat penawaran; master baru dicek di handler
+           "/api/milkybook/v2/pengingat/{pid}/baca": ("purchase_invoice", "R"),
+           ("/api/milkybook/antrean", "POST"): ("purchase_invoice", "C")}  # MB-U7 = salinan pesan-dokumen (butir 6); GET = quote R (salinan GET /sesi)  # buat penawaran; master baru dicek di handler
 
 
 def test_setiap_rute_terpetakan_izin_quote_r_pola_pertama():
@@ -41,7 +42,7 @@ def test_setiap_rute_terpetakan_izin_quote_r_pola_pertama():
             continue  # rute MESIN (tanpa pengguna): dijaga SKIP + WRITE_EXEMPT + token di rute -> test_rute_mesin_pekerja
         konkret = re.sub(r"\{[a-z_]+\}", "00000000-0000-4000-8000-000000000000", jalur)
         pertama = next(((m, a) for p, ms, m, a in tabel if metode in ms and re.match(p, konkret)), None)
-        assert pertama == IZIN_V2.get(jalur, ("quote", "R")), (jalur, pertama)
+        assert pertama == IZIN_V2.get((jalur, metode), IZIN_V2.get(jalur, ("quote", "R"))), (jalur, metode, pertama)
 
 
 def test_inventaris_rute_tulis_memuat_rute_milkybook():

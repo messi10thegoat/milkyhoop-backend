@@ -33,6 +33,8 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/milkybook/(sesi|sesi/[^/]+/pesan|kartu/[^/]+/(setuju|tolak|ubah|urungkan))$", ["POST"], "quote", "R"),  # urungkan v5 = salin izin rute kartu sejenis (butir 6); hapus draf tetap lewat izin DELETE /api/bills pengguna
     # F (PEMILIK LANGSUNG 1 Des, tabel 14 peran): unggah dokumen = izin MODUL TUJUAN paket penerima berkas (pembelian = Faktur Pembelian C).
     (r"^/api/milkybook/sesi/[^/]+/pesan-dokumen$", ["POST"], "purchase_invoice", "C"),
+    (r"^/api/milkybook/antrean$", ["POST"], "purchase_invoice", "C"),  # MB-U7 unggah banyak nota (latar) = salinan pesan-dokumen (butir 6, GO MASTER 7 Des); flag milkybook_antrean_v1 dicek di handler (mati = 404)
+    (r"^/api/milkybook/antrean$", ["GET"], "quote", "R"),  # MB-U7 daftar antrean "Tinjau (N)" = salinan GET /sesi (butir 6, GO MASTER 7 Des)
     (r"^/api/milkybook/sesi/[^/]+$", ["GET"], "quote", "R"),  # #7 pulihkan percakapan (READ-authz: GET tak terpetakan = tertutup)
     (r"^/api/milkybook/sesi/[^/]+/lampiran/[^/]+/pratinjau$", ["GET"], "quote", "R"),  # thumbnail riwayat = izin pulihkan (salin)
     (r"^/api/milkybook/sesi/[^/]+/antre/[^/]+$", ["DELETE"], "quote", "R"),  # #10 Esc: batalkan pesan antre (izin = pesan)
@@ -1434,6 +1436,7 @@ ROUTE_PERMISSIONS_ATAU: List[Tuple[str, List[str], Tuple[Tuple[str, str], ...]]]
     (r"^/api/milkybook/sesi/[^/]+/antre/[^/]+$", ["DELETE"], MILKYBOOK_ATAU),
     (r"^/api/milkybook/sesi/[^/]+/berhenti$", ["POST"], MILKYBOOK_ATAU),
     (r"^/api/milkybook/sesi$", ["GET"], MILKYBOOK_ATAU),
+    (r"^/api/milkybook/antrean$", ["GET"], MILKYBOOK_ATAU),  # MB-U7 = perlakuan GET /sesi (POST antrean = perlakuan pesan-dokumen: tak di peta ATAU)
     (r"^/api/milkybook/manifest$", ["GET"], MILKYBOOK_ATAU),
 ]
 _ATAU_TERKOMPILASI = [(re.compile(p), m, alt) for p, m, alt in ROUTE_PERMISSIONS_ATAU]
