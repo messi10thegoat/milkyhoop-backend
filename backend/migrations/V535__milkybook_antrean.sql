@@ -11,14 +11,14 @@ CREATE TABLE milkybook_antrean (
   user_id text NOT NULL,
   sesi_id text NOT NULL,                       -- percakapan tempat kartu muncul (milkybook_percakapan.sesi_id)
   berkas jsonb NOT NULL,                       -- {nama, mime, ukuran, kunci_simpan} — isi berkas di penyimpanan, bukan di sini
-  status text NOT NULL DEFAULT 'antre' CHECK (status IN ('antre','proses','siap','gagal','ditinjau')),
+  status text NOT NULL DEFAULT 'antre' CHECK (status IN ('antre','proses','menunggu','siap','gagal','ditinjau')),
   percobaan int NOT NULL DEFAULT 0,
   galat text,                                  -- pesan server untuk kartu 'gagal' (tanpa jejak teknis)
   kartu_id text,                               -- kartu Tinjau hasil (status siap/ditinjau)
   kunci_idempoten text NOT NULL,               -- sha256 isi berkas + sesi: unggah ulang = baris sama
   dibuat timestamptz NOT NULL DEFAULT now(),
   mulai_at timestamptz,
-  sewa_sampai timestamptz,                     -- lease pekerja: 'proses' lewat sewa_sampai (restart/window) kembali ke 'antre' (percobaan maks 2)
+  sewa_sampai timestamptz,                     -- lease: 'proses' lewat sewa_sampai → 'menunggu' (token hanya di memori; lanjut saat pengguna kembali aktif, MASTER A+C)
   selesai_at timestamptz,
   UNIQUE (tenant_id, kunci_idempoten)
 );
