@@ -245,7 +245,7 @@ def _klien(monkeypatch, flag=True):
     async def tanggal(conn, tenant):
         return HARI
 
-    async def pratinjau(conn, tenant, untuk, jumlah, hari):
+    async def pratinjau(conn, tenant, untuk, jumlah, hari, dari_id=None, akun_id=None):
         tangkap["pratinjau"] = (tenant, untuk, jumlah, hari)
         return {"siap": True}
 
