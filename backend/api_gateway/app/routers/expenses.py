@@ -607,6 +607,17 @@ async def calculate_expense_totals(request: Request, body: CreateExpenseRequest)
 
         # Calculate tax and PPh
         tax_amount, pph_amount, total_amount = _hitung_total(subtotal, body.tax_rate, body.pph_rate)
+        pajak_baris = None
+        if _BP.dipakai(body):   # V534: penentu SAMA dengan buat_biaya_inti
+            pool = await get_pool()
+            async with pool.acquire() as conn:
+                if not await _BP.aktif(conn, ctx["tenant_id"]):
+                    raise HTTPException(status_code=422, detail={"code": "PPN_BARIS_BELUM_AKTIF", "message": "PPN per baris / harga termasuk pajak belum diaktifkan untuk usaha ini."})
+                p = await _BP.rencana(conn, ctx["tenant_id"], body)
+            subtotal, pajak_baris = p["subtotal"], p["pajak_baris"]
+            _, pph_amount, _ = _hitung_total(subtotal, 0, body.pph_rate)
+            tax_amount = Decimal(p["pajak"])
+            total_amount = Decimal(subtotal) + tax_amount - pph_amount
 
         # B8: Tinjau biaya POSTED dari KAS yang membuat saldo minus -> blok KAS_MINUS (penentu SAMA dengan create_expense_journal)
         blocks = []
@@ -627,6 +638,7 @@ async def calculate_expense_totals(request: Request, body: CreateExpenseRequest)
                 "tax_amount": tax_amount,
                 "pph_amount": pph_amount,
                 "total_amount": total_amount,
+                **({"pajak_baris": pajak_baris} if pajak_baris is not None else {}),
             },
         }
 
@@ -1235,7 +1247,7 @@ async def get_expense_detail(request: Request, expense_id: UUID):
             if expense["is_itemized"]:
                 items = await conn.fetch(
                     """
-                    SELECT id, account_id, account_name, amount, notes, line_number
+                    SELECT id, account_id, account_name, amount, notes, line_number, tax_id, tax_rate, tax_amount
                     FROM expense_items
                     WHERE expense_id = $1
                     ORDER BY line_number
@@ -1872,6 +1884,14 @@ async def ubah_biaya_inti(conn, ctx: dict, expense_id, body: UpdateExpenseReques
     # Law 5: periode tanggal efektif harus terbuka
     await check_period_is_open(conn, ctx["tenant_id"], eff_date)
 
+    # V534: draf ber-PPN per baris / termasuk pajak. Jumlah kiriman diubah ke NETO sebelum jalur lama; ubahan non-uang mempertahankan pajak tersimpan.
+    ppn = await _BP.rencana_ubah(conn, ctx["tenant_id"], str(expense_id), existing, body, data)
+    if ppn and not ppn.get("pertahankan"):
+        if ppn["body"].line_items:
+            data["line_items"] = [i.model_dump() for i in ppn["body"].line_items]
+        else:
+            data["amount"] = ppn["body"].amount
+
     # Baris efektif: bila line_items dikirim -> ganti; else pakai yang ada
     new_items = data["line_items"] if "line_items" in data else None
     if new_items is not None and len(new_items) > 0:
@@ -1951,6 +1971,9 @@ async def ubah_biaya_inti(conn, ctx: dict, expense_id, body: UpdateExpenseReques
 
     # Recompute derived (Decimal) — cermin create_expense
     tax_amount, pph_amount, total_amount = _hitung_total(subtotal, eff_tax_rate, eff_pph_rate)
+    if ppn:
+        tax_amount = Decimal(ppn["pajak"])
+        total_amount = Decimal(int(subtotal)) + tax_amount - pph_amount
 
     eff_vendor_id = _eff("vendor_id")
     eff_billed_to = _eff("billed_to_customer_id")
@@ -2023,7 +2046,13 @@ async def ubah_biaya_inti(conn, ctx: dict, expense_id, body: UpdateExpenseReques
                     it.get("notes"),
                     idx,
                 )
-    elif "is_itemized" in data and not eff_is_itemized:
+    if ppn and not ppn.get("pertahankan"):
+        await conn.execute("UPDATE expenses SET harga_termasuk_pajak = $1 WHERE id = $2 AND tenant_id = $3", ppn["inklusif"], str(expense_id), ctx["tenant_id"])
+        for idx, (kode, tarif, pajak) in enumerate(ppn["baris_pajak"], 1):
+            await conn.execute("UPDATE expense_items SET tax_id = $1, tax_rate = $2, tax_amount = $3 WHERE expense_id = $4 AND tenant_id = $5 AND line_number = $6",
+                               str(kode) if kode else None, Decimal(str(tarif)), pajak, str(expense_id), ctx["tenant_id"], idx)
+
+    if new_items is None and "is_itemized" in data and not eff_is_itemized:
         await conn.execute(
             "DELETE FROM expense_items WHERE expense_id = $1 AND tenant_id = $2",
             str(expense_id),

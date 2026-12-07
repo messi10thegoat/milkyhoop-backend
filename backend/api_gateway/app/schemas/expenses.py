@@ -139,6 +139,7 @@ class UpdateExpenseRequest(BaseModel):
     reference: Optional[str] = None
     notes: Optional[str] = None
     has_receipt: Optional[bool] = None
+    harga_termasuk_pajak: Optional[bool] = None
 
 
 class VoidExpensePreviewRequest(BaseModel):
