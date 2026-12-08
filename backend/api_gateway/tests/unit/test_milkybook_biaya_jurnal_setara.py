@@ -18,8 +18,15 @@ class _Conn:
     async def fetchrow(self, q, *a): return None
     async def fetch(self, q, *a): return []
     async def execute(self, q, *a):
-        if "INSERT INTO journal_lines" in q:
-            self.baris.append((str(a[2]), Decimal(str(a[3])), Decimal(str(a[4])) if len(a) > 5 and not isinstance(a[4], str) else Decimal("0")))
+        if "INSERT INTO journal_lines" not in q:
+            return
+        sql = " ".join(q.split())
+        if "$3, $4, 0" in sql:      # debit = $4
+            self.baris.append((str(a[2]), Decimal(str(a[3])), Decimal("0")))
+        elif "$3, 0, $4" in sql:    # kredit = $4
+            self.baris.append((str(a[2]), Decimal("0"), Decimal(str(a[3]))))
+        else:
+            raise AssertionError("bentuk INSERT journal_lines asing: " + sql[:120])
 
 
 def _jurnal_nyata(monkeypatch, jumlah: int, akun: str, kas: str):
@@ -42,8 +49,8 @@ def test_rencana_sama_dengan_jurnal_posting(monkeypatch):
     akun, kas = str(uuid.uuid4()), str(uuid.uuid4())
     baris, total = _jurnal_nyata(monkeypatch, 150000, akun, kas)
     debit = [(a, d) for a, d, k in baris if d > 0]
-    kredit = [(a, d, k) for a, d, k in baris if d == 0]
-    assert debit == [(akun, Decimal(150000))] and len(kredit) == 1 and kredit[0][0] == kas and total == Decimal(150000)
+    kredit = [(a, k) for a, d, k in baris if k > 0]
+    assert debit == [(akun, Decimal(150000))] and kredit == [(kas, Decimal(150000))] and total == Decimal(150000)
     d, _ = asyncio.run(PB.dokumen_biaya({}, {"untuk": "UJI", "jumlah": 150000, "siap": True,
                                              "akun": {"id": akun, "nama": "Beban UJI"}, "dari": {"id": "bank", "nama": "Kas UJI"}}, None))
     r = d["jurnal_rencana"]["baris"]
