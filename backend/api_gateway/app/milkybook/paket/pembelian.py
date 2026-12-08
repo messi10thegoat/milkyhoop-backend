@@ -602,7 +602,9 @@ def lengkapi_biaya(payload: dict, pratinjau) -> dict:
 async def dokumen_biaya(payload: dict, pratinjau: dict, pelaksana) -> tuple:
     """Ringkasan kartu Usul Biaya dari pratinjau SERVER (angka/akun server, bukan model)."""
     p = pratinjau if isinstance(pratinjau, dict) else {}
-    return ({"jenis": "biaya", "untuk": p.get("untuk"), "jumlah": p.get("jumlah"), "tanggal": p.get("tanggal"),
+    # jumlah = TEKS rupiah server (FE tak merangkai). Asap U2 8 Des: angka bulat -> panel FE "Total —" (stub gerbang kirim teks).
+    from ..inti.format_tampil import rupiah as _rp_teks
+    return ({"jenis": "biaya", "untuk": p.get("untuk"), "jumlah": _rp_teks(p.get("jumlah")), "tanggal": p.get("tanggal"),
              "dari": p.get("dari"), "akun": p.get("akun"), "kurang": p.get("kurang") or [], "siap": bool(p.get("siap")),
              "pilihan_dari": p.get("pilihan_dari") or [], "pilihan_akun": p.get("pilihan_akun") or []}, None)
 
