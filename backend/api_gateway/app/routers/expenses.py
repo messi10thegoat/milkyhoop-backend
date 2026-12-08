@@ -522,7 +522,7 @@ async def get_expenses_summary(
                     f"COALESCE(SUM(total_amount) FILTER (WHERE {BD.sql_aksi(k, '$2')}), 0) AS {k}_value" for k in BD.SEMUA_KUNCI)
                 + f" FROM expenses WHERE expenses.tenant_id = $1{cari}",
                 ctx["tenant_id"], hari_ini, *par_cari)
-            # Kartu "bulan ini" = angka JURNAL (putusan MASTER 8 Des), penentu SAMA dgn total periode; count tetap dokumen
+            # Kartu "bulan ini" = angka JURNAL (putusan MASTER 8 Des), penentu SAMA dgn total periode; count = dokumen pembentuknya
             jurnal_bulan = await conn.fetchrow(
                 BD.sql_jurnal_beban(_JURNAL_BULAN.replace("{h}", "$2::date"), cari), ctx["tenant_id"], hari_ini, *par_cari)
 
@@ -536,6 +536,7 @@ async def get_expenses_summary(
                     **{f"{k}_{m}": (int(k_aksi[f"{k}_{m}"]) if m == "count" else float(k_aksi[f"{k}_{m}"]))
                        for k in BD.SEMUA_KUNCI for m in ("count", "value")},
                     "bulan_ini_value": float(jurnal_bulan["total_amount"]),
+                    "bulan_ini_count": int(jurnal_bulan["total_count"]),   # dokumen pembentuk angka itu (bukan draf)
                     "total_count": journal_summary["total_count"],
                     "total_amount": journal_summary["total_amount"],
                     "total_tax": total_tax,

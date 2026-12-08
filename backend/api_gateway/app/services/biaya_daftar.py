@@ -7,8 +7,8 @@ Kunci (saring; bukan partisi):
   tanpa_bukti = status posted ∧ tak ada lampiran (document_attachments)    -> PILL (hitung), desak 2
   bulan_ini   = status <> void ∧ bulan expense_date == bulan tanggal bisnis tenant -> KARTU (bukan nilai `aksi` baris)
 Bukti = lampiran document_attachments entity expense, belum dihapus (kebenaran), BUKAN has_receipt (bendera saat buat; tak diturunkan saat lampiran dihapus).
-Python `aksi_semua` dan SQL `sql_aksi` WAJIB setara (uji berpasangan). Nominal = total_amount dokumen (beku sesudah posted, Law 19), KECUALI bulan_ini_value = angka JURNAL (sql_jurnal_beban; putusan MASTER 8 Des);
-bulan_ini_count tetap jumlah dokumen (sama dgn ?aksi=bulan_ini)."""
+Python `aksi_semua` dan SQL `sql_aksi` WAJIB setara (uji berpasangan). Nominal = total_amount dokumen (beku sesudah posted, Law 19), KECUALI kartu bulan_ini_value/_count = angka JURNAL (sql_jurnal_beban; putusan MASTER 8 Des);
+?aksi=bulan_ini dan Σ daftar tetap menurut dokumen."""
 from typing import Optional
 
 AKSI_BIAYA = ("draf", "tanpa_bukti")   # urut desak; pill hitung

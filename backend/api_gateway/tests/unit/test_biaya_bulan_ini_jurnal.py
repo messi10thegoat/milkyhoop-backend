@@ -66,7 +66,7 @@ def test_ringkasan_bulan_ini_value_dari_jurnal(monkeypatch, cari):
     r = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
     r.state.user = {"tenant_id": "t1", "user_id": "00000000-0000-0000-0000-000000000001"}
     d = asyncio.run(EX.get_expenses_summary(r, period="year", search=cari))["data"]
-    assert d["bulan_ini_value"] == 45678.0 and d["bulan_ini_count"] == 3 and d["draf_value"] == 49011.0
+    assert d["bulan_ini_value"] == 45678.0 and d["bulan_ini_count"] == 2 and d["draf_value"] == 49011.0
     sql, arg = c.jurnal[-1]
     assert "DATE_TRUNC('month'" in sql and "je.journal_date" in sql   # selalu BULAN ini, walau period=year
     assert ("expenses.notes ILIKE $3" in sql) == bool(cari) and len(arg) == (4 if cari else 2)
