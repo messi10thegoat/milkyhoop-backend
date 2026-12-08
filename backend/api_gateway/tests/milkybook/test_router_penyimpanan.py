@@ -459,6 +459,14 @@ def test_rute_pratinjau_ukuran_besar_dan_cadangan_kecil():
     kecil = c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau", headers=h)
     assert besar.status_code == 200 and kecil.status_code == 200 and len(besar.content) > len(kecil.content)
     assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau?ukuran=besar", headers={"X-Uji-Tenant": "t2"}).status_code == 404
+    assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau?ukuran=besar", headers={**h, "X-Uji-User": "u2"}).status_code == 404
+    sid2 = c.post("/api/milkybook/sesi", headers=h).json()["sesi_id"]                       # percakapan lain milik pengguna sama
+    assert c.get(f"/api/milkybook/sesi/{sid2}/lampiran/{img['id']}/pratinjau?ukuran=besar", headers=h).status_code == 404
+    aneh = c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau?ukuran=xyz", headers=h)   # nilai lain = kecil, tanpa 500
+    assert aneh.status_code == 200 and aneh.content == kecil.content
+    n = len(g.isi)                                                                             # dibuat SEKALI saat unggah (bukan per permintaan)
+    c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau?ukuran=besar", headers=h)
+    assert len(g.isi) == n
 
 
 async def test_gambar_rusak_tanpa_pratinjau_tak_memblok():
