@@ -958,6 +958,15 @@ _LABEL_TIPE = {"deposit": "Setoran", "withdrawal": "Penarikan", "transfer_in": "
                "opening": "Saldo Awal", "fee": "Biaya Bank", "interest": "Bunga", "charge": "Biaya"}
 
 
+def _keterangan_mutasi(row):
+    """Keterangan TAMPILAN: baris Biaya = "Biaya EXP-… · <vendor>" (teks asli di DB tak diubah)."""
+    t = KR.teks_keterangan(row["description"])
+    pihak = (row["payee_payer"] or "").strip()
+    if t and str(row["reference_type"] or "").lower() == "expense" and pihak and pihak != "Expense" and pihak not in t:
+        return f"{t} · {pihak}"
+    return t
+
+
 def _penanda_mutasi(row) -> dict:
     """Kontrak mutasi lama (23 Nov 2026): source, journal_id, is_void_reversal (baris pembalik batal), label_sumber (teks server)."""
     jurnal = row.get("source") == "jurnal_lawan"
@@ -1160,7 +1169,7 @@ async def get_bank_transactions(
                     "running_balance": row["running_balance"],
                     "amount_text": uang_text(row["amount"]),
                     "running_balance_text": uang_text(row["running_balance"]),
-                    "description": KR.teks_keterangan(row["description"]),
+                    "description": _keterangan_mutasi(row),
                     "payee_payer": row["payee_payer"],
                     "reference_type": row["reference_type"],
                     "reference_id": str(row["reference_id"]) if row["reference_id"] else None,
