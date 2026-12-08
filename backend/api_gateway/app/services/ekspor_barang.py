@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Optional
 
 from . import impor_barang as IB
-from .netral_formula import netral as aman  # penetral bersama, diterapkan saat baris disusun
+from .netral_formula import netral
 
 MAKS_BARIS = 20000
 _TIPE_TEKS = {"goods": "barang", "non_inventory": "non stok", "service": "jasa"}
@@ -22,6 +22,10 @@ SELECT p.id, p.item_code, p.nama_produk, p.item_type, p.base_unit, p.sales_price
 FROM products p
 WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
 """
+
+
+def aman(v):
+    return netral(v, ketat=True)      # diterapkan saat baris disusun
 
 
 def _num(v) -> Optional[float]:

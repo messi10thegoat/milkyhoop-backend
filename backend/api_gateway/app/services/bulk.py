@@ -68,7 +68,7 @@ def _sel(v) -> str:
         return v.isoformat(sep=" ", timespec="minutes")
     if isinstance(v, date):
         return v.isoformat()
-    return netral(str(v))
+    return netral(str(v), ketat=True)
 
 
 def buat_csv(kolom: List[str], baris: List[list]) -> bytes:

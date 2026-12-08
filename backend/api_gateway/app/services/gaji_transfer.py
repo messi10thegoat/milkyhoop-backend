@@ -15,7 +15,7 @@ KOLOM = ["Nama karyawan", "Bank", "Nomor rekening", "Jumlah", "Keterangan"]
 
 
 def aman(teks) -> str:
-    return netral(str(teks or "").strip())
+    return netral(str(teks or "").strip(), ketat=True)
 
 
 def bersih_per_karyawan(baris_slip) -> dict:

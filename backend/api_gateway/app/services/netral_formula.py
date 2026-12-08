@@ -7,8 +7,9 @@ _AWAL_RUMUS = ("=", "+", "-", "@", "\t", "\r")
 _TEKS_ANGKA = re.compile(r"^[-+]?\s*(Rp\s?)?[-+]?\d[\d.,]*\s*%?$|^-+$")
 
 
-def netral(v):
-    if isinstance(v, str) and v.startswith(_AWAL_RUMUS) and not _TEKS_ANGKA.match(v):
+def netral(v, ketat: bool = False):
+    """ketat=True: sel yang SELALU teks pengguna (kode, nama, rekening; ekspor yang bisa diimpor ulang) -> teks mirip angka pun diberi '."""
+    if isinstance(v, str) and v.startswith(_AWAL_RUMUS) and (ketat or not _TEKS_ANGKA.match(v)):
         return "'" + v
     return v
 
