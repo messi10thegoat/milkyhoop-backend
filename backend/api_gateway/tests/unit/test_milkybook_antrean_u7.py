@@ -175,3 +175,11 @@ def test_rute_di_balik_flag():
     src = (APP / "milkybook" / "inti" / "router.py").read_text()
     assert '@r.post("/antrean")' in src and '@r.get("/antrean")' in src
     assert "MA.FLAG not in request.state.mb_fitur" in src
+
+
+def test_pengetahuan_jatuh_tempo_bawaan_tanpa_bertanya():
+    """Keluhan pemilik 8 Des: agen bertanya jatuh tempo lalu nota tak terbaca lagi -> unggah ulang. Bawaan ala Accurate + kartu di giliran unggah."""
+    md = (APP / "milkybook" / "pengetahuan" / "pembelian.md").read_text()
+    assert "Jatuh tempo tidak tertulis: JANGAN bertanya" in md and "payment_terms_days" in md
+    assert "HANYA terbaca di giliran ia diunggah" in md
+    assert "tanyakan, atau pakai tanggal faktur" not in md

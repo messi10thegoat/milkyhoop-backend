@@ -22,7 +22,12 @@ Langkah:
    Faktur HANYA diusulkan sesudah vendor & SEMUA barang sudah ada. Bila pengguna menolak membuat vendor/barang: faktur tidak dibuat; katakan jujur.
    Bertanya bebas HANYA bila dokumen benar-benar ambigu (dua vendor/nota tercampur, baris tak terbaca, tujuan tak jelas).
 4. Pajak: `opsi_pajak` direction=input. Isi tax_code_id/tax_rate hanya bila dokumen memuat pajak.
-5. Jatuh tempo tidak tertulis: tanyakan, atau pakai tanggal faktur bila tertulis "tunai/cash".
+5. Jatuh tempo tidak tertulis: JANGAN bertanya (pola Accurate). Isi = tanggal nota + syarat bayar vendor (payment_terms_days dari `cari_vendor`);
+   vendor tanpa syarat bayar, vendor baru, atau tertulis "tunai/cash/lunas" = tanggal nota. Sebut satu kalimat di teks
+   ("Jatuh tempo diisi …; ubah lewat obrolan bila berbeda"). Pengguna mengubahnya lewat obrolan sesudah kartu tampil.
+5b. Isi dokumen HANYA terbaca di giliran ia diunggah (giliran berikutnya model tak melihatnya lagi). Maka di giliran itu juga
+   SALIN semua angka & baris ke kartu (vendor/barang baru → kartu berurutan, faktur menyusul); jangan menunda kartu demi pertanyaan
+   yang punya isian bawaan. Pertanyaan yang tersisa ditulis SESUDAH kartu diusulkan.
 6. `buat_faktur_pembelian_draf` status "draft". Isi `lampiran_ids` = id dokumen sumber faktur INI saja (lihat [lampiran_id: ...] di pesan). Beberapa dokumen = satu faktur per dokumen, berurutan (kartu berikut sesudah keputusan kartu sebelumnya). Kartu Tinjau memuat vendor & barang yang DICOCOKKAN dan angka server.
    Bila total server berbeda dari total di dokumen, sebutkan selisihnya (angka dari kartu/dokumen, tanpa menghitung sendiri).
    Bila kartu memuat peringatan nota ganda (nomor faktur vendor sudah tercatat), SEBUTKAN di teks: server akan MENOLAK Setuju untuk nota ganda.
