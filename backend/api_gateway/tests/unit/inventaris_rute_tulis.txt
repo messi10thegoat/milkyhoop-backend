@@ -298,6 +298,8 @@ POST /api/bank-recurring
 POST /api/bank-recurring/{templat_id}/generate
 POST /api/bank-recurring/{templat_id}/pause
 POST /api/bank-recurring/{templat_id}/resume
+POST /api/bank-recurring/{templat_id}/skip
+POST /api/bank-recurring/{templat_id}/stop
 POST /api/bank-transfers
 POST /api/bank-transfers/preview
 POST /api/bank-transfers/{transfer_id}/post
