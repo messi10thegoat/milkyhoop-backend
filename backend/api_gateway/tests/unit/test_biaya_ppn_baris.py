@@ -213,3 +213,19 @@ def test_matriks_mode_per_baris(monkeypatch, header, inklusif, tarif2, pajak, su
                                             ExpenseItemRequest(account_id=uuid.uuid4(), amount=2000000, tax_rate=tarif2)])
     r = asyncio.run(BP.rencana(None, "t", body))
     assert (r["pajak_baris"], r["subtotal"], r["pajak"]) == (pajak, subtotal, sum(pajak))
+
+
+def test_semua_baris_tanpa_pajak_tetap_mode_header(monkeypatch):
+    """Tak bisa dibedakan dari klien lama (baris tanpa pajak + pajak header): header DITERAPKAN. Mode baris wajib tak mengirim header."""
+    from app.services import tax_factor as TF
+
+    async def satu(*a):
+        return (1, 1)
+
+    monkeypatch.setattr(TF, "resolve_dpp_factor", satu)
+    body = CreateExpenseRequest(expense_date="2026-12-08", paid_through_id=uuid.uuid4(), is_itemized=True, tax_rate=11,
+                                harga_termasuk_pajak=True,
+                                line_items=[ExpenseItemRequest(account_id=uuid.uuid4(), amount=150000),
+                                            ExpenseItemRequest(account_id=uuid.uuid4(), amount=2000000)])
+    r = asyncio.run(BP.rencana(None, "t", body))
+    assert (r["pajak_baris"], r["subtotal"], r["pajak"]) == ([14865, 198198], 1936937, 213063)
