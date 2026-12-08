@@ -832,6 +832,46 @@ async def list_expenses(
 # =============================================================================
 # AUTOCOMPLETE
 # =============================================================================
+@router.get("/export")
+async def ekspor_expenses(
+    request: Request,
+    format: Literal["xlsx", "csv"] = "xlsx",
+    status: Optional[Literal["all", "draft", "posted", "void"]] = "all",
+    vendor_id: Optional[UUID] = None,
+    account_id: Optional[UUID] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    search: Optional[str] = None,
+    sort_by: Literal["expense_date", "created_at", "total_amount", "vendor_name"] = "expense_date",
+    sort_order: Literal["asc", "desc"] = "desc",
+    is_billable: Optional[bool] = None,
+    billing_status: Optional[Literal["billable", "non_billable", "invoiced"]] = None,
+    aksi: Optional[Literal["draf", "tanpa_bukti", "bulan_ini"]] = None,
+    beban_bulan_ini: bool = False,
+):
+    """Ekspor daftar biaya sesuai saringan layar (flag gelap biaya_ekspor_v1). BACA saja."""
+    from ..services import biaya_ekspor as BE
+    from ..services import ekspor_kasbank as EK
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if (await conn.fetchval(BE.SQL_FLAG, ctx["tenant_id"], BE.FLAG)) is not True:
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+    items, skip = [], 0
+    while True:
+        h = await list_expenses(request, skip=skip, limit=100, status=status, vendor_id=vendor_id, account_id=account_id, date_from=date_from,
+                                date_to=date_to, search=search, sort_by=sort_by, sort_order=sort_order, is_billable=is_billable,
+                                billing_status=billing_status, aksi=aksi, with_totals=False, beban_bulan_ini=beban_bulan_ini)
+        if h["total"] > EK.MAKS_BARIS:
+            raise HTTPException(status_code=422, detail={"code": "TERLALU_BANYAK", "message": f"Maksimal {EK.MAKS_BARIS} baris per ekspor; persempit periode."})
+        items += h["items"]
+        skip += 100
+        if not h["has_more"]:
+            break
+    kolom, baris, bawah = BE.tabel(items)
+    return EK.respons_ekspor(format, "biaya", "daftar-biaya", kolom, baris, bawah)
+
+
 @router.get("/autocomplete", response_model=ExpenseAutocompleteResponse)
 async def autocomplete_expenses(
     request: Request,
