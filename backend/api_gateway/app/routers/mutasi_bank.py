@@ -51,7 +51,7 @@ async def daftar_mutasi_bank(request: Request, bank_account_id: UUID,
 @router.get("/{bank_account_id}/mutasi-bank/{mutasi_id}/calon", response_model=CalonMutasiResponse)
 async def calon_mutasi_bank(request: Request, bank_account_id: UUID, mutasi_id: UUID, q: Optional[str] = Query(None, max_length=100),
                             limit: int = Query(20, ge=1, le=50)):
-    """Calon dokumen untuk satu baris (READ ONLY; G1): nominal persis atau selisih Rp2.500 (periksa); ?q= nomor/nama/nominal melebar ke rentang -90/+20."""
+    """Calon dokumen untuk satu baris (READ ONLY; G1): nominal persis atau selisih kecil ≤ Rp10.000 (periksa); ?q= nomor/nama/nominal melebar ke rentang -90/+20."""
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:

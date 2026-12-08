@@ -396,6 +396,16 @@ def test_calon_bawaan_nominal_persis_dan_selisih_biaya_periksa():
     assert h["data"][0]["tanggal"] == "2026-10-10" and h["data"][0]["nominal"] == "500000.00"
 
 
+def test_calon_selisih_kecil_g18_sampai_10000_periksa_berteks_urut_terkecil():
+    mutasi = {"id": uuid.uuid4(), "tanggal": date(2026, 10, 10), "keterangan": BANK["keterangan"], "arah": "masuk", "nominal": D("500000.00"), "status": "untuk_ditinjau"}
+    kand = [_k("b1", nominal="490000.00"), _k("b2", nominal="501000.00"), _k("b3", nominal="510001.00"), _k("b4", nominal="489999.00"), _k("b5")]
+    data = asyncio.run(TB.calon(_KT(kand, mutasi=mutasi), T_, REK, mutasi["id"]))["data"]
+    assert [c["id"] for c in data] == ["b5", "b2", "b1"]
+    assert [c["keyakinan"] for c in data[1:]] == ["periksa", "periksa"] and data[0]["selisih_text"] is None
+    assert data[1]["selisih_text"].startswith("Dokumen lebih besar") and "1.000" in data[1]["selisih_text"]
+    assert data[2]["selisih_text"].startswith("Bank lebih besar") and "10.000" in data[2]["selisih_text"]
+
+
 def test_calon_q_melebar_ke_seluruh_rentang_nomor_nama_nominal():
     mutasi = {"id": uuid.uuid4(), "tanggal": date(2026, 10, 10), "keterangan": "X", "arah": "masuk", "nominal": D("500000.00"), "status": "untuk_ditinjau"}
     kand = [_k("b1", nomor="RCV-1"), _k("b3", nominal="123456.00", nomor="DEP-9", kontak="Budi Santoso")]

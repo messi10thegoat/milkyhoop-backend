@@ -4,7 +4,7 @@ Bagian MURNI (tanpa DB) ada di atas; bagian DB (`kandidat_bt`, `tebak`) di bawah
   pasangan batal (predikat SATU kasbank_ringkas.sql_bt_tanpa_batal), tanggal bt − tanggal bank ∈ [−90, +20] hari (P5). Satu kandidat + nama cocok + ≤3 hari → yakin;
   selain itu periksa. Dua kandidat nominal sama → periksa (tak dipilih diam). Gabungan 2–4 bt = 1 baris / 1 bt = 2–3 baris (nama cocok, ±10 hari) → HANYA periksa.
   Yakin hanya untuk dokumen PEMBAYARAN (SUMBER_YAKIN; biaya/manual/penyesuaian/saldo awal paling tinggi periksa) DAN dokumen yang tak diperebutkan baris lain.
-  Selisih biaya Rp2.500 BUKAN toleransi: tebak = nominal persis; hanya /calon yang menampilkan, selalu periksa.
+  Selisih biaya Rp2.500 BUKAN toleransi: tebak = nominal persis; hanya /calon yang menampilkan (selisih kecil ≤ Rp10.000), selalu periksa.
 - BAWAAN BCA (putusan F2): BIAYA ADM→5-20850 Biaya Administrasi Bank · BUNGA→4-90000 Pendapatan Lain-lain · PAJAK BUNGA→5-80000 Beban Pajak; akun di-resolve runtime
   (Law 27); tak ada → blok AKUN_BAWAAN_TAK_ADA (tak membuat CoA diam-diam); keyakinan periksa.
 - Selain itu kosong/kurang_data. K4: layak_massal = yakin DAN unik dua arah (1:1, bukan gabungan, tanpa mungkin_dobel_dengan, status untuk_ditinjau)."""
@@ -24,6 +24,7 @@ MAKS_DOBEL = 5                           # id baris saingan yang dikirim ke FE (
 GABUNGAN_MAKS_BT, GABUNGAN_MAKS_BARIS = 4, 3
 GABUNGAN_MAKS_KANDIDAT = 12              # batas kombinasi (2^12 terkecil) — kandidat lebih banyak = tak digabung
 SELISIH_BI_FAST = Decimal("2500")
+SELISIH_KECIL_MAKS = Decimal("10000")  # G18: batas usulan /calon (bukan toleransi; selalu periksa, tebak tetap persis)
 # "Yakin" hanya bila dokumen kandidat adalah dokumen PEMBAYARAN yang membawa pihak jelas. Biaya (EXPENSE), entri manual (BANK_TRANSACTION), penyesuaian,
 # saldo awal dan sumber tak dikenal tetap boleh jadi kandidat tetapi paling tinggi PERIKSA (default tolak). Terukur golden: 3/3 dokumen biaya TAK punya
 # pasangan bank di jawaban benar, sedangkan 19/19 "yakin" benar berasal dari dokumen pembayaran/uang muka/penerimaan.
@@ -336,8 +337,15 @@ def ringkas_tebakan(t: dict) -> dict:
     return h
 
 
+def teks_selisih(selisih) -> Optional[str]:
+    """selisih = nominal dokumen − nominal bank."""
+    if not selisih:
+        return None
+    return f"{'Dokumen' if selisih > 0 else 'Bank'} lebih besar {tg.rp(abs(selisih))}"
+
+
 async def calon(conn, tid: str, rekening_id, mutasi_id, q: Optional[str] = None, limit: int = 20) -> dict:
-    """G1 (READ ONLY): calon dokumen untuk SATU baris, berskor. Bawaan = nominal persis atau selisih Rp2.500 (periksa); ?q= (nomor/nama/nominal) melebar
+    """G1 (READ ONLY): calon dokumen untuk SATU baris, berskor. Bawaan = nominal persis atau selisih kecil ≤ Rp10.000 (periksa); ?q= (nomor/nama/nominal) melebar
     ke seluruh rentang P5 (−90/+20) arah sama. Tak menulis apa pun."""
     m = await conn.fetchrow(SQL_MUTASI_SATU, tid, rekening_id, mutasi_id)
     if not m:
@@ -351,8 +359,9 @@ async def calon(conn, tid: str, rekening_id, mutasi_id, q: Optional[str] = None,
         kand = [k for k in kand if kata in str(k["nomor"] or "").lower() or kata in str(k["kontak_nama"] or "").lower()
                 or (digit and digit in str(int(k["nominal"])))]
     else:
-        kand = [k for k in kand if k["nominal"] == baris["nominal"] or abs(k["nominal"] - baris["nominal"]) == SELISIH_BI_FAST]
-    skor = sorted((skor_calon(baris, k) for k in kand), key=lambda s: (s["selisih_nominal"] is not None and s["selisih_nominal"] != 0, abs(s["selisih_hari"]), str(s["id"])))
-    data = [{**s, "tanggal": s["tanggal"].isoformat(), "nominal": str(s["nominal"]), "selisih_nominal": None if s["selisih_nominal"] in (None, 0) else str(s["selisih_nominal"])}
+        kand = [k for k in kand if k["nominal"] == baris["nominal"] or abs(k["nominal"] - baris["nominal"]) <= SELISIH_KECIL_MAKS]
+    skor = sorted((skor_calon(baris, k) for k in kand), key=lambda s: (s["selisih_nominal"] is not None and s["selisih_nominal"] != 0, abs(s["selisih_nominal"] or 0), abs(s["selisih_hari"]), str(s["id"])))
+    data = [{**s, "tanggal": s["tanggal"].isoformat(), "nominal": str(s["nominal"]), "selisih_nominal": None if s["selisih_nominal"] in (None, 0) else str(s["selisih_nominal"]),
+             "selisih_text": teks_selisih(s["selisih_nominal"])}
             for s in skor[:max(1, min(limit, BATAS_CALON))]]
     return {"data": data, "jumlah": len(skor)}
