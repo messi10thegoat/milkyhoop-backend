@@ -135,3 +135,42 @@ async def test_router_ubah_catatan_mempertahankan_pajak_tersimpan(monkeypatch):
     TE._patch(monkeypatch, c)
     await TE.update_expense(TE._req(), TE.EXP, UpdateExpenseRequest(notes="ganti catatan"))
     assert int(c.updated[11]) == 11000 and int(c.updated[15]) == 100000 and int(c.updated[16]) == 111000
+
+
+# --- lewat HTTP: response_model tak boleh membuang calculation.pajak_baris ------------------------------------
+def test_http_calculate_mengirim_pajak_baris(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.routers import expenses as E
+
+    class Acq:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *a):
+            return False
+
+    class Pool:
+        def acquire(self):
+            return Acq()
+
+    async def pool():
+        return Pool()
+
+    async def ya(*a):
+        return True
+
+    async def rencana(*a):
+        return {"subtotal": 100000, "pajak": 11000, "pajak_baris": [11000]}
+
+    monkeypatch.setattr(E, "get_pool", pool)
+    monkeypatch.setattr(E, "get_user_context", lambda r: {"tenant_id": "t", "user_id": "u"})
+    monkeypatch.setattr(E._BP, "aktif", ya)
+    monkeypatch.setattr(E._BP, "rencana", rencana)
+    app = FastAPI()
+    app.include_router(E.router, prefix="/api/expenses")
+    r = TestClient(app).post("/api/expenses/calculate", json={
+        "expense_date": "2026-12-08", "paid_through_id": str(uuid.uuid4()), "account_id": str(uuid.uuid4()),
+        "amount": 111000, "tax_rate": 11, "harga_termasuk_pajak": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["calculation"]["pajak_baris"] == [11000]

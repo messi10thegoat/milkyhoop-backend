@@ -398,6 +398,7 @@ class ExpenseCalculationResult(BaseModel):
     tax_amount: int = Field(..., description="PPN Masukan (subtotal * tax_rate / 100)")
     pph_amount: int = Field(..., description="PPh withheld (subtotal * pph_rate / 100)")
     total_amount: int = Field(..., description="Total = subtotal + tax - pph")
+    pajak_baris: Optional[List[int]] = None  # V534: pajak per baris; null bila jalur lama
 
 
 class CalculateExpenseResponse(BaseModel):
