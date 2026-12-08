@@ -172,11 +172,11 @@ def test_kabel_rute_dan_izin_struktural():
     from app.routers import bank_recurring as R
     app = Path(__file__).resolve().parents[2] / "app"
     src = (app / "routers" / "bank_recurring.py").read_text()
-    assert src.count("await KB.siap(") == 9 and "KT.rencana_tx_manual" not in src      # setiap rute (9 termasuk E3 ekspor): pagar flag/tabel dulu; penulis hanya di service
+    assert src.count("await KB.siap(") == 10 and "KT.rencana_tx_manual" not in src      # setiap rute (10 termasuk E3 ekspor + Lewati; Hentikan lewat _status): pagar flag/tabel dulu; penulis hanya di service
     assert "KB.eksekusi(conn, ctx, templat_id, body.tanggal_jadwal" in src
     pm = (app / "middleware" / "permission_middleware.py").read_text()
     assert pm.count('"/api/bank-recurring') + len(re.findall(r'\^/api/bank-recurring', pm)) >= 7
-    assert {r.path for r in R.router.routes} >= {"", "/due", "/{templat_id}", "/{templat_id}/generate", "/{templat_id}/pause", "/{templat_id}/resume"}
+    assert {r.path for r in R.router.routes} >= {"", "/due", "/{templat_id}", "/{templat_id}/generate", "/{templat_id}/pause", "/{templat_id}/resume", "/{templat_id}/skip", "/{templat_id}/stop"}
     main = (app / "main.py").read_text()
     assert 'bank_recurring.router, prefix="/api/bank-recurring"' in main
 
@@ -251,4 +251,111 @@ def test_sql_nama_memuat_tenant_dan_rute_memakai_perkaya():
     for s in (KB.SQL_NAMA_BANK, KB.SQL_NAMA_AKUN, KB.SQL_PAJAK):
         assert "tenant_id = $1" in s
     src = (Path(__file__).resolve().parents[2] / "app" / "routers" / "bank_recurring.py").read_text()
-    assert src.count("KB.perkaya(") == 7 and "**KB.ringkas_jatuh_tempo(data)" in src
+    assert src.count("KB.perkaya(") == 8 and "**KB.ringkas_jatuh_tempo(data)" in src
+
+
+# ---------------------------------------------------------------- Lewati / Hentikan / Ubah jadwal (tiket FE3 9 Des)
+class _CR:
+    """Koneksi rute: satu templat; UPDATE diterapkan menurut urutan parameternya."""
+
+    def __init__(self, t):
+        self.t, self.tulis = {"nama": "UJI", "last_date": None, "last_bank_transaction_id": None, "created_at": None, **t}, []
+
+    def transaction(self):
+        class _X:
+            async def __aenter__(s):
+                return s
+
+            async def __aexit__(s, *a):
+                return False
+        return _X()
+
+    async def fetchval(self, sql, *a):
+        return True
+
+    async def execute(self, sql, *a):
+        return "SELECT 1"
+
+    async def fetchrow(self, sql, *a):
+        if sql == KB.SQL_BACA_KUNCI:
+            return dict(self.t)
+        self.tulis.append(sql)
+        if "SET next_date = $3, status = $4" in sql:
+            self.t.update(next_date=a[2], status=a[3])
+        elif "SET status = $3" in sql:
+            self.t.update(status=a[2])
+        else:
+            self.t.update(nama=a[2] or self.t["nama"], end_date=a[4], status=a[5], frequency=a[6], interval_count=a[7], next_date=a[8], start_date=a[9])
+        return dict(self.t)
+
+
+def _rute(monkeypatch, **o):
+    from types import SimpleNamespace as S
+    from app.routers import bank_recurring as R
+    a = _akun("bank", 10 ** 6)
+    c = _CR(_templat(a, **o))
+
+    class _P:
+        def acquire(self):
+            class _A:
+                async def __aenter__(s):
+                    return c
+
+                async def __aexit__(s, *x):
+                    return False
+            return _A()
+
+    async def pool():
+        return _P()
+
+    async def apa_adanya(conn, tid, baris):
+        return baris
+    monkeypatch.setattr(R, "get_pool", pool)
+    monkeypatch.setattr(KB, "perkaya", apa_adanya)
+    return R, c, S(state=S(user={"tenant_id": T, "user_id": str(uuid4())}))
+
+
+def test_lewati_maju_satu_langkah_tanpa_transaksi_lalu_generate_tetap_benar(monkeypatch):
+    R, c, req = _rute(monkeypatch)
+    h = run(R.lewati(req, c.t["id"], R.Jalankan(tanggal_jadwal=TGL)))["data"]
+    assert (h["next_date"], h["jumlah_dibuat"], h["last_date"], h["status"]) == ("2026-02-28", 0, None, "active")
+    with pytest.raises(GalatBerkode) as e:
+        run(R.lewati(req, c.t["id"], R.Jalankan(tanggal_jadwal=TGL)))
+    assert (e.value.status_code, e.value.code) == (409, "BERULANG_SUDAH_DIBUAT")
+    assert KB.berikut_sesudah(c.t, c.t["next_date"]) == date(2026, 3, 31)       # bukan mengulang 28 Feb walau jumlah_dibuat 0
+
+
+def test_lewati_melampaui_akhir_menutup_dan_dijeda_ditolak(monkeypatch):
+    R, c, req = _rute(monkeypatch, end_date=TGL)
+    assert run(R.lewati(req, c.t["id"], R.Jalankan(tanggal_jadwal=TGL)))["data"]["status"] == "ended"
+    R, c, req = _rute(monkeypatch, status="paused")
+    with pytest.raises(GalatBerkode) as e:
+        run(R.lewati(req, c.t["id"], R.Jalankan(tanggal_jadwal=TGL)))
+    assert e.value.code == "BERULANG_TIDAK_AKTIF" and c.tulis == []
+
+
+def test_hentikan_dari_aktif_atau_dijeda_dan_ubah_nama_tak_menghidupkan(monkeypatch):
+    for awal in ("active", "paused"):
+        R, c, req = _rute(monkeypatch, status=awal)
+        assert run(R.hentikan(req, c.t["id"]))["data"]["status"] == "ended"
+        with pytest.raises(GalatBerkode):
+            run(R.hentikan(req, c.t["id"]))
+        assert run(R.ubah(req, c.t["id"], R.TemplatUbah(nama="Baru")))["data"]["status"] == "ended"
+        assert run(R.ubah(req, c.t["id"], R.TemplatUbah(end_date=date(2026, 12, 31))))["data"]["status"] == "active"
+
+
+def test_ubah_jadwal_memindah_jangkar_dan_yang_sama_tidak(monkeypatch):
+    R, c, req = _rute(monkeypatch)
+    run(R.ubah(req, c.t["id"], R.TemplatUbah(frequency="monthly", interval_count=1, next_date=TGL)))
+    assert c.t["start_date"] == TGL
+    h = run(R.ubah(req, c.t["id"], R.TemplatUbah(frequency="weekly", interval_count=2, next_date=date(2026, 3, 5))))["data"]
+    assert (h["frequency"], h["interval_count"], h["next_date"], h["start_date"]) == ("weekly", 2, "2026-03-05", "2026-03-05")
+    assert KB.berikut_sesudah(c.t, c.t["next_date"]) == date(2026, 3, 19)
+    with pytest.raises(GalatBerkode):
+        run(R.ubah(req, c.t["id"], R.TemplatUbah(next_date=date(2026, 5, 1), end_date=date(2026, 4, 1))))
+
+
+def test_izin_lewati_hentikan_sama_dengan_jeda():
+    from app.middleware.permission_middleware import izin_untuk_jalur
+    for aksi in ("pause", "skip", "stop"):
+        assert izin_untuk_jalur(f"/api/bank-recurring/{uuid4()}/{aksi}", "POST") == ("kas_bank", "U")

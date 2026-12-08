@@ -46,6 +46,9 @@ class TemplatUbah(BaseModel):
     nama: Optional[str] = Field(None, min_length=1, max_length=100)
     payload: Optional[Dict[str, Any]] = None
     end_date: Optional[date] = None
+    frequency: Optional[str] = None
+    interval_count: Optional[int] = Field(None, ge=1)
+    next_date: Optional[date] = None
 
 
 class Jalankan(BaseModel):
@@ -147,18 +150,23 @@ async def ubah(request: Request, templat_id: UUID, body: TemplatUbah):
             t = await conn.fetchrow(KB.SQL_BACA_KUNCI, templat_id, tid)
             if not t:
                 raise KB.galat("BERULANG_TIDAK_DITEMUKAN", 404)
+            frekuensi, interval = body.frequency or t["frequency"], body.interval_count or t["interval_count"]
+            berikut = body.next_date or t["next_date"]
+            jadwal_baru = (frekuensi, interval, berikut) != (t["frequency"], t["interval_count"], t["next_date"])
+            mulai = berikut if jadwal_baru else t["start_date"]  # jadwal berubah -> jangkar pindah ke jadwal berikut
             payload = _bersih(body.payload) if body.payload is not None else None
             if payload is not None:
-                await KB.periksa_templat(conn, tid, t["bank_account_id"], payload, t["next_date"], CreateManualTransactionRequest, KT)
+                await KB.periksa_templat(conn, tid, t["bank_account_id"], payload, berikut, CreateManualTransactionRequest, KT)
             akhir = body.end_date if body.end_date is not None else t["end_date"]
-            KB.periksa_jadwal(t["frequency"], t["interval_count"], t["start_date"], akhir)
+            KB.periksa_jadwal(frekuensi, interval, mulai, akhir)
             status = t["status"]
-            if status == "ended" and (akhir is None or t["next_date"] <= akhir):
-                status = "active"  # tanggal akhir diperpanjang
+            if status == "ended" and body.end_date is not None and berikut <= body.end_date:
+                status = "active"  # tanggal akhir diperpanjang (ubah nama saja TIDAK menghidupkan templat yang dihentikan)
             r = await conn.fetchrow(
-                f"UPDATE {KB.TABEL} SET nama = COALESCE($3, nama), payload = COALESCE($4::jsonb, payload), end_date = $5, status = $6, updated_at = NOW() "
+                f"UPDATE {KB.TABEL} SET nama = COALESCE($3, nama), payload = COALESCE($4::jsonb, payload), end_date = $5, status = $6, "
+                f"frequency = $7, interval_count = $8, next_date = $9, start_date = $10, updated_at = NOW() "
                 f"WHERE id = $1 AND tenant_id = $2 RETURNING {KOLOM}",
-                templat_id, tid, body.nama, json.dumps(payload) if payload is not None else None, akhir, status)
+                templat_id, tid, body.nama, json.dumps(payload) if payload is not None else None, akhir, status, frekuensi, interval, berikut, mulai)
             return {"success": True, "data": (await KB.perkaya(conn, tid, [_baris(r)]))[0]}
 
 
@@ -174,7 +182,7 @@ async def hapus(request: Request, templat_id: UUID):
         return {"success": True}
 
 
-async def _status(request: Request, templat_id: UUID, dari: str, ke: str):
+async def _status(request: Request, templat_id: UUID, dari: tuple, ke: str):
     ctx = get_user_context(request)
     tid = ctx["tenant_id"]
     async with (await get_pool()).acquire() as conn:
@@ -184,7 +192,7 @@ async def _status(request: Request, templat_id: UUID, dari: str, ke: str):
             t = await conn.fetchrow(KB.SQL_BACA_KUNCI, templat_id, tid)
             if not t:
                 raise KB.galat("BERULANG_TIDAK_DITEMUKAN", 404)
-            if t["status"] != dari:
+            if t["status"] not in dari:
                 raise KB.galat("BERULANG_TIDAK_AKTIF", 409)
             r = await conn.fetchrow(f"UPDATE {KB.TABEL} SET status = $3, updated_at = NOW() WHERE id = $1 AND tenant_id = $2 RETURNING {KOLOM}", templat_id, tid, ke)
             return {"success": True, "data": (await KB.perkaya(conn, tid, [_baris(r)]))[0]}
@@ -192,12 +200,40 @@ async def _status(request: Request, templat_id: UUID, dari: str, ke: str):
 
 @router.post("/{templat_id}/pause")
 async def jeda(request: Request, templat_id: UUID):
-    return await _status(request, templat_id, "active", "paused")
+    return await _status(request, templat_id, ("active",), "paused")
 
 
 @router.post("/{templat_id}/resume")
 async def lanjut(request: Request, templat_id: UUID):
-    return await _status(request, templat_id, "paused", "active")
+    return await _status(request, templat_id, ("paused",), "active")
+
+
+@router.post("/{templat_id}/skip")
+async def lewati(request: Request, templat_id: UUID, body: Jalankan):
+    """Lewati SATU jadwal: next_date maju satu langkah TANPA transaksi; jumlah_dibuat/last_date tak berubah."""
+    ctx = get_user_context(request)
+    tid = ctx["tenant_id"]
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction():
+            await KB.siap(conn, tid)
+            await conn.execute(KB.SQL_KUNCI_TEMPLAT, f"BANK_RECURRING:{templat_id}")
+            t = await conn.fetchrow(KB.SQL_BACA_KUNCI, templat_id, tid)
+            if not t:
+                raise KB.galat("BERULANG_TIDAK_DITEMUKAN", 404)
+            if t["status"] != "active":
+                raise KB.galat("BERULANG_TIDAK_AKTIF", 409)
+            if t["next_date"] != body.tanggal_jadwal:
+                raise KB.galat("BERULANG_SUDAH_DIBUAT", 409)
+            berikut = KB.berikut_sesudah(t, t["next_date"])
+            r = await conn.fetchrow(f"UPDATE {KB.TABEL} SET next_date = $3, status = $4, updated_at = NOW() WHERE id = $1 AND tenant_id = $2 RETURNING {KOLOM}",
+                                    templat_id, tid, berikut, KB.status_sesudah(t, berikut))
+            return {"success": True, "data": (await KB.perkaya(conn, tid, [_baris(r)]))[0]}
+
+
+@router.post("/{templat_id}/stop")
+async def hentikan(request: Request, templat_id: UUID):
+    """Hentikan (aktif/dijeda -> ended); templat dan riwayat tetap ada. Hapus keras = DELETE."""
+    return await _status(request, templat_id, ("active", "paused"), "ended")
 
 
 @router.post("/{templat_id}/generate")

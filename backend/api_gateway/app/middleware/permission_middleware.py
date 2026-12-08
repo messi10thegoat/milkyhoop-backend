@@ -342,7 +342,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank-recurring/due$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank-recurring$", ["POST"], "kas_bank", "C"),
     (r"^/api/bank-recurring/[^/]+/generate$", ["POST"], "kas_bank", "C"),
-    (r"^/api/bank-recurring/[^/]+/(pause|resume)$", ["POST"], "kas_bank", "U"),
+    (r"^/api/bank-recurring/[^/]+/(pause|resume|skip|stop)$", ["POST"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["PATCH"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["DELETE"], "kas_bank", "D"),
     # C4 setoran bank / dana belum disetor (flag gelap kasbank_setor_v1): salinan izin Uang Masuk (kas_bank), butir 6

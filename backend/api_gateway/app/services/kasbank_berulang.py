@@ -64,6 +64,18 @@ def tanggal_ke(mulai: date, frekuensi: str, interval: int, n: int) -> date:
     raise galat("BERULANG_FREKUENSI_TIDAK_SAH", 422)
 
 
+def berikut_sesudah(t, tanggal: date) -> date:
+    """Kemunculan pertama SESUDAH `tanggal` pada jadwal berjangkar start_date. Dari tanggal, bukan dari jumlah_dibuat (Lewati tak menambah hitungan)."""
+    n = 1
+    while tanggal_ke(t["start_date"], t["frequency"], t["interval_count"], n) <= tanggal:
+        n += 1
+    return tanggal_ke(t["start_date"], t["frequency"], t["interval_count"], n)
+
+
+def status_sesudah(t, berikut: date) -> str:
+    return "ended" if t["end_date"] is not None and berikut > t["end_date"] else "active"
+
+
 def periksa_jadwal(frekuensi: str, interval: int, mulai: date, akhir) -> None:
     if frekuensi not in FREKUENSI:
         raise galat("BERULANG_FREKUENSI_TIDAK_SAH", 422)
@@ -107,8 +119,8 @@ async def eksekusi(conn, ctx: dict, templat_id, tanggal_jadwal: date, model, KT)
     r = await KT.rencana_tx_manual(conn, tid, t["bank_account_id"], body, pratinjau=False)
     w = await KT.tulis_tx_manual(conn, ctx, t["bank_account_id"], body, r)
     n = t["jumlah_dibuat"] + 1
-    berikut = tanggal_ke(t["start_date"], t["frequency"], t["interval_count"], n)
-    status = "ended" if t["end_date"] is not None and berikut > t["end_date"] else "active"
+    berikut = berikut_sesudah(t, t["next_date"])
+    status = status_sesudah(t, berikut)
     await conn.execute(SQL_MAJU, templat_id, tid, t["next_date"], w["bank_txn_id"], berikut, status)
     return {"bank_transaction_id": str(w["bank_txn_id"]), "journal_id": str(w["journal_id"]), "journal_number": w["journal_number"],
             "tanggal": t["next_date"].isoformat(), "next_date": berikut.isoformat(), "status": status, "jumlah_dibuat": n}
