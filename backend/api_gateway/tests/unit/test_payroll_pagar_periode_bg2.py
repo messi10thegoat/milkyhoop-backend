@@ -105,7 +105,9 @@ def test_kabel_di_empat_titik():
     calc = inspect.getsource(PR.calculate_payroll)
     _urut(calc, "BG2.aktif(", "async with conn.transaction():", 'negatif.append((employee["name"], slip["net"]))', "BG2.tolak_bila_bersih_negatif(negatif)", '"PAYROLL_EMPTY_EMPLOYEES"')
     assert "if bg2:" in calc
-    buat = inspect.getsource(PR.create_payroll_run)
+    assert "_tulis_run_draf(conn, ctx, body)" in inspect.getsource(PR.create_payroll_run)
+    assert "_tulis_run_draf(" in inspect.getsource(PR.salin_payroll_run)      # satu penulis run draf (nomor di bawah kunci yang sama)
+    buat = inspect.getsource(PR._tulis_run_draf)
     _urut(buat, "BG2.kunci_nomor(", 'SELECT COUNT(*) FROM payroll_runs', "BG2.nomor_run(", "INSERT INTO payroll_runs")
     bayar = inspect.getsource(PP.post_payment)
     _urut(bayar, "BG.tolak_bila_ganda(", "BG2.aktif(", 'BG2.periode_terbuka(conn, ctx["tenant_id"], payment["payment_date"])', "INSERT INTO journal_entries")
