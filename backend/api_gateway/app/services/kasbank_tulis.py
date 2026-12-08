@@ -203,6 +203,18 @@ async def rencana_tx_manual(conn, tid: str, ba_id, body, pratinjau: bool) -> dic
     return _peringatan_kecil(bl, hasil, pratinjau)
 
 
+FLAG_FISIK_KAS = "kasbank_hitung_fisik_kas_v1"
+ALASAN_BUKAN_KAS = "Untuk rekening bank gunakan Rekonsiliasi."
+
+
+async def bukan_kas_ditolak(conn, tid: str, account_type) -> bool:
+    """Flag NYALA: hitung fisik hanya untuk akun kas (TIPE_KAS). Flag mati = perilaku lama (kueri flag hanya untuk non-kas)."""
+    if account_type in TIPE_KAS:
+        return False
+    return (await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)",
+                                tid, FLAG_FISIK_KAS)) is True
+
+
 async def rencana_hitung_fisik(conn, tid: str, ba_id, body, pratinjau: bool) -> dict:
     """POST /{id}/adjust (+/preview). jumlah_fisik (putusan 2) -> selisih = fisik - saldo jurnal s.d. adjustment_date;
     adjustment_amount (bentuk lama) -> selisih apa adanya terhadap saldo semua tanggal."""
@@ -216,6 +228,9 @@ async def rencana_hitung_fisik(conn, tid: str, ba_id, body, pratinjau: bool) -> 
     hasil["akun"] = a
     if not a["is_active"]:
         bl.galat("REKENING_NONAKTIF", 400, "Rekening nonaktif tidak bisa disesuaikan.")
+    if fisik is not None and await bukan_kas_ditolak(conn, tid, a["account_type"]):   # adjustment_amount (bentuk lama) tak diubah
+        bl.galat("REKENING_BUKAN_KAS", 400, ALASAN_BUKAN_KAS)
+        return hasil
     selisih = _d(fisik) - _d(a["saldo"]) if fisik is not None else _d(body.adjustment_amount)
     hasil["selisih"] = selisih
     if selisih == 0:

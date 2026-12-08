@@ -249,7 +249,8 @@ async def aksi_tersedia_rekening(conn, tid: str, ba) -> dict:
     hapus = alasan_hapus_rekening(aktif, n, n == 0 and await coa_terbukukan(conn, tid, ba))  # == delete_bank_account
     return {
         "uang_masuk": aksi(aktif, mati), "uang_keluar": aksi(aktif, mati), "transfer": aksi(aktif, mati),
-        "hitung_fisik": aksi(aktif, "Akun nonaktif tidak bisa disesuaikan."),
+        "hitung_fisik": (aksi(False, KT.ALASAN_BUKAN_KAS) if aktif and await KT.bukan_kas_ditolak(conn, tid, ba["account_type"])
+                         else aksi(aktif, "Akun nonaktif tidak bisa disesuaikan.")),
         "ubah": aksi(True, None),
         "nonaktifkan": aksi(aktif, "Akun ini sudah nonaktif."),
         "aktifkan": aksi(not aktif, "Akun ini sudah aktif."),
