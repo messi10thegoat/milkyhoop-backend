@@ -171,6 +171,6 @@ def test_http_calculate_mengirim_pajak_baris(monkeypatch):
     app.include_router(E.router, prefix="/api/expenses")
     r = TestClient(app).post("/api/expenses/calculate", json={
         "expense_date": "2026-12-08", "paid_through_id": str(uuid.uuid4()), "account_id": str(uuid.uuid4()),
-        "amount": 111000, "tax_rate": 11, "harga_termasuk_pajak": True})
+        "amount": 111000, "tax_rate": 11, "harga_termasuk_pajak": True, "status": "draft"})
     assert r.status_code == 200, r.text
     assert r.json()["calculation"]["pajak_baris"] == [11000]
