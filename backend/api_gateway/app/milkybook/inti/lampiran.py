@@ -164,11 +164,12 @@ def thumbnail(isi: bytes, px: int = 0, mutu: int = 80) -> bytes:
 async def simpan_ke_sesi(gudang: Gudang, sesi, daftar: List[dict]) -> List[dict]:
     """Simpan berkas ke gudang + catat METADATA di sesi (tanpa isi). -> metadata yang ditambahkan."""
     meta = []
+    unggah = uuid.uuid4().hex  # UX-04: satu kiriman = satu batch; pilih_lampiran memakai batch TERBARU
     for b in daftar:
         id_ = uuid.uuid4().hex
         path = await gudang.simpan(sesi.tenant_id, sesi.sesi_id, id_, b["jenis"], b["isi"])
         m = {"id": id_, "nama": b["nama"], "jenis": b["jenis"], "ukuran": b["ukuran"], "sha256": b["sha256"],
-             "path": path, "status": "staging"}
+             "path": path, "status": "staging", "unggah": unggah}
         # pratinjau riwayat ala Claude web (pemilik LANGSUNG 6 Des): GAMBAR -> thumbnail kecil TERPISAH dari staging (staging dihapus saat
         # terpasang; pratinjau ikut umur percakapan). Gagal = tanpa pratinjau (FE kartu berkas), tak pernah memblok pesan.
         if b["jenis"].startswith("image/"):
