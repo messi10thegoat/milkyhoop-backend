@@ -110,6 +110,15 @@ def get_user_context(request: Request) -> dict:
 # =============================================================================
 
 
+def _syarat_cari(search, idx: int) -> tuple:
+    """?search= daftar DAN /summary: tiap kata cocok nomor transfer ATAU nama rekening asal/tujuan (EXISTS: hitung & Σ tanpa join ikut).
+    -> (predikat atau "", parameter, idx berikut)."""
+    kata = search.strip().split() if isinstance(search, str) else []
+    syarat = [f"(bt.transfer_number ILIKE ${n} OR EXISTS (SELECT 1 FROM bank_accounts rc WHERE rc.tenant_id = bt.tenant_id "
+              f"AND rc.id IN (bt.from_bank_id, bt.to_bank_id) AND rc.account_name ILIKE ${n}))" for n in range(idx, idx + len(kata))]
+    return (f"({' AND '.join(syarat)})" if syarat else ""), [f"%{k}%" for k in kata], idx + len(kata)
+
+
 @router.get("", response_model=BankTransferListResponse)
 async def list_bank_transfers(
     request: Request,
@@ -154,20 +163,10 @@ async def list_bank_transfers(
                 params.append(UUID(to_bank_id))
                 param_idx += 1
 
-            if search:
-                words = search.strip().split()
-                if len(words) == 1:
-                    conditions.append(f"bt.transfer_number ILIKE ${param_idx}")
-                    params.append(f"%{words[0]}%")
-                    param_idx += 1
-                else:
-                    word_conds = []
-                    for word in words:
-                        word_conds.append(f"bt.transfer_number ILIKE ${param_idx}")
-                        params.append(f"%{word}%")
-                        param_idx += 1
-                    conditions.append(f"({' AND '.join(word_conds)})")
-                # 26 Sep 2026: TANPA param_idx += 1 tambahan di sini — tiap cabang di atas sudah menaikkan (dulu ganda -> placeholder melompat -> 500 saat ?search)
+            cari, par_cari, param_idx = _syarat_cari(search, param_idx)
+            if cari:
+                conditions.append(cari)
+                params.extend(par_cari)
 
             if date_from:
                 conditions.append(f"bt.transfer_date >= ${param_idx}")
@@ -284,11 +283,8 @@ async def get_bank_transfers_summary(request: Request, search: Optional[str] = Q
                 WHERE tenant_id = $1
             """
             row = await conn.fetchrow(query, ctx["tenant_id"])
-            cari, par_cari = "", []
-            if isinstance(search, str) and search.strip():
-                for n, kata in enumerate(search.strip().split(), 3):  # predikat cari SAMA dgn daftar (nomor transfer)
-                    cari += f" AND bt.transfer_number ILIKE ${n}"
-                    par_cari.append(f"%{kata}%")
+            cari, par_cari, _ = _syarat_cari(search, 3)  # predikat cari SAMA dgn daftar
+            cari = f" AND {cari}" if cari else ""
             k_aksi = await conn.fetchrow(
                 "SELECT " + ", ".join(
                     f"COUNT(*) FILTER (WHERE {KD.sql_aksi_transfer(k, '$2')}) AS {k}_count, "
