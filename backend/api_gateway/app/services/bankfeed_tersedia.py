@@ -76,7 +76,10 @@ def aksi_tersedia(row, jenis: list, izin: dict) -> dict:
     ubah = izin["ubah"]
     if status in DITINJAU:
         tutup = None if ubah else ALASAN_TAK_IZIN
-        return {"cocokkan": _tidak(tutup) if tutup else _ya(),
+        pecah = {}
+        if status == "untuk_ditinjau":          # G17: baris asli bisa dipisah; baris hasil pisah bisa digabung kembali
+            pecah = {"gabungkan" if row.get("induk_id") else "pisah": _tidak(tutup) if tutup else _ya()}
+        return {**pecah, "cocokkan": _tidak(tutup) if tutup else _ya(),
                 "catat": _ya() if jenis else _tidak(tutup or ALASAN_TAK_ADA_JENIS),
                 "kecualikan": _tidak(tutup) if tutup else _ya()}
     if status == "dicatat" and cara in ("catat", "pribadi"):

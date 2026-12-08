@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from ..schemas.bankfeed import (AksiMutasiResponse, BatalkanCatatanRequest, CalonMutasiResponse, CatatRequest, CocokkanRequest, DaftarMutasiResponse, ImporMutasiRequest, ImporMutasiResponse, KecualikanRequest,
-                                LepaskanRequest, PratinjauAksiResponse, PratinjauImporResponse, RiwayatMutasiResponse, TakDiBankResponse)
+                                LepaskanRequest, GabungkanRequest, PisahRequest, PratinjauAksiResponse, PratinjauImporResponse, RiwayatMutasiResponse, TakDiBankResponse)
 from ..services import bankfeed_daftar as BD
 from ..services import bankfeed_aksi as BA
 from ..services import bankfeed_tersedia as TS
@@ -200,3 +200,28 @@ async def pratinjau_batalkan_catatan(request: Request, bank_account_id: UUID, mu
 async def batalkan_catatan(request: Request, bank_account_id: UUID, mutasi_id: UUID, body: BatalkanCatatanRequest, response: Response = None):
     """Batalkan catatan (cara catat/pribadi): void lewat penulis yang ada = jurnal PEMBALIK (Law 2); baris kembali ke Untuk ditinjau."""
     return await _tulis_aksi(request, response, bank_account_id, mutasi_id, "batalkan", body)
+
+
+# ---------------------------------------------------------------- G17: pisah / gabungkan (menata baris rekening koran saja, NOL jurnal)
+@router.post("/{bank_account_id}/mutasi-bank/{mutasi_id}/pisah/preview", response_model=PratinjauAksiResponse)
+async def pratinjau_pisah(request: Request, bank_account_id: UUID, mutasi_id: UUID, body: PisahRequest):
+    """Pratinjau pisah (READ ONLY)."""
+    return await _pratinjau_aksi(request, bank_account_id, mutasi_id, "pisah", body)
+
+
+@router.post("/{bank_account_id}/mutasi-bank/{mutasi_id}/pisah", response_model=AksiMutasiResponse)
+async def pisah(request: Request, bank_account_id: UUID, mutasi_id: UUID, body: PisahRequest, response: Response = None):
+    """Pisah satu baris bank menjadi 2-10 bagian (jumlah sama persis); NOL jurnal."""
+    return await _tulis_aksi(request, response, bank_account_id, mutasi_id, "pisah", body)
+
+
+@router.post("/{bank_account_id}/mutasi-bank/{mutasi_id}/gabungkan/preview", response_model=PratinjauAksiResponse)
+async def pratinjau_gabungkan(request: Request, bank_account_id: UUID, mutasi_id: UUID, body: GabungkanRequest):
+    """Pratinjau gabungkan kembali (READ ONLY)."""
+    return await _pratinjau_aksi(request, bank_account_id, mutasi_id, "gabungkan", body)
+
+
+@router.post("/{bank_account_id}/mutasi-bank/{mutasi_id}/gabungkan", response_model=AksiMutasiResponse)
+async def gabungkan(request: Request, bank_account_id: UUID, mutasi_id: UUID, body: GabungkanRequest, response: Response = None):
+    """Gabungkan kembali bagian hasil pisah (semua bagian harus belum diputus)."""
+    return await _tulis_aksi(request, response, bank_account_id, mutasi_id, "gabungkan", body)

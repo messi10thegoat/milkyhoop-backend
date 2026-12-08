@@ -59,6 +59,20 @@ class LepaskanRequest(BaseModel):
     versi: Optional[str] = Field(None, max_length=64)
 
 
+class BagianPisah(BaseModel):
+    nominal: Decimal = Field(..., gt=0)
+    keterangan: Optional[str] = Field(None, max_length=300, description="Bawaan = keterangan baris asal")
+
+
+class PisahRequest(BaseModel):
+    bagian: List[BagianPisah] = Field(..., min_length=2, max_length=10, description="Jumlahnya harus sama persis dengan nominal baris")
+    versi: Optional[str] = Field(None, max_length=64)
+
+
+class GabungkanRequest(BaseModel):
+    versi: Optional[str] = Field(None, max_length=64)
+
+
 class PratinjauAksiResponse(BaseModel):
     success: bool = True
     data: Dict[str, Any]

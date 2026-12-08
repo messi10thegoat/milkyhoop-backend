@@ -90,12 +90,16 @@ POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/cocokkan
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/cocokkan/preview
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/kecualikan
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/kecualikan/preview
+POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/gabungkan
+POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/gabungkan/preview
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/lepaskan
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/lepaskan/preview
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/catat
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/catat/preview
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/batalkan-catatan
 POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/batalkan-catatan/preview
+POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/pisah
+POST /api/bank-accounts/{bank_account_id}/mutasi-bank/{mutasi_id}/pisah/preview
 POST /api/bank-accounts/{bank_account_id}/aturan-bank
 POST /api/bank-accounts/{bank_account_id}/aturan-bank/uji
 PATCH /api/bank-recurring/{templat_id}

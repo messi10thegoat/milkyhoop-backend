@@ -13,12 +13,13 @@ import json
 from datetime import date
 from decimal import Decimal
 from typing import Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 from fastapi import HTTPException
 
 from . import bankfeed_daftar as BD
+from . import bankfeed_parser as BP
 from . import bankfeed_tebak as TB
 from . import guc_tenant as GUC
 from . import kasbank_ringkas as KR
@@ -43,9 +44,11 @@ DITINJAU = ("untuk_ditinjau", "mungkin_duplikat")
 MAKS_BT = 4                    # satu baris bank <= 4 dokumen (gabungan)
 MAKS_BARIS_PER_BT = 3          # satu dokumen <= 3 baris bank
 ALASAN_KECUALI = {"duplikat": "Duplikat", "bukan_transaksi": "Bukan transaksi", "lain": "Lain-lain"}
-EVENT = {"cocokkan": "BANK_FEED_COCOKKAN", "kecualikan": "BANK_FEED_KECUALIKAN", "lepaskan": "BANK_FEED_LEPASKAN", "catat": "BANK_FEED_CATAT", "batalkan": "BANK_FEED_BATALKAN"}
+EVENT = {"cocokkan": "BANK_FEED_COCOKKAN", "kecualikan": "BANK_FEED_KECUALIKAN", "lepaskan": "BANK_FEED_LEPASKAN", "catat": "BANK_FEED_CATAT", "batalkan": "BANK_FEED_BATALKAN",
+         "pisah": "BANK_FEED_PISAH", "gabungkan": "BANK_FEED_GABUNGKAN"}
 AKSI_TEKS = {"BANK_FEED_COCOKKAN": ("cocokkan", "Dicocokkan"), "BANK_FEED_KECUALIKAN": ("kecualikan", "Dikecualikan"), "BANK_FEED_LEPASKAN": ("lepaskan", "Dilepas"),
-             "BANK_FEED_CATAT": ("catat", "Dicatat"), "BANK_FEED_BATALKAN": ("batalkan", "Dibatalkan")}
+             "BANK_FEED_CATAT": ("catat", "Dicatat"), "BANK_FEED_BATALKAN": ("batalkan", "Dibatalkan"),
+             "BANK_FEED_PISAH": ("pisah", "Dipisah"), "BANK_FEED_GABUNGKAN": ("gabungkan", "Digabung kembali")}
 JENIS_CATAT = ("uang_masuk", "uang_keluar", "pribadi", "transfer", "uang_muka_pelanggan", "terima_pembayaran")
 JENIS_GUC = ("uang_muka_pelanggan", "terima_pembayaran")        # penulis modul yang membaca GUC app.tenant_id (rute modulnya memasangnya); dipasang di SATU tempat: tulis()
 JENIS_DOK = ("transfer", "uang_muka_pelanggan", "terima_pembayaran")         # BF-1c3: dokumen dibuat penulis MODULNYA
@@ -652,15 +655,113 @@ async def _tulis_batalkan(conn, ctx: dict, r: dict) -> dict:
     return {"jurnal_pembalik": pembalik, "kalimat": f"Dokumen {nomor} dibatalkan; jurnal pembalik {pembalik} dibuat; baris kembali ke {BD.STATUS_TEKS[r['kembali_ke']]}."}
 
 
-RENCANA = {"cocokkan": rencana_cocokkan, "kecualikan": rencana_kecualikan, "lepaskan": rencana_lepaskan, "catat": rencana_catat, "batalkan": rencana_batalkan}
-TULIS = {"cocokkan": _tulis_cocokkan, "kecualikan": _tulis_kecualikan, "lepaskan": _tulis_lepaskan, "catat": _tulis_catat, "batalkan": _tulis_batalkan}
+# ====================================================================== PISAH / GABUNGKAN (G17): menata baris REKENING KORAN saja, NOL jurnal
+MAKS_PECAHAN = 10
+SQL_PECAH_INFO = "SELECT induk_id, keterangan_normal, sidik FROM mutasi_bank WHERE tenant_id = $1 AND id = $2"
+SQL_PECAH_BARU = ("INSERT INTO mutasi_bank (tenant_id, bank_account_id, impor_id, induk_id, tanggal, keterangan, keterangan_normal, arah, nominal, sidik, baris_ke, baris_mentah, status) "
+                  "SELECT tenant_id, bank_account_id, impor_id, id, tanggal, $3, $4, arah, $5, $6, baris_ke, baris_mentah, 'untuk_ditinjau' "
+                  "FROM mutasi_bank WHERE tenant_id = $1 AND id = $2 RETURNING id")
+SQL_PECAH_INDUK = "UPDATE mutasi_bank SET status = 'dipisah' WHERE tenant_id = $1 AND id = $2 AND status = 'untuk_ditinjau' RETURNING id"
+SQL_ANAK = ("SELECT id, nominal, status, rekonsiliasi_id FROM mutasi_bank WHERE tenant_id = $1 AND induk_id = $2 AND status <> 'dipisah' ORDER BY id")
+SQL_ANAK_SEMBUNYI = "UPDATE mutasi_bank SET status = 'dipisah' WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND status = 'untuk_ditinjau' RETURNING id"
+SQL_INDUK = "SELECT id, nominal FROM mutasi_bank WHERE tenant_id = $1 AND id = $2 AND status = 'dipisah'"
+SQL_INDUK_KEMBALI = "UPDATE mutasi_bank SET status = 'untuk_ditinjau' WHERE tenant_id = $1 AND id = $2 AND status = 'dipisah' RETURNING id"
+
+
+def _berubah():
+    return HTTPException(status_code=409, detail={"code": "SUDAH_DIPUTUS", "message": "Baris ini sudah berubah. Muat ulang daftar."})
+
+
+async def rencana_pisah(conn, tid: str, rekening_id, mutasi_id, body: dict, bl: Blok, kunci: bool, ctx: Optional[dict] = None) -> dict:
+    h = {"blocks": bl.daftar, "mutasi": None, "bagian": [], "versi": None, "kalimat": None}
+    m = await _muat(conn, tid, rekening_id, mutasi_id, bl, kunci)
+    if not m:
+        return h
+    h["mutasi"] = m
+    if await _tolak_bila_diputus(conn, tid, m, bl):
+        return h
+    if m["status"] != "untuk_ditinjau":
+        bl.galat("TINJAU_DUPLIKAT_DULU", 409, "Baris ini mungkin duplikat. Putuskan dulu (kecualikan atau catat), baru bisa dipisah.")
+        return h
+    info = await conn.fetchrow(SQL_PECAH_INFO, tid, m["id"])
+    if info["induk_id"]:
+        bl.galat("SUDAH_PECAHAN", 409, "Baris ini sudah hasil pisah. Gabungkan kembali dulu untuk memisah ulang.")
+        return h
+    bagian = body.get("bagian") or []
+    nominal = [_dec((b or {}).get("nominal")) for b in bagian]
+    if not 2 <= len(bagian) <= MAKS_PECAHAN or any(n is None or n <= 0 or n != n.quantize(SEN) for n in nominal):
+        bl.galat("BAGIAN_TAK_SAH", 422, f"Pisah butuh 2 sampai {MAKS_PECAHAN} bagian, masing-masing lebih dari nol (paling banyak 2 angka di belakang koma).")
+        return h
+    total = sum(nominal, Decimal(0))
+    if total != m["nominal"]:
+        bl.galat("JUMLAH_BEDA", 422, f"Jumlah bagian {_rp(total)} harus sama dengan baris bank {_rp(m['nominal'])} (selisih {_rp(abs(m['nominal'] - total))}).")
+        return h
+    h["bagian"] = [{"nominal": str(n), "nominal_tampil": _rp(n), "keterangan": (b.get("keterangan") or "").strip() or m["keterangan"]} for n, b in zip(nominal, bagian)]
+    h["sidik"], h["keterangan_normal"] = info["sidik"], info["keterangan_normal"]
+    h["versi"] = _versi("pisah", str(m["id"]), str(m["nominal"]), m["status"], [(b["nominal"], b["keterangan"]) for b in h["bagian"]])
+    h["kalimat"] = f"Baris {_rp(m['nominal'])} dipisah menjadi {len(h['bagian'])} bagian. Tidak ada jurnal dibuat."
+    return h
+
+
+async def _tulis_pisah(conn, ctx: dict, r: dict) -> dict:
+    tid, uid, m = ctx["tenant_id"], ctx["user_id"], r["mutasi"]
+    if not await conn.fetchrow(SQL_PECAH_INDUK, tid, m["id"]):
+        raise _berubah()
+    tanda, anak = uuid4().hex[:8], []        # sidik induk TETAP (impor ulang tak menggandakan); sidik anak unik per percobaan pisah
+    for i, b in enumerate(r["bagian"], 1):
+        normal = r["keterangan_normal"] if b["keterangan"] == m["keterangan"] else BP.normalisasi_keterangan(b["keterangan"])
+        x = await conn.fetchrow(SQL_PECAH_BARU, tid, m["id"], b["keterangan"], normal, Decimal(b["nominal"]), f"{r['sidik']}#{tanda}-{i}")
+        anak.append(str(x["id"]))
+    meta = {"rekening_id": str(m["bank_account_id"]), "nominal": str(m["nominal"]), "anak": anak, "bagian": [b["nominal"] for b in r["bagian"]]}
+    for mid in [m["id"], *anak]:
+        await catat_riwayat(conn, tid, ENTITAS, mid, None, EVENT["pisah"], uid, f"Dipisah menjadi {len(anak)} bagian", meta=meta)
+    return {"_baris": UUID(anak[0]), "anak_ids": anak}
+
+
+async def rencana_gabungkan(conn, tid: str, rekening_id, mutasi_id, body: dict, bl: Blok, kunci: bool, ctx: Optional[dict] = None) -> dict:
+    h = {"blocks": bl.daftar, "mutasi": None, "induk_id": None, "anak": [], "versi": None, "kalimat": None}
+    m = await _muat(conn, tid, rekening_id, mutasi_id, bl, kunci)
+    if not m:
+        return h
+    h["mutasi"] = m
+    info = await conn.fetchrow(SQL_PECAH_INFO, tid, m["id"])
+    if not info["induk_id"]:
+        bl.galat("BUKAN_PECAHAN", 409, "Baris ini bukan hasil pisah.")
+        return h
+    induk = await conn.fetchrow(SQL_INDUK + (" FOR UPDATE" if kunci else ""), tid, info["induk_id"])
+    anak = list(await conn.fetch(SQL_ANAK + (" FOR UPDATE" if kunci else ""), tid, info["induk_id"]))
+    if not induk:
+        bl.galat("SUDAH_DIPUTUS", 409, "Baris ini sudah berubah. Muat ulang daftar.")
+        return h
+    if any(a["status"] != "untuk_ditinjau" or a["rekonsiliasi_id"] for a in anak):
+        bl.galat("PECAHAN_SUDAH_DIPUTUS", 409, "Ada bagian yang sudah diputus. Lepaskan atau batalkan catatannya dulu, baru digabungkan.")
+        return h
+    h["induk_id"], h["anak"] = induk["id"], [a["id"] for a in anak]
+    h["versi"] = _versi("gabungkan", str(induk["id"]), [str(a["id"]) for a in anak])
+    h["kalimat"] = f"{len(anak)} bagian digabung kembali menjadi satu baris {_rp(induk['nominal'])}. Tidak ada jurnal dibuat."
+    return h
+
+
+async def _tulis_gabungkan(conn, ctx: dict, r: dict) -> dict:
+    tid, uid, m = ctx["tenant_id"], ctx["user_id"], r["mutasi"]
+    if len(await conn.fetch(SQL_ANAK_SEMBUNYI, tid, r["anak"])) != len(r["anak"]) or not await conn.fetchrow(SQL_INDUK_KEMBALI, tid, r["induk_id"]):
+        raise _berubah()          # transaksi pemanggil dibatalkan utuh
+    meta = {"rekening_id": str(m["bank_account_id"]), "induk_id": str(r["induk_id"]), "anak": [str(a) for a in r["anak"]]}
+    for mid in [r["induk_id"], *r["anak"]]:
+        await catat_riwayat(conn, tid, ENTITAS, mid, None, EVENT["gabungkan"], uid, "Digabung kembali", meta=meta)
+    return {"_baris": r["induk_id"]}
+
+
+RENCANA = {"cocokkan": rencana_cocokkan, "kecualikan": rencana_kecualikan, "lepaskan": rencana_lepaskan, "catat": rencana_catat, "batalkan": rencana_batalkan,
+           "pisah": rencana_pisah, "gabungkan": rencana_gabungkan}
+TULIS = {"cocokkan": _tulis_cocokkan, "kecualikan": _tulis_kecualikan, "lepaskan": _tulis_lepaskan, "catat": _tulis_catat, "batalkan": _tulis_batalkan, "pisah": _tulis_pisah, "gabungkan": _tulis_gabungkan}
 
 
 def _keluaran(r: dict, aksi: str, body: dict) -> dict:
     blocks = [{"code": b["code"], "message": b["message"]} for b in r["blocks"]]
     data = {"ok": not blocks, "blocks": blocks, "aksi": aksi, "mutasi": _ringkas_mutasi(r["mutasi"]) if r["mutasi"] else None, "jurnal": [], "kalimat": r["kalimat"],
             "payload": {**{k: v for k, v in body.items() if k != "versi"}, "versi": r["versi"]}}
-    for k in ("pasangan", "tautan", "kembali_ke", "alasan", "jenis", "akun", "kalimat_tiga", "kelebihan", "faktur_sesudah", "jurnal_ringkas"):
+    for k in ("pasangan", "tautan", "kembali_ke", "alasan", "jenis", "akun", "kalimat_tiga", "kelebihan", "faktur_sesudah", "jurnal_ringkas", "bagian"):
         if k in r:
             data[k] = r[k]
     if aksi == "catat":
@@ -710,7 +811,7 @@ async def tulis(conn, ctx: dict, rekening_id, mutasi_id, aksi: str, body: dict) 
     if body.get("versi") and body["versi"] != r["versi"]:
         raise HTTPException(status_code=409, detail={"code": "RENCANA_BERUBAH", "message": "Keadaan baris atau dokumen berubah sejak pratinjau. Tinjau ulang sebelum menyimpan."})
     ekstra = await TULIS[aksi](conn, ctx, r)
-    m = await conn.fetchrow(SQL_MUTASI, tid, rekening_id, mutasi_id)
+    m = await conn.fetchrow(SQL_MUTASI, tid, rekening_id, ekstra.pop("_baris", mutasi_id))      # pisah/gabungkan: baris asal tersembunyi
     kalimat = ekstra.pop("kalimat", r["kalimat"])
     return {"id": str(m["id"]), "status": m["status"], "status_text": BD.STATUS_TEKS.get(m["status"], m["status"]), "diputus_text": await _teks_diputus(conn, tid, m),
             "kalimat": kalimat, **ekstra}
