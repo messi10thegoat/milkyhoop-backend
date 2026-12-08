@@ -19,3 +19,13 @@ def test_label_biaya_dan_pembalik_tetap_terdeteksi():
     assert BA._penanda_mutasi(_row())["label_sumber"] == "Biaya"
     assert BA._penanda_mutasi(_row(description="[VOID] Expense: EXP-1"))["label_sumber"] == "Pembalik batal"
     assert BA._penanda_mutasi(_row(reference_type=None))["label_sumber"] == "Penarikan"
+
+
+@pytest.mark.parametrize("ubah,hasil", [
+    ({"payee_payer": "PLN"}, "Biaya EXP-1 · PLN"),
+    ({"payee_payer": "Expense"}, "Biaya EXP-1"),
+    ({"payee_payer": None}, "Biaya EXP-1"),
+    ({"payee_payer": "Budi", "reference_type": None, "description": "setor"}, "setor"),
+])
+def test_keterangan_biaya_dengan_vendor(ubah, hasil):
+    assert BA._keterangan_mutasi(_row(reference_type=ubah.pop("reference_type", "EXPENSE"), **ubah)) == hasil
