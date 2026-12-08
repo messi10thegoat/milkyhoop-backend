@@ -26,6 +26,7 @@ from ..utils.idempotency import ambil_replay_klien, hash_payload, kunci_idempote
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.expenses import (
     CreateExpenseRequest,
+    SalinExpenseRequest,
     UpdateExpenseRequest,
     VoidExpenseRequest,
     ExpenseListResponse,
@@ -2451,6 +2452,28 @@ async def preview_delete_expense(request: Request, expense_id: UUID):
                                       "blocks": [{"code": blok[1], "message": blok[2]}] if blok else [],
                                       "journals": [], "bank_transactions": [], "preview": True,
                                       "note": f"Draf {existing['expense_number']} akan dihapus." if not blok else None}}
+
+
+@router.post("/{expense_id}/salin", response_model=CreateExpenseResponse, status_code=201)
+async def salin_expense(request: Request, expense_id: UUID, body: SalinExpenseRequest, response: Response = None):
+    """Salin biaya (termasuk yang void) menjadi DRAF baru lewat penulis Buat yang sama. Flag gelap biaya_salin_v1."""
+    from ..services import biaya_salin as BS
+    from ..utils.tanggal_tenant import tanggal_dokumen
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if (await conn.fetchval(BS.SQL_FLAG, ctx["tenant_id"], BS.FLAG)) is not True:
+            raise HTTPException(status_code=403, detail={"code": "SALIN_BIAYA_NONAKTIF", "message": "Salin biaya belum diaktifkan untuk usaha ini."})
+        asal = await conn.fetchrow(BS.SQL_BIAYA, str(expense_id), ctx["tenant_id"])
+        if not asal:
+            raise HTTPException(status_code=404, detail="Biaya tidak ditemukan.")
+        baris = await conn.fetch(BS.SQL_BARIS, str(expense_id), ctx["tenant_id"])
+        tanggal = body.expense_date or await tanggal_dokumen(conn, ctx["tenant_id"])
+    try:
+        baru = BS.permintaan(dict(asal), [dict(b) for b in baris], tanggal, CreateExpenseRequest)
+    except ValueError:
+        raise HTTPException(status_code=422, detail={"code": "SALIN_BIAYA_DATA_LAMA", "message": "Biaya ini tidak lengkap untuk disalin. Buat biaya baru secara manual."})
+    return await create_expense(request, baru, response)
 
 
 @router.post("/{expense_id}/post")

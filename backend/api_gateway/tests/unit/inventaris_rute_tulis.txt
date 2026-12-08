@@ -442,6 +442,7 @@ POST /api/expenses/{expense_id}/attachments
 POST /api/expenses/{expense_id}/delete/preview
 POST /api/expenses/{expense_id}/edit/preview
 POST /api/expenses/{expense_id}/post
+POST /api/expenses/{expense_id}/salin
 POST /api/expenses/{expense_id}/post/preview
 POST /api/expenses/{expense_id}/void
 POST /api/expenses/{expense_id}/void/preview

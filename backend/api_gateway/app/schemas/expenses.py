@@ -18,6 +18,10 @@ from decimal import Decimal
 # =============================================================================
 
 
+class SalinExpenseRequest(BaseModel):
+    expense_date: Optional[date] = Field(None, description="Bawaan = hari ini (zona usaha)")
+
+
 class ExpenseItemRequest(BaseModel):
     """Single line item for itemized expense."""
 

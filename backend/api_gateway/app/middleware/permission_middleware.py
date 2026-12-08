@@ -301,6 +301,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/expenses/summary$", ["GET"], "expense", "R"),
     (r"^/api/expenses$", ["GET"], "expense", "R"),
     (r"^/api/expenses$", ["POST"], "expense", "C"),
+    (r"^/api/expenses/[^/]+/salin$", ["POST"], "expense", "C"),  # salinan izin buat biaya
     (r"^/api/expenses/[^/]+$", ["GET"], "expense", "R"),
     (r"^/api/expenses/[^/]+$", ["PATCH", "PUT"], "expense", "U"),
     (r"^/api/expenses/[^/]+$", ["DELETE"], "expense", "D"),
