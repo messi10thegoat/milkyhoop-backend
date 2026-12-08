@@ -76,6 +76,7 @@ async def daftar(conn, tid: str, rekening_id, status: Optional[str], q: Optional
     nama = await nama_untuk(conn, [r["diputus_oleh"] for r in rows]) if any(r["diputus_oleh"] for r in rows) else {}
     zona = await zona_tenant(conn, tid) if any(r["diputus_pada"] for r in rows) else None
     izin = await TS.izin_pengguna(user, rekening_id) if rows else TS.izin_semua()       # BF-1e: SATU panggilan peran per halaman
+    hidup = await TS.aksi_aktif(conn, tid) if rows else True
     ids_catat = [r["id"] for r in rows if r["status"] == "dicatat"]
     tertaut = {}
     for x in (await conn.fetch(BDK.SQL_TERTAUT, tid, ids_catat) if ids_catat else []):         # BF-1e: SATU query untuk seluruh halaman
@@ -86,11 +87,12 @@ async def daftar(conn, tid: str, rekening_id, status: Optional[str], q: Optional
         if r["diputus_pada"] and r["status"] in ("dicatat", "dikecualikan"):
             kata = CARA_KATA.get(r["cara"] or ("kecualikan" if r["status"] == "dikecualikan" else "catat"), "Dicatat")
             diputus = f"{kata} oleh {nama.get(str(r['diputus_oleh']), 'pengguna')} · {_waktu(zona, r['diputus_pada'])}"
-        jenis = TS.jenis_tersedia(r["arah"], izin) if r["status"] in TS.DITINJAU else []
+        jenis = TS.jenis_tersedia(r["arah"], izin) if r["status"] in TS.DITINJAU and hidup else []
+        aksi = TS.aksi_tersedia(r, TS.jenis_tersedia(r["arah"], izin) if r["status"] in TS.DITINJAU else [], izin)
         data.append({"id": str(r["id"]), "tanggal": r["tanggal"].isoformat(), "keterangan": r["keterangan"],
                      "keterangan_ringkas": ringkas_keterangan(r["keterangan"]), "arah": r["arah"], "nominal": str(r["nominal"]),
                      "nominal_tampil": tg.rp(r["nominal"]), "status": r["status"], "status_text": STATUS_TEKS.get(r["status"], r["status"]),
-                     "tebakan": TB.ringkas_tebakan(peta[str(r["id"])]) if str(r["id"]) in peta else dict(TEBAKAN_KOSONG), "diputus_text": diputus, "jenis_tersedia": jenis, "aksi_tersedia": TS.aksi_tersedia(r, jenis, izin), "dokumen_tertaut": tertaut.get(str(r["id"]), [])})
+                     "tebakan": TB.ringkas_tebakan(peta[str(r["id"])]) if str(r["id"]) in peta else dict(TEBAKAN_KOSONG), "diputus_text": diputus, "jenis_tersedia": jenis, "aksi_tersedia": aksi if hidup else TS.matikan(aksi), "dokumen_tertaut": tertaut.get(str(r["id"]), [])})
     return {"data": data, "cacah": cacah, "total": {"masuk": str(jumlah["masuk"]), "keluar": str(jumlah["keluar"]), "jumlah": int(jumlah["n"]),
                      "masuk_tampil": tg.rp(jumlah["masuk"]), "keluar_tampil": tg.rp(jumlah["keluar"])},
             "has_more": offset + len(data) < int(jumlah["n"])}

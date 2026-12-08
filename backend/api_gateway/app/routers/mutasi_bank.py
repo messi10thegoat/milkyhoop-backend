@@ -11,6 +11,7 @@ from ..schemas.bankfeed import (AksiMutasiResponse, BatalkanCatatanRequest, Calo
                                 LepaskanRequest, PratinjauAksiResponse, PratinjauImporResponse, RiwayatMutasiResponse, TakDiBankResponse)
 from ..services import bankfeed_daftar as BD
 from ..services import bankfeed_aksi as BA
+from ..services import bankfeed_tersedia as TS
 from ..services import bankfeed_impor as BI
 from ..services import bankfeed_tak_di_bank as TD
 from ..services import bankfeed_tebak as TB
@@ -105,8 +106,16 @@ async def riwayat_mutasi_bank(request: Request, bank_account_id: UUID, mutasi_id
         return {"success": True, "data": await BA.riwayat(conn, ctx["tenant_id"], bank_account_id, mutasi_id)}
 
 
+async def _wajib_aksi_aktif(tid: str) -> None:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not await TS.aksi_aktif(conn, tid):
+            raise HTTPException(status_code=403, detail={"code": "BANKFEED_AKSI_BELUM_AKTIF", "message": TS.ALASAN_MATI})
+
+
 async def _pratinjau_aksi(request: Request, bank_account_id: UUID, mutasi_id: UUID, aksi: str, body):
     ctx = {**get_user_context(request), "user": request.state.user}       # BF-1c3: izin modul tujuan (catat/batalkan) diperiksa di BA
+    await _wajib_aksi_aktif(ctx["tenant_id"])
     return await BA.pratinjau(await get_pool(), ctx["tenant_id"], bank_account_id, mutasi_id, aksi, body.model_dump(mode="json", exclude_none=True), ctx)
 
 
@@ -114,6 +123,7 @@ async def _tulis_aksi(request: Request, response: Response, bank_account_id: UUI
     ctx = {**get_user_context(request), "user": request.state.user}
     isi = body.model_dump(mode="json", exclude_none=True)
     prefix = f"MUTASI_{aksi.upper()}"
+    await _wajib_aksi_aktif(ctx["tenant_id"])
     try:
         pool = await get_pool()
         await BA.siapkan(pool, ctx["tenant_id"], aksi, isi)       # prasyarat peran akun modul tujuan (butuh pool, di luar transaksi)
