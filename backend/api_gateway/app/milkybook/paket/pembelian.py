@@ -604,7 +604,15 @@ async def dokumen_biaya(payload: dict, pratinjau: dict, pelaksana) -> tuple:
     p = pratinjau if isinstance(pratinjau, dict) else {}
     # jumlah = TEKS rupiah server (FE tak merangkai). Asap U2 8 Des: angka bulat -> panel FE "Total —" (stub gerbang kirim teks).
     from ..inti.format_tampil import rupiah as _rp_teks
-    return ({"jenis": "biaya", "untuk": p.get("untuk"), "jumlah": _rp_teks(p.get("jumlah")), "tanggal": p.get("tanggal"),
+    # U2b (syarat MASTER): jurnal otomatis yang AKAN dibuat expenses.buat_biaya_inti (posted): D akun beban / K kas-bank sumber,
+    # jumlah = jumlah struk. Tampilan saja (teks server); tak mengubah aturan jurnal. Belum siap (akun/dari/jumlah kurang) = None.
+    jt = _rp_teks(p.get("jumlah"))
+    akun_b, dari_b = p.get("akun") or {}, p.get("dari") or {}
+    jurnal = ({"keterangan": "Dibuat saat disimpan (biaya langsung lunas).",
+               "baris": [{"akun": {"nama": akun_b.get("nama")}, "debit": {"teks": jt}, "kredit": None},
+                         {"akun": {"nama": dari_b.get("nama")}, "debit": None, "kredit": {"teks": jt}}]}
+              if p.get("siap") and jt and akun_b.get("nama") and dari_b.get("nama") else None)
+    return ({"jenis": "biaya", "untuk": p.get("untuk"), "jumlah": jt, "tanggal": p.get("tanggal"), "jurnal_rencana": jurnal,
              "dari": p.get("dari"), "akun": p.get("akun"), "kurang": p.get("kurang") or [], "siap": bool(p.get("siap")),
              "pilihan_dari": p.get("pilihan_dari") or [], "pilihan_akun": p.get("pilihan_akun") or []}, None)
 
