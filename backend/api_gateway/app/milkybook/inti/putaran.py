@@ -351,6 +351,13 @@ def pilih_lampiran(sesi, ids) -> Tuple[List[str], Optional[str]]:
     klaim = {lid for kk in sesi.kartu.values() if kk.status not in (StatusKartu.DITOLAK, StatusKartu.BASI) for lid in (kk.lampiran or [])}
     bebas = [x["id"] for x in sesi.lampiran if x.get("status") == "staging" and x["id"] not in klaim]
     if ids is None:
+        # UX-04 (TESTER 9 Des): dokumen lama yang tak terpakai (kartu dibatalkan/agen bertanya) tak boleh memblok
+        # lampiran giliran ini -> bila >1 bebas, pakai batch kiriman TERBARU saja; batch itu >1 berkas -> tetap minta id.
+        if len(bebas) > 1:
+            meta = {x["id"]: x for x in sesi.lampiran}
+            akhir = meta[bebas[-1]].get("unggah")
+            if akhir:
+                bebas = [i for i in bebas if meta[i].get("unggah") == akhir]
         if len(bebas) > 1:
             return [], ("ada beberapa dokumen terlampir; isi lampiran_ids dengan id dokumen untuk faktur ini saja "
                         "(lihat [lampiran_id: ...] di pesan pengguna).")
