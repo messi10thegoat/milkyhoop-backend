@@ -25,8 +25,12 @@ SQL_KEADAAN = """
 """
 
 
-async def tolak_void_bila_terekonsiliasi(conn, tenant_id: str, source_id) -> None:
-    r = await conn.fetchrow(SQL_KEADAAN, tenant_id, str(source_id))
+# penyesuaian hitung fisik: JE.source_id = rekening (bukan baris), jadi diperiksa per bank_transaction
+SQL_KEADAAN_BT = SQL_KEADAAN.replace("je.source_id = $2::uuid", "bt.id = $2::uuid")
+
+
+async def tolak_void_bila_terekonsiliasi(conn, tenant_id: str, source_id, sql: str = SQL_KEADAAN) -> None:
+    r = await conn.fetchrow(sql, tenant_id, str(source_id))
     if r and r["rekon"]:
         raise HTTPException(status_code=409, detail={
             "code": "BANK_TX_RECONCILED",

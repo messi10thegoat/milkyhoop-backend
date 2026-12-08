@@ -2,12 +2,12 @@
 Kode & urutan = penentu void SAMA (kasbank_tulis.rencana_void_manual + jaga_rekonsiliasi): BUKAN_MUTASI_MANUAL, MUTASI_SUDAH_DIBATALKAN, SALDO_AWAL,
 BANK_TX_RECONCILED, BANK_TX_BERTAUT, BANK_TX_MATCHED, PERIODE_TERTUTUP, JURNAL_SUDAH_DIBALIK. READ ONLY; satu kueri per halaman. Pemeriksaan periode hanya tanggal
 mutasi (jurnal pembalik bertanggal hari ini diperiksa penulis saat void)."""
-from .kasbank_tulis import ASAL_MANUAL
+from .kasbank_tulis import ASAL_BATAL
 
 SQL = f"""SELECT bt.id, bt.status, bt.transaction_type, bt.reconciliation_status, COALESCE(bt.is_reconciled, false) AS rekon,
        bt.matched_statement_line_id IS NOT NULL AS cocok,
        EXISTS (SELECT 1 FROM mutasi_bank_tautan t WHERE t.tenant_id = bt.tenant_id AND t.bank_transaction_id = bt.id AND t.dilepas_pada IS NULL) AS bertaut,
-       {ASAL_MANUAL} AS asal_sah, je.id IS NOT NULL AS ada_jurnal, je.reversed_by_id IS NOT NULL AS dibalik,
+       {ASAL_BATAL} AS asal_sah, je.id IS NOT NULL AS ada_jurnal, je.reversed_by_id IS NOT NULL AS dibalik,
        EXISTS (SELECT 1 FROM fiscal_periods fp WHERE fp.tenant_id = bt.tenant_id AND bt.transaction_date BETWEEN fp.start_date AND fp.end_date
                AND fp.status IN ('CLOSED', 'LOCKED')) AS periode_tutup
 FROM bank_transactions bt LEFT JOIN journal_entries je ON je.id = bt.journal_id AND je.tenant_id = bt.tenant_id

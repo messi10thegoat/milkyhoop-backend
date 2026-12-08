@@ -22,7 +22,7 @@ def _dok(kind, id_, number, date, amount, status, batal=False) -> dict:
 
 
 async def _manual(conn, tid: str, tx_id):
-    return await conn.fetchrow(KD.SQL_MANUAL + " AND bt.id = $2", tid, tx_id)
+    return await conn.fetchrow(KD.SQL_SATU + " AND bt.id = $2", tid, tx_id)
 
 
 async def _pembalik(conn, tid: str, je_id):

@@ -115,7 +115,7 @@ async def get_bank_transaction(request: Request, transaction_id: UUID):
     tid = ctx["tenant_id"]
     pool = await get_pool()
     async with pool.acquire() as conn:
-        r = await conn.fetchrow(KD.SQL_MANUAL + " AND bt.id = $2", tid, transaction_id)
+        r = await conn.fetchrow(KD.SQL_SATU + " AND bt.id = $2", tid, transaction_id)
         if not r:
             raise HTTPException(status_code=404, detail=TIDAK_ADA)
         return {"success": True, "data": {**KD.baris_manual(r), "aksi_tersedia": await KD.aksi_tersedia_manual(conn, tid, transaction_id)}}

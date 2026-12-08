@@ -36,7 +36,7 @@ SQL_MANUAL = f"""
 SELECT bt.id, COALESCE(bt.transaction_number, je.journal_number) AS nomor, bt.transaction_date AS tgl, bt.created_at,
        bt.description, NULLIF(btrim(bt.payee_payer), '') AS pihak, bt.journal_id, je.journal_number, je.created_at AS je_at,
        je.created_by AS je_by, je.reversed_by_id, bt.voided_at, bt.voided_by, bt.void_reason,
-       ba.id AS ba_id, ba.account_name, ba.account_type,
+       ba.id AS ba_id, ba.account_name, ba.account_type, bt.transaction_type AS jenis,
        COALESCE(jb.net, 0) AS net, lw.id AS lawan_id, lw.account_code AS lawan_kode, lw.name AS lawan_nama,
        (je.reversed_by_id IS NOT NULL OR bt.status = 'VOIDED') AS batal
 FROM bank_transactions bt
@@ -48,6 +48,9 @@ LEFT JOIN LATERAL (SELECT c.id, c.account_code, c.name FROM journal_lines jl
                    JOIN chart_of_accounts c ON c.id = jl.account_id AND c.tenant_id = bt.tenant_id
                    WHERE jl.journal_id = je.id AND jl.account_id <> ba.coa_id ORDER BY jl.line_number LIMIT 1) lw ON true
 WHERE bt.tenant_id = $1 AND {KT.ASAL_MANUAL}"""
+
+# Satu baris (detail/riwayat/dokumen) juga melayani penyesuaian hitung fisik; DAFTAR & kartu tetap hanya mutasi manual
+SQL_SATU = SQL_MANUAL.replace(KT.ASAL_MANUAL, KT.ASAL_BATAL)
 
 KARTU_MANUAL = ("masuk_bulan_ini", "keluar_bulan_ini")  # kartu; TANPA pill (putusan MASTER 9 Nov)
 STATUS_MANUAL = ("tercatat", "dibatalkan", "semua")
@@ -86,7 +89,9 @@ def baris_manual(r) -> dict:
     return {
         "id": str(r["id"]), "nomor": r["nomor"], "transaction_date": r["tgl"].isoformat() if r["tgl"] else None,
         "arah": arah(net), "amount": rp(abs(net)),
-        "jumlah_text": tg.rp(abs(net)), "arah_text": "Uang masuk" if arah(net) == "masuk" else "Uang keluar",
+        "jumlah_text": tg.rp(abs(net)),
+        "arah_text": (("Penyesuaian lebih" if arah(net) == "masuk" else "Penyesuaian kurang") if r.get("jenis") == "adjustment"
+                      else "Uang masuk" if arah(net) == "masuk" else "Uang keluar"),
         "status_text": "Dibatalkan" if r["batal"] else "Tercatat",
         "bank_account": {"id": str(r["ba_id"]), "account_name": r["account_name"], "account_type": r["account_type"]},
         "akun_lawan": ({"id": str(r["lawan_id"]), "kode": r["lawan_kode"], "nama": r["lawan_nama"]} if r["lawan_id"] else None),

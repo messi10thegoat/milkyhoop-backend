@@ -21,7 +21,7 @@ from fastapi import HTTPException
 
 from . import teks_galat as tg
 from .bayar_keluar_rencana import Blok, periode_terbuka
-from .jaga_rekonsiliasi import tolak_void_bila_terekonsiliasi
+from .jaga_rekonsiliasi import tolak_void_bila_terekonsiliasi, SQL_KEADAAN_BT
 from .pagar_uang_muka import tolak_akun_lawan_bank
 from .role_resolver import AccountRole, AccountRoleUnmappedError, resolve_account_id_by_role
 from ..utils.tanggal_tenant import tanggal_dokumen
@@ -365,20 +365,30 @@ ASAL_MANUAL = ("(bt.origin_type = 'MANUAL' AND bt.reference_type IS NULL AND bt.
                "SELECT 1 FROM journal_entries ja WHERE ja.id = bt.journal_id AND ja.tenant_id = bt.tenant_id "
                "AND ja.source_type = 'BANK_TRANSACTION' AND ja.source_id = bt.id))")
 
-SQL_MUTASI_VOID = f"""SELECT bt.*, ba.coa_id AS bank_coa_id, {ASAL_MANUAL} AS asal_sah
+# Void penyesuaian Hitung fisik (8 Des, pola Accurate): hanya tenant ber-flag; predikat batal = mutasi manual ATAU penyesuaian itu
+ASAL_PENYESUAIAN = ("(bt.transaction_type = 'adjustment' AND bt.reference_type = 'adjustment' AND EXISTS (SELECT 1 FROM journal_entries jp "
+                    "WHERE jp.id = bt.journal_id AND jp.tenant_id = bt.tenant_id AND jp.source_type = 'ADJUSTMENT' AND jp.source_id = bt.bank_account_id) "
+                    "AND EXISTS (SELECT 1 FROM tenant_features tf WHERE tf.tenant_id = bt.tenant_id AND tf.feature = 'kasbank_hitung_fisik_kas_v1' AND tf.enabled))")
+ASAL_BATAL = f"({ASAL_MANUAL} OR {ASAL_PENYESUAIAN})"
+
+SQL_MUTASI_VOID = f"""SELECT bt.*, ba.coa_id AS bank_coa_id, {ASAL_BATAL} AS asal_sah
 FROM bank_transactions bt JOIN bank_accounts ba ON ba.id = bt.bank_account_id AND ba.tenant_id = bt.tenant_id
 WHERE bt.id = $1 AND bt.tenant_id = $2"""
 
 
-async def _coba_rekon(bl: Blok, conn, tid: str, source_id) -> None:
+async def _coba_rekon(bl: Blok, conn, tid: str, source_id, *sql) -> None:
     """Penjaga rekonsiliasi (409, detail {code, message}); pratinjau -> blok berkode SAMA, tulis -> lempar apa adanya."""
     try:
-        await tolak_void_bila_terekonsiliasi(conn, tid, source_id)
+        await tolak_void_bila_terekonsiliasi(conn, tid, source_id, *sql)
     except HTTPException as e:
         if not bl.pratinjau:
             raise
         d = e.detail if isinstance(e.detail, dict) else {"code": "TEREKONSILIASI", "message": str(e.detail)}
         bl.daftar.append({"code": d.get("code"), "message": d.get("message"), "status": e.status_code})
+
+
+def penyesuaian(tx) -> bool:
+    return tx["transaction_type"] == "adjustment" and tx.get("reference_type") == "adjustment"
 
 
 def _balik(lines) -> list:
@@ -406,6 +416,8 @@ async def rencana_void_manual(conn, tid: str, tx_id, alasan, bl: Blok, kunci: bo
     if tx["transaction_type"] == "opening":
         bl.galat("SALDO_AWAL", 400, "Saldo awal tidak bisa di-void. Gunakan Edit Akun untuk mengubah saldo awal.")
         return hasil
+    if penyesuaian(tx):
+        await _coba_rekon(bl, conn, tid, tx_id, SQL_KEADAAN_BT)
     if tx["reconciliation_status"] == "RECONCILED" and not any(b["code"] == "BANK_TX_RECONCILED" for b in bl.daftar):  # satu sebab, satu blok
         bl.galat("TEREKONSILIASI", 400, "Mutasi yang sudah direkonsiliasi tidak bisa dibatalkan.")
     await periode_terbuka(conn, tid, tx["transaction_date"], bl)
@@ -557,10 +569,11 @@ async def tulis_void_manual(conn, ctx: dict, transaction_id, alasan, r: dict) ->
             id, tenant_id, journal_number, journal_date,
             description, source_type, source_id, reversal_of_id,
             status, total_debit, total_credit, created_by
-        ) VALUES ($1, $2, $3, $9, $4, 'BANK_TRANSACTION', $5, $6, 'DRAFT', $7, $7, $8)
+        ) VALUES ($1, $2, $3, $9, $4, $10, $5, $6, 'DRAFT', $7, $7, $8)
         """,
-        reversal_journal_id, ctx["tenant_id"], reversal_number, f"Void {orig_je['journal_number']} - {alasan}", transaction_id, tx["journal_id"],
-        r["jumlah"], ctx["user_id"], hari_ini,
+        reversal_journal_id, ctx["tenant_id"], reversal_number, f"Void {orig_je['journal_number']} - {alasan}",
+        tx["bank_account_id"] if penyesuaian(tx) else transaction_id, tx["journal_id"],
+        r["jumlah"], ctx["user_id"], hari_ini, "ADJUSTMENT" if penyesuaian(tx) else "BANK_TRANSACTION",
     )
     for idx, (akun_id, debit, kredit, memo) in enumerate(r["baris"], 1):    # baris pembalik dari penentu (== pratinjau): debit/kredit ditukar
         await conn.execute(
@@ -576,7 +589,7 @@ async def tulis_void_manual(conn, ctx: dict, transaction_id, alasan, r: dict) ->
         """,
         tx["journal_id"], reversal_journal_id,
     )
-    mirror_type = "withdrawal" if tx["transaction_type"] == "deposit" else "deposit"
+    mirror_type = "adjustment" if penyesuaian(tx) else "withdrawal" if tx["transaction_type"] == "deposit" else "deposit"
     await conn.execute(
         """
         INSERT INTO bank_transactions (
