@@ -15,6 +15,7 @@ import asyncpg
 import json
 
 from ..services.role_resolution import has_active_membership
+from ..services.netral_formula import PenulisCsv
 from ..schemas.consolidation import (
     CreateConsolidationGroupRequest,
     UpdateConsolidationGroupRequest,
@@ -1463,7 +1464,7 @@ async def export_run(
                 import csv
 
                 output = io.StringIO()
-                writer = csv.writer(output)
+                writer = PenulisCsv(output)
                 writer.writerow(
                     ["Account Code", "Account Name", "Consolidated Balance"]
                 )

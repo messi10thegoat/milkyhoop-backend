@@ -28,6 +28,7 @@ from datetime import date as dateclass
 from decimal import Decimal
 
 from ..services import teks_galat as tg
+from ..services.netral_formula import PenulisCsv
 from ..services import satuan_master as SM
 from ..services import barang_lacak  # form Barang: lacak serial + metode biaya (27 Nov)
 from ..services import harga_daftar as HDF  # BUG-337 harga_daftar[] di detail barang
@@ -3215,7 +3216,7 @@ async def export_items(
                 import csv
 
                 output = io.StringIO()
-                writer = csv.writer(output)
+                writer = PenulisCsv(output)
                 writer.writerow(
                     [
                         "Code",

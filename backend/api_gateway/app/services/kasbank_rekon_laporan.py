@@ -1,11 +1,10 @@
 """C3-laporan Kas&Bank: Laporan Rekonsiliasi Bank per sesi (pola Accurate/QBO "Reconciliation Report"). READ ONLY, tanpa migrasi.
 Bentuk Accurate: Saldo rekening koran + setoran dalam perjalanan - pembayaran belum cair = saldo bank disesuaikan; dibanding saldo buku (jurnal efektif s.d. tanggal rekening koran).
 Penentu MURNI `susun` (angka dari SQL router); `csv_dari` hanya penyajian. Angka mentah tetap; *_text ADITIF (angka_laporan)."""
-import csv
 import io
 from decimal import Decimal
 
-from .ekspor_laporan_persediaan import netral
+from .netral_formula import PenulisCsv
 from .teks_giro_anggaran import uang_text
 
 SQL_BUKU = """SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0) FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id
@@ -46,18 +45,9 @@ def susun(sesi: dict, saldo_buku, belum_cair: list, tercocok: list, tak_cocok: l
             "belum_cair": dlm, "tercocok": [_baris(r, False) for r in tercocok], "tak_cocok": [_baris(r, False) for r in tak_cocok]}
 
 
-class _Penulis:
-    """csv.writer yang menetralkan injeksi formula di tiap sel teks."""
-    def __init__(self, w):
-        self.w = w
-
-    def writerow(self, baris):
-        self.w.writerow([netral(x) for x in baris])
-
-
 def csv_dari(lap: dict) -> str:
     o = io.StringIO()
-    w = _Penulis(csv.writer(o))
+    w = PenulisCsv(o)
     w.writerow(["Laporan Rekonsiliasi Bank", lap["rekening"], lap["tanggal_rekening_koran"]])
     for k, label in (("saldo_rekening_koran", "Saldo rekening koran"), ("setoran_dalam_perjalanan", "Setoran dalam perjalanan"),
                      ("pembayaran_belum_cair", "Pembayaran belum cair"), ("saldo_bank_disesuaikan", "Saldo bank disesuaikan"),
@@ -120,7 +110,7 @@ def susun_sisi(sisi: str, status: str, rows: list) -> dict:
 
 def csv_sisi(lap: dict, rekening: str) -> str:
     o = io.StringIO()
-    w = _Penulis(csv.writer(o))
+    w = PenulisCsv(o)
     w.writerow(["Rekonsiliasi Bank - " + ("Jurnal terhadap Rekening Koran" if lap["sisi"] == "jurnal" else "Rekening Koran terhadap Jurnal"), rekening])
     w.writerow(["Tanggal", "Keterangan", "Referensi", "Jumlah", "Status", "Pasangan tanggal", "Pasangan keterangan"])
     for b in lap["baris"]:

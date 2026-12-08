@@ -20,6 +20,8 @@ import asyncpg
 import csv
 import io
 
+from ..services.netral_formula import PenulisCsv
+
 from ..schemas.tax_reports import (
     PPNReportResponse,
     PPNSection,
@@ -526,7 +528,7 @@ async def export_ppn_csv(
     report = await get_ppn_report(request, period)
 
     output = io.StringIO()
-    writer = csv.writer(output)
+    writer = PenulisCsv(output)
 
     # Keluaran section
     writer.writerow(["=== PPN KELUARAN ==="])
@@ -571,7 +573,7 @@ async def export_pph_csv(
     report = await get_pph_report(request, period)
 
     output = io.StringIO()
-    writer = csv.writer(output)
+    writer = PenulisCsv(output)
 
     writer.writerow(
         [

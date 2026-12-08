@@ -2,8 +2,9 @@
 (muat_nilai_persediaan / muat_mutasi_persediaan) -> berkas == layar. Baris total + blok rekonsiliasi GL ikut."""
 import csv
 import io
-import re
 from decimal import Decimal
+
+from .netral_formula import netral
 
 MAKS_BARIS = 20000
 
@@ -27,17 +28,6 @@ def mesin(v) -> str:
         return str(int(v))
     t = format(v.normalize(), "f")
     return t
-
-
-_AWAL_RUMUS = ("=", "+", "-", "@", "\t", "\r")
-_TEKS_ANGKA = re.compile(r"^[-+]?\s*(Rp\s?)?[-+]?\d[\d.,]*\s*%?$|^-+$")      # "-5.000", "-Rp 1.250,50", "-" (kosong): bukan rumus
-
-
-def netral(v):
-    """Netralkan injeksi formula spreadsheet pada sel TEKS (awalan = + - @ TAB CR -> diberi '). Bukan str (angka/tanggal) dan teks angka: apa adanya."""
-    if isinstance(v, str) and v.startswith(_AWAL_RUMUS) and not _TEKS_ANGKA.match(v):
-        return "'" + v
-    return v
 
 
 def _sel_csv(v):

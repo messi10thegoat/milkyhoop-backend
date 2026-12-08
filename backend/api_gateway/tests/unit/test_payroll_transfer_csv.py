@@ -40,7 +40,7 @@ def test_formula_dinetralkan_di_csv_dan_xlsx():
     from openpyxl import load_workbook
     from app.services.ekspor_laporan_persediaan import bangun_xlsx
     net = {A_: D(10)}
-    kolom, baris, bawah, _ = GT.susun("PAY-1", net, [{"id": A_, "name": "=HYPERLINK(1)", "bank_name": "@x", "bank_account_number": "+62", "payment_method": None}])
-    assert baris[0][:3] == ["'=HYPERLINK(1)", "'@x", "'+62"]
+    kolom, baris, bawah, _ = GT.susun("PAY-1", net, [{"id": A_, "name": "=HYPERLINK(1)", "bank_name": "@x", "bank_account_number": "+6=2", "payment_method": None}])
+    assert baris[0][:3] == ["'=HYPERLINK(1)", "'@x", "'+6=2"]
     ws = load_workbook(io.BytesIO(bangun_xlsx("t", kolom, baris, bawah))).active
     assert [ws.cell(2, i).data_type for i in (1, 2, 3)] == ["s", "s", "s"]

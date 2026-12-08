@@ -12,6 +12,7 @@ import io
 import json
 import logging
 from datetime import date, datetime
+from .netral_formula import netral
 from decimal import Decimal
 from typing import Awaitable, Callable, Iterable, List, Optional
 from uuid import UUID
@@ -27,7 +28,6 @@ BATAS = {"tulis": 50, "csv": 500, "pdf": 25, "harga": 500}  # harga: ubah harga 
 # void/apply NK, terbit proforma) TIDAK BOLEH ada di sini -- test_bulk_f1 memindai rute + impor.
 AKSI_DIIZINKAN = frozenset({"export", "confirm", "delete", "send", "cancel", "pdf", "share", "harga", "status"})  # P3 Barang status (BUKAN uang, tanpa jurnal; putusan 13 Nov); D3 Daftar Harga: ubah harga massal (data induk, BUKAN jurnal; putusan pemilik 13 Nov); F2: SO confirm/delete; F3: Penawaran delete + send; F4: Proforma cancel (BUKAN terbit)
 
-_RAWAN_RUMUS = ("=", "+", "-", "@", "\t", "\r")
 
 
 def validasi_ids(ids: Iterable, jenis_batas: str) -> List[UUID]:
@@ -68,10 +68,7 @@ def _sel(v) -> str:
         return v.isoformat(sep=" ", timespec="minutes")
     if isinstance(v, date):
         return v.isoformat()
-    s = str(v)
-    if s.startswith(_RAWAN_RUMUS):
-        return "'" + s
-    return s
+    return netral(str(v))
 
 
 def buat_csv(kolom: List[str], baris: List[list]) -> bytes:

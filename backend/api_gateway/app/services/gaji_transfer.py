@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from . import teks_galat as tg
 from .ekspor_laporan_persediaan import A
+from .netral_formula import netral
 
 FLAG = "gaji_csv_transfer_v1"
 STATUS_BOLEH = ("approved", "posted")
@@ -14,9 +15,7 @@ KOLOM = ["Nama karyawan", "Bank", "Nomor rekening", "Jumlah", "Keterangan"]
 
 
 def aman(teks) -> str:
-    """Netralkan injeksi formula spreadsheet: awalan = + - @ (juga tab/CR) diberi tanda kutip."""
-    t = str(teks or "").strip()
-    return "'" + t if t[:1] in ("=", "+", "-", "@", "\t", "\r") else t
+    return netral(str(teks or "").strip())
 
 
 def bersih_per_karyawan(baris_slip) -> dict:
