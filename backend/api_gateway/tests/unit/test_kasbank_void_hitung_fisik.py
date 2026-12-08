@@ -11,7 +11,7 @@ from app.services import kasbank_void_bisa as KVB
 
 def test_predikat_batal_berflag_dan_daftar_tetap_manual():
     for s in (KT.SQL_MUTASI_VOID, KVB.SQL, KD.SQL_SATU):
-        assert KT.ASAL_BATAL in s
+        assert KT.ASAL_BATAL in s and KT.ASAL_PENYESUAIAN in s
     assert KT.ASAL_PENYESUAIAN not in KD.SQL_MANUAL                       # daftar & kartu uang masuk/keluar tak berubah
     for h in ("kasbank_hitung_fisik_kas_v1", "tf.enabled", "jp.source_type = 'ADJUSTMENT'", "jp.source_id = bt.bank_account_id",
               "jp.tenant_id = bt.tenant_id"):
@@ -19,7 +19,8 @@ def test_predikat_batal_berflag_dan_daftar_tetap_manual():
 
 
 def test_rekonsiliasi_juga_dicocokkan_ke_id_baris():
-    assert "(je.source_id = $2::uuid OR bt.id = $2::uuid)" in JR.SQL_KEADAAN
+    assert "bt.id = $2::uuid" in JR.SQL_KEADAAN_BT and "je.source_id = $2" not in JR.SQL_KEADAAN_BT and "bt.tenant_id = $1" in JR.SQL_KEADAAN_BT
+    assert "await _coba_rekon_baris(bl, conn, tid, tx_id)" in inspect.getsource(KT.rencana_void_manual)
 
 
 @pytest.mark.parametrize("tx,ya", [({"transaction_type": "adjustment", "reference_type": "adjustment"}, True),

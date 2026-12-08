@@ -21,12 +21,24 @@ SQL_KEADAAN = """
                                                  AND t.bank_transaction_id = bt.id AND t.dilepas_pada IS NULL)) AS bertaut
     FROM bank_transactions bt
     JOIN journal_entries je ON je.id = bt.journal_id AND je.tenant_id = bt.tenant_id
-    WHERE bt.tenant_id = $1 AND (je.source_id = $2::uuid OR bt.id = $2::uuid) AND je.reversed_by_id IS NULL AND je.reversal_of_id IS NULL
+    WHERE bt.tenant_id = $1 AND je.source_id = $2::uuid AND je.reversed_by_id IS NULL AND je.reversal_of_id IS NULL
 """
+
+
+# penyesuaian hitung fisik: JE.source_id = rekening (bukan baris), jadi diperiksa per baris bank_transaction
+SQL_KEADAAN_BT = SQL_KEADAAN.replace("je.source_id = $2::uuid", "bt.id = $2::uuid")
 
 
 async def tolak_void_bila_terekonsiliasi(conn, tenant_id: str, source_id) -> None:
     r = await conn.fetchrow(SQL_KEADAAN, tenant_id, str(source_id))
+    _tolak(r)
+
+
+async def tolak_void_baris_bila_terekonsiliasi(conn, tenant_id: str, bt_id) -> None:
+    _tolak(await conn.fetchrow(SQL_KEADAAN_BT, tenant_id, str(bt_id)))
+
+
+def _tolak(r) -> None:
     if r and r["rekon"]:
         raise HTTPException(status_code=409, detail={
             "code": "BANK_TX_RECONCILED",

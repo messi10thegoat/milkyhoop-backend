@@ -21,7 +21,7 @@ from fastapi import HTTPException
 
 from . import teks_galat as tg
 from .bayar_keluar_rencana import Blok, periode_terbuka
-from .jaga_rekonsiliasi import tolak_void_bila_terekonsiliasi
+from .jaga_rekonsiliasi import tolak_void_baris_bila_terekonsiliasi, tolak_void_bila_terekonsiliasi
 from .pagar_uang_muka import tolak_akun_lawan_bank
 from .role_resolver import AccountRole, AccountRoleUnmappedError, resolve_account_id_by_role
 from ..utils.tanggal_tenant import tanggal_dokumen
@@ -387,6 +387,16 @@ async def _coba_rekon(bl: Blok, conn, tid: str, source_id) -> None:
         bl.daftar.append({"code": d.get("code"), "message": d.get("message"), "status": e.status_code})
 
 
+async def _coba_rekon_baris(bl: Blok, conn, tid: str, bt_id) -> None:
+    """_coba_rekon untuk penyesuaian hitung fisik (jurnalnya tak bersumber baris)."""
+    try:
+        await tolak_void_baris_bila_terekonsiliasi(conn, tid, bt_id)
+    except HTTPException as e:
+        if not bl.pratinjau:
+            raise
+        bl.daftar.append({"code": e.detail.get("code"), "message": e.detail.get("message"), "status": e.status_code})
+
+
 def penyesuaian(tx) -> bool:
     return tx["transaction_type"] == "adjustment" and tx.get("reference_type") == "adjustment"
 
@@ -416,6 +426,8 @@ async def rencana_void_manual(conn, tid: str, tx_id, alasan, bl: Blok, kunci: bo
     if tx["transaction_type"] == "opening":
         bl.galat("SALDO_AWAL", 400, "Saldo awal tidak bisa di-void. Gunakan Edit Akun untuk mengubah saldo awal.")
         return hasil
+    if penyesuaian(tx):
+        await _coba_rekon_baris(bl, conn, tid, tx_id)
     if tx["reconciliation_status"] == "RECONCILED" and not any(b["code"] == "BANK_TX_RECONCILED" for b in bl.daftar):  # satu sebab, satu blok
         bl.galat("TEREKONSILIASI", 400, "Mutasi yang sudah direkonsiliasi tidak bisa dibatalkan.")
     await periode_terbuka(conn, tid, tx["transaction_date"], bl)
