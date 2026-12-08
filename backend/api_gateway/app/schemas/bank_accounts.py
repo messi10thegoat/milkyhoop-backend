@@ -278,6 +278,7 @@ class BankTransactionListItem(BaseModel):
     journal_id: Optional[str] = None
     is_void_reversal: bool = False
     label_sumber: Optional[str] = None
+    dokumen_sumber: Optional[Dict[str, Optional[str]]] = None   # gaji/refund: {tipe, id, nomor} (reference_id = baris pembayaran)
 
 
 class BankAccountBalanceInfo(BaseModel):

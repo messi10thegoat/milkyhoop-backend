@@ -27,6 +27,7 @@ from datetime import datetime as _dt
 from ..services import kasbank_mutasi_ringkas as KMR
 from ..services import saldo_rekening as SR
 from ..services import kasbank_void_bisa as KVB
+from ..services import kasbank_sumber_dok as KSD
 from ..services.teks_giro_anggaran import uang_text
 from decimal import Decimal
 
@@ -1161,6 +1162,8 @@ async def get_bank_transactions(
             rows = await conn.fetch(query, *params)
             _bisa = await KVB.hitung(conn, ctx["tenant_id"], [r["id"] for r in rows if r.get("source") != "jurnal_lawan"])
 
+            _sumber = await KSD.hitung(conn, ctx["tenant_id"], rows)
+
             items = [
                 {
                     "id": str(row["id"]),
@@ -1190,6 +1193,7 @@ async def get_bank_transactions(
                     "void_reason": row["void_reason"],
                     **_bisa.get(str(row["id"]), KVB.putusan({"asal_sah": False, "ada_jurnal": False})),
                     **_penanda_mutasi(row),
+                    "dokumen_sumber": _sumber.get(str(row["id"])),
                 }
                 for row in rows
             ]
