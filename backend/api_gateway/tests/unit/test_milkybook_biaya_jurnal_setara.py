@@ -54,6 +54,8 @@ def test_rencana_sama_dengan_jurnal_posting(monkeypatch):
     d, _ = asyncio.run(PB.dokumen_biaya({}, {"untuk": "UJI", "jumlah": 150000, "siap": True,
                                              "akun": {"id": akun, "nama": "Beban UJI"}, "dari": {"id": "bank", "nama": "Kas UJI"}}, None))
     r = d["jurnal_rencana"]["baris"]
-    assert [x["debit"]["teks"] if x["debit"] else None for x in r] == ["Rp 150.000", None]
-    assert [x["kredit"]["teks"] if x["kredit"] else None for x in r] == [None, "Rp 150.000"]   # = total kas keluar posting
+    from app.milkybook.inti.format_tampil import rupiah
+    nyata = [(rupiah(d) if d > 0 else None, rupiah(k) if k > 0 else None) for _, d, k in baris]          # urutan posting: beban lalu kas
+    rencana = [(x["debit"]["teks"] if x["debit"] else None, x["kredit"]["teks"] if x["kredit"] else None) for x in r]
+    assert rencana == nyata
     assert len(r) == len(baris)                                                              # sama jumlah baris (tanpa PPN/PPh)
