@@ -191,3 +191,25 @@ def test_baris_tanpa_pajak_tak_mewarisi_tarif_header(monkeypatch, header):
     r = asyncio.run(BP.rencana(None, "t", body))
     assert r["pajak_baris"] == [14865, 0]
     assert (r["subtotal"], r["pajak"]) == (2135135, 14865)
+
+
+@pytest.mark.parametrize("header", [0, 11])
+@pytest.mark.parametrize("inklusif,tarif2,pajak,subtotal", [
+    (True, 0, [14865, 0], 2135135),
+    (True, 11, [14865, 198198], 1936937),
+    (False, 0, [16500, 0], 2150000),
+    (False, 11, [16500, 220000], 2150000),
+])
+def test_matriks_mode_per_baris(monkeypatch, header, inklusif, tarif2, pajak, subtotal):
+    from app.services import tax_factor as TF
+
+    async def satu(*a):
+        return (1, 1)
+
+    monkeypatch.setattr(TF, "resolve_dpp_factor", satu)
+    body = CreateExpenseRequest(expense_date="2026-12-08", paid_through_id=uuid.uuid4(), is_itemized=True, tax_rate=header,
+                                harga_termasuk_pajak=inklusif,
+                                line_items=[ExpenseItemRequest(account_id=uuid.uuid4(), amount=150000, tax_rate=11),
+                                            ExpenseItemRequest(account_id=uuid.uuid4(), amount=2000000, tax_rate=tarif2)])
+    r = asyncio.run(BP.rencana(None, "t", body))
+    assert (r["pajak_baris"], r["subtotal"], r["pajak"]) == (pajak, subtotal, sum(pajak))
