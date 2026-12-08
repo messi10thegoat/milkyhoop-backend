@@ -166,9 +166,9 @@ def test_hapus_akibat_permanen_nonaktifkan_dan_saldo_awal_terbukukan():
 
 
 def test_aksi_tersedia_hapus_satu_penentu_dengan_delete():
-    a = jalan(KD.aksi_tersedia_rekening(Kon(terbukukan=True), T, {"id": BA, "is_active": True, "coa_id": COA}))
+    a = jalan(KD.aksi_tersedia_rekening(Kon(terbukukan=True), T, {"id": BA, "is_active": True, "coa_id": COA, "account_type": "cash"}))
     assert a["hapus"] == {"tersedia": False, "alasan": "Akun punya saldo awal yang sudah dibukukan, jadi tidak bisa dihapus permanen. Nonaktifkan saja."}
-    assert jalan(KD.aksi_tersedia_rekening(Kon(), T, {"id": BA, "is_active": True, "coa_id": COA}))["hapus"]["tersedia"] is True
+    assert jalan(KD.aksi_tersedia_rekening(Kon(), T, {"id": BA, "is_active": True, "coa_id": COA, "account_type": "cash"}))["hapus"]["tersedia"] is True
     q = " ".join(inspect.getsource(KD.coa_terbukukan).split())
     assert "je.tenant_id = $2" in q and "je.source_type = 'OPENING' AND je.source_id = $3 AND je.status <> 'POSTED'" in q
 
