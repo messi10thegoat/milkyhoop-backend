@@ -361,6 +361,12 @@ async def rencana_catat(conn, tid: str, rekening_id, mutasi_id, body: dict, bl: 
     for b in r["blocks"]:
         bl.daftar.append(b)
     h["rencana_bank"], h["baris"], h["saldo"] = r, r["baris"], r["saldo"]
+    h["peringatan"] = list(r.get("peringatan") or [])                  # SALDO_MINUS / NOMINAL_SANGAT_KECIL dari penentu Kas & Bank (dulu terbuang)
+    kunci_bawaan = TB.bawaan_bca(m["keterangan"], m["arah"], m["nominal"]) if wajib_arah else None
+    h["akun_bawaan"] = (await TB.akun_bawaan(conn, tid)).get(kunci_bawaan["kunci"]) if kunci_bawaan else None
+    if h["akun_bawaan"] and str(h["akun_bawaan"]["id"]) != str(lawan):
+        h["peringatan"].append({"code": "AKUN_LAWAN_BUKAN_BAWAAN",
+                                "message": f"Biasanya baris seperti ini masuk {h['akun_bawaan']['nama']} ({h['akun_bawaan']['kode']}). Akun yang dipilih berbeda."})
     harap = m["nominal"] if m["arah"] == "masuk" else -m["nominal"]
     if _bank_net(r["baris"], r["akun"]["coa_id"]) != harap:      # nominal diverifikasi ULANG terhadap jurnal yang akan ditulis
         bl.galat("NOMINAL_JURNAL_TAK_SAMA", 409, "Jurnal yang akan ditulis tidak sama dengan nominal baris bank; dibatalkan demi keamanan.")
@@ -540,7 +546,8 @@ async def _tulis_catat(conn, ctx: dict, r: dict) -> dict:
         raise HTTPException(status_code=409, detail={"code": "SUDAH_DIPUTUS", "message": "Baris ini sudah diputus. Muat ulang daftar."})
     await catat_riwayat(conn, tid, ENTITAS, m["id"], None, EVENT["catat"], uid, f"Dicatat sebagai {t['journal_number']} ({r['jenis']})",
                         meta={"rekening_id": str(m["bank_account_id"]), "nominal": str(m["nominal"]), "jenis": r["jenis"], "bank_transaction_id": str(t["bank_txn_id"]),
-                              "journal_number": t["journal_number"], "akun_id": str(r["body_manual"].contra_account_id)})
+                              "journal_number": t["journal_number"], "akun_id": str(r["body_manual"].contra_account_id),
+                              "akun_dipakai": str(r["body_manual"].contra_account_id), "akun_bawaan": str(r["akun_bawaan"]["id"]) if r.get("akun_bawaan") else None})
     return {"bank_transaction_id": str(t["bank_txn_id"]), "journal_id": str(t["journal_id"]), "journal_number": t["journal_number"],
             "kalimat": f"{LABEL_JENIS[r['jenis']]} {_rp(m['nominal'])} dicatat sebagai {t['journal_number']}."}
 
@@ -656,6 +663,10 @@ def _keluaran(r: dict, aksi: str, body: dict) -> dict:
     for k in ("pasangan", "tautan", "kembali_ke", "alasan", "jenis", "akun", "kalimat_tiga", "kelebihan", "faktur_sesudah", "jurnal_ringkas"):
         if k in r:
             data[k] = r[k]
+    if aksi == "catat":
+        data["peringatan"] = r.get("peringatan") or []
+    if aksi in ("lepaskan", "batalkan"):
+        data["kembali_ke_text"] = BD.STATUS_TEKS.get(r.get("kembali_ke")) if r.get("kembali_ke") else None
     return data
 
 
