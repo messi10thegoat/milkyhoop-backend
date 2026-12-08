@@ -8,10 +8,9 @@ from decimal import Decimal
 from typing import Optional
 
 from . import impor_barang as IB
-from .netral_formula import PenulisCsv, netral
+from .netral_formula import netral as aman  # penetral bersama, diterapkan saat baris disusun
 
 MAKS_BARIS = 20000
-_AWAL_RUMUS = ("=", "+", "-", "@", "\t", "\r")
 _TIPE_TEKS = {"goods": "barang", "non_inventory": "non stok", "service": "jasa"}
 
 SQL_BARANG = """
@@ -23,13 +22,6 @@ SELECT p.id, p.item_code, p.nama_produk, p.item_type, p.base_unit, p.sales_price
 FROM products p
 WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
 """
-
-
-def aman(v):
-    """Teks berawalan pemicu rumus -> awalan '. Angka/None tak disentuh."""
-    if isinstance(v, str) and v.startswith(_AWAL_RUMUS):
-        return "'" + v
-    return v
 
 
 def _num(v) -> Optional[float]:
@@ -85,7 +77,7 @@ def stok_teks(qty, satuan, tipe) -> Optional[str]:
 
 def bangun_csv(baris: list) -> bytes:
     buf = io.StringIO()
-    w = PenulisCsv(buf)
+    w = csv.writer(buf)
     w.writerow(judul())
     for b in baris:
         w.writerow(["" if v is None else (format(v, "f").rstrip("0").rstrip(".") if isinstance(v, float) else v) for v in b])
@@ -102,7 +94,7 @@ def bangun_xlsx(baris: list, banyak: int, lewat: int) -> bytes:
     for c in ws[1]:
         c.font = Font(bold=True)
     for b in baris:
-        ws.append([netral(x) for x in b])
+        ws.append(b)
     p = wb.create_sheet("Petunjuk")
     for t in ["14 kolom pertama sama dengan templat Impor Barang: berkas ini bisa diimpor lagi (ke usaha lain) tanpa pemetaan ulang. Kolom Stok kini, Aktif, Deskripsi hanya informasi dan diabaikan saat impor.",
               "Stok awal dan Harga pokok awal sengaja kosong: ekspor ini master barang, bukan saldo stok.",

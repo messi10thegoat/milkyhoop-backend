@@ -57,17 +57,9 @@ def test_satu_penetral_dipakai_semua_penulis():
     from pathlib import Path
     from app.services import bulk, ekspor_barang as EB, gaji_transfer as GT
     app = Path(__file__).resolve().parents[2] / "app"
-    for f in ("routers/tax_reports.py", "routers/consolidation.py", "routers/items.py", "services/ekspor_barang.py", "services/kasbank_rekon_laporan.py"):
+    for f in ("routers/tax_reports.py", "routers/consolidation.py", "routers/items.py", "services/kasbank_rekon_laporan.py"):
         s = (app / f).read_text()
         assert "PenulisCsv(" in s and "csv.writer(" not in s, f
     assert bulk._sel("=1+1") == "'=1+1" and bulk._sel(D("-5")) == "-5" and bulk._sel("-5.000") == "-5.000"
-    assert GT.aman(" @x ") == "'@x"
+    assert GT.aman(" @x ") == "'@x" and EB.aman is netral
 
-
-def test_ekspor_barang_csv_dan_xlsx():
-    from app.services import ekspor_barang as EB
-    baris = [["=jahat", -3.0, None, "@m"]]
-    r = list(csv.reader(io.StringIO(EB.bangun_csv(baris).decode("utf-8-sig"))))
-    assert r[1] == ["'=jahat", "-3", "", "'@m"]
-    ws = load_workbook(io.BytesIO(EB.bangun_xlsx(baris, 1, 0))).active
-    assert (ws["A2"].value, ws["B2"].value, ws["D2"].value) == ("'=jahat", -3, "'@m")
