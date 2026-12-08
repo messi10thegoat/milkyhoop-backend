@@ -71,3 +71,10 @@ def test_flag_nyala_diteruskan(monkeypatch):
 def test_matikan_menutup_semua_tombol():
     h = TS.matikan({"catat": {"ok": True, "alasan": None}, "lepaskan": {"ok": False, "alasan": "x"}})
     assert all(v == {"ok": False, "alasan": TS.ALASAN_MATI} for v in h.values()) and set(h) == {"catat", "lepaskan"}
+
+
+def test_daftar_flag_mati_tombol_tertutup():
+    import inspect
+    from app.services import bankfeed_daftar as BD
+    s = inspect.getsource(BD)
+    assert "hidup = await TS.aksi_aktif(conn, tid)" in s and "aksi if hidup else TS.matikan(aksi)" in s and "TS.DITINJAU and hidup else []" in s

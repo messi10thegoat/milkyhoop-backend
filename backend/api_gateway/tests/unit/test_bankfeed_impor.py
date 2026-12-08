@@ -350,3 +350,14 @@ def test_sql_baris_anti_duplikat_dijaga_basis_data_bukan_hanya_pemeriksaan_di_ko
     # fake DB di tes ini tak menegakkan keunikan; penjaga SERENTAK ada di DB: indeks unik (tenant, rekening, sidik) + ON CONFLICT DO NOTHING
     assert "ON CONFLICT (tenant_id, bank_account_id, sidik) DO NOTHING RETURNING id" in BI.SQL_BARIS
     assert re.search(r"INSERT INTO mutasi_bank \(tenant_id, bank_account_id,", BI.SQL_BARIS)   # tenant tertulis eksplisit pada tiap baris
+
+
+@pytest.fixture(autouse=True)
+def _flag_aksi_nyala(monkeypatch):
+    """bankfeed_aksi_v1: tes daftar di berkas ini mengasumsikan flag NYALA (flag mati diuji di test_bankfeed_aksi_flag)."""
+    from app.services import bankfeed_tersedia
+
+    async def ya(*a):
+        return True
+
+    monkeypatch.setattr(bankfeed_tersedia, "aksi_aktif", ya)

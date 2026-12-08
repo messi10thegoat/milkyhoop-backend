@@ -135,3 +135,14 @@ def test_tanpa_baris_dicatat_tak_ada_query_tautan(_dasar):
     k = _K2(lambda ids: [])
     asyncio.run(BD.daftar(k, T, REK, None, None, None, None, 50, 0))
     assert not any("FROM mutasi_bank_tautan t" in s for s, _ in k.sql)
+
+
+@pytest.fixture(autouse=True)
+def _flag_aksi_nyala(monkeypatch):
+    """bankfeed_aksi_v1: tes daftar di berkas ini mengasumsikan flag NYALA (flag mati diuji di test_bankfeed_aksi_flag)."""
+    from app.services import bankfeed_tersedia
+
+    async def ya(*a):
+        return True
+
+    monkeypatch.setattr(bankfeed_tersedia, "aksi_aktif", ya)

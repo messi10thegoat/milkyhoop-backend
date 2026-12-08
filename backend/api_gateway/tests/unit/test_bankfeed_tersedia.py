@@ -221,3 +221,14 @@ def test_daftar_kas_bank_membawa_perlu_ditinjau_per_baris():
     src = inspect.getsource(BAR.list_bank_accounts)
     assert "perlu_ditinjau_per_rekening(" in src and '"perlu_ditinjau"' in src
     assert BankAccountListItem.model_fields["perlu_ditinjau"].default == 0
+
+
+@pytest.fixture(autouse=True)
+def _flag_aksi_nyala(monkeypatch):
+    """bankfeed_aksi_v1: tes daftar di berkas ini mengasumsikan flag NYALA (flag mati diuji di test_bankfeed_aksi_flag)."""
+    from app.services import bankfeed_tersedia
+
+    async def ya(*a):
+        return True
+
+    monkeypatch.setattr(bankfeed_tersedia, "aksi_aktif", ya)
