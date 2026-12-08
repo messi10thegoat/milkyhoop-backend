@@ -44,17 +44,17 @@ def dipakai(body) -> bool:
 
 
 async def rencana(conn, tid: str, body) -> dict:
-    """-> {body (jumlah baris = NETO), subtotal, pajak, pajak_baris[]}. Tarif baris = tax_rate baris bila ada (tax_id/tax_rate), selain itu tax_rate header;
-    faktor DPP dari kode pajak (tax_id baris, selain itu tax_id header) lewat resolve_dpp_factor (arah input). Header + baris bertarif ganda tak ditolak: baris menang."""
+    """-> {body (jumlah baris = NETO), subtotal, pajak, pajak_baris[]}. Mode per baris (ada baris ber-tax_id/tax_rate): tarif = milik baris, selain itu 0. Pajak header hanya dipakai bila TAK ADA baris berpajak.
+    Faktor DPP dari kode pajak lewat resolve_dpp_factor (arah input)."""
     from .tax_factor import resolve_dpp_factor
     inklusif = bool(body.harga_termasuk_pajak)
     baris = list(body.line_items) if body.is_itemized and body.line_items else None
     jml = [i.amount for i in baris] if baris else [body.amount or 0]
     tarif, faktor = [], []
+    per_baris = any(i.tax_id or i.tax_rate for i in (baris or []))   # satu baris berpajak -> baris lain TANPA pajak (header diabaikan)
     for i in (baris or [None]):
-        pakai_baris = i is not None and (i.tax_id or i.tax_rate)
-        r = i.tax_rate if pakai_baris else body.tax_rate
-        kode = i.tax_id if pakai_baris else body.tax_id
+        r = i.tax_rate if per_baris else body.tax_rate
+        kode = i.tax_id if per_baris else body.tax_id
         tarif.append(r)
         faktor.append(await resolve_dpp_factor(conn, tid, kode, r, "input"))
     hasil = hitung_baris(jml, tarif, faktor, inklusif)

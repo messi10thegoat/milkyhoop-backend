@@ -174,3 +174,20 @@ def test_http_calculate_mengirim_pajak_baris(monkeypatch):
         "amount": 111000, "tax_rate": 11, "harga_termasuk_pajak": True, "status": "draft"})
     assert r.status_code == 200, r.text
     assert r.json()["calculation"]["pajak_baris"] == [11000]
+
+
+@pytest.mark.parametrize("header", [0, 11])
+def test_baris_tanpa_pajak_tak_mewarisi_tarif_header(monkeypatch, header):
+    from app.services import tax_factor as TF
+
+    async def satu(*a):
+        return (1, 1)
+
+    monkeypatch.setattr(TF, "resolve_dpp_factor", satu)
+    body = CreateExpenseRequest(expense_date="2026-12-08", paid_through_id=uuid.uuid4(), is_itemized=True, tax_rate=header,
+                                harga_termasuk_pajak=True,
+                                line_items=[ExpenseItemRequest(account_id=uuid.uuid4(), amount=150000, tax_rate=11),
+                                            ExpenseItemRequest(account_id=uuid.uuid4(), amount=2000000)])
+    r = asyncio.run(BP.rencana(None, "t", body))
+    assert r["pajak_baris"] == [14865, 0]
+    assert (r["subtotal"], r["pajak"]) == (2135135, 14865)
