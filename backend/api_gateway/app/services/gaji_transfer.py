@@ -13,6 +13,12 @@ SQL_KARYAWAN = ("SELECT id, name, bank_name, bank_account_number, payment_method
 KOLOM = ["Nama karyawan", "Bank", "Nomor rekening", "Jumlah", "Keterangan"]
 
 
+def aman(teks) -> str:
+    """Netralkan injeksi formula spreadsheet: awalan = + - @ (juga tab/CR) diberi tanda kutip."""
+    t = str(teks or "").strip()
+    return "'" + t if t[:1] in ("=", "+", "-", "@", "\t", "\r") else t
+
+
 def bersih_per_karyawan(baris_slip) -> dict:
     net = {}
     for r in baris_slip:
@@ -34,6 +40,6 @@ def susun(nomor_run: str, net: dict, karyawan) -> tuple:
             kurang.append(e["name"])
             continue
         total += n
-        baris.append([e["name"], (e["bank_name"] or "").strip(), rek, A(tg.angka_laporan(n, 2 if n % 1 else 0), n), f"Gaji {nomor_run}"])
+        baris.append([aman(e["name"]), aman(e["bank_name"]), aman(rek), A(tg.angka_laporan(n, 2 if n % 1 else 0), n), f"Gaji {nomor_run}"])
     bawah = [[], ["Total", None, None, tg.angka_laporan(total, 2 if total % 1 else 0)], ["Jumlah penerima", len(baris)]]
     return KOLOM, baris, bawah, kurang
