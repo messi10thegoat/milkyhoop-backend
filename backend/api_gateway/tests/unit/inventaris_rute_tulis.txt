@@ -530,6 +530,7 @@ POST /api/payroll/{run_id}/calculate
 POST /api/payroll/{run_id}/post
 POST /api/payroll/{run_id}/post/preview
 POST /api/payroll/{run_id}/reject
+POST /api/payroll/{run_id}/salin
 POST /api/payroll/{run_id}/submit
 POST /api/payroll/{run_id}/void
 POST /api/periods/{period_id}/close

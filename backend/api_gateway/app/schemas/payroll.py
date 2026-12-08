@@ -16,6 +16,15 @@ class CreatePayrollRequest(BaseModel):
     bank_account_id: Optional[UUID] = None
 
 
+class SalinPayrollRequest(BaseModel):
+    period_start: date
+    period_end: date
+    payment_date: Optional[date] = None
+    description: Optional[str] = None
+    salin_variabel: bool = True
+    salin_borongan: bool = True
+
+
 class VariableInput(BaseModel):
     employee_id: UUID
     component_code: str

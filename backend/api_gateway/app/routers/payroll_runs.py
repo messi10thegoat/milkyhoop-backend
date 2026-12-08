@@ -28,6 +28,7 @@ from ..schemas.payroll import (
     UpdatePayrollRequest,
     VoidPayrollRequest,
     RejectPayrollRequest,
+    SalinPayrollRequest,
 )
 from ..services.payroll_calc import (
     calculate_employee_slip,
@@ -188,6 +189,103 @@ async def list_payroll_runs(
 # ========== CREATE ==========
 
 
+async def _tulis_run_draf(conn, ctx, body):
+    """Satu penulis run draf (dipakai Buat dan Salin periode lalu). Pemanggil memegang transaksi."""
+    # Generate payroll number
+    year = body.period_start.year
+    month = body.period_start.month
+    from ..services import payroll_pagar_periode as BG2  # BG-2: nomor di bawah kunci penasihat (dua permintaan serentak tak kembar)
+    await BG2.kunci_nomor(conn, ctx["tenant_id"], year)
+    count = await conn.fetchval(
+        "SELECT COUNT(*) FROM payroll_runs WHERE tenant_id = $1 AND EXTRACT(YEAR FROM period_start) = $2",
+        ctx["tenant_id"],
+        year,
+    )
+    payroll_number = await BG2.nomor_run(conn, ctx["tenant_id"], year, month, count)
+
+    uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
+
+    run_id = await conn.fetchval(
+        """INSERT INTO payroll_runs (
+            tenant_id, payroll_number, period_start, period_end, payment_date,
+            description, status, employee_count, payment_method, bank_account_id,
+            created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $8, $9, $10)
+        RETURNING id""",
+        ctx["tenant_id"],
+        payroll_number,
+        body.period_start,
+        body.period_end,
+        body.payment_date,
+        body.description,
+        len(body.employee_ids),
+        body.payment_method,
+        body.bank_account_id,
+        uid,
+    )
+
+    # Persist the run roster (V283): calculate sources employees from who was
+    # REQUESTED here, not from the fixed-earning slip lines seeded below (which
+    # silently drop a worker paid purely by daily/hourly rate). Idempotent.
+    for emp_id in body.employee_ids:
+        await conn.execute(
+            "INSERT INTO payroll_run_employees (tenant_id, payroll_id, employee_id) "
+            "VALUES ($1, $2, $3) ON CONFLICT (payroll_id, employee_id) DO NOTHING",
+            ctx["tenant_id"],
+            run_id,
+            emp_id,
+        )
+
+    # Create initial slip lines from employee salary configs
+    for emp_id in body.employee_ids:
+        emp = await conn.fetchrow(
+            "SELECT id, name FROM employees WHERE id = $1 AND tenant_id = $2 AND is_active = true",
+            emp_id,
+            ctx["tenant_id"],
+        )
+        if not emp:
+            continue
+
+        configs = await conn.fetch(
+            """SELECT esc.component_id, esc.amount, esc.percentage,
+                      sc.name, sc.type, sc.category, sc.is_taxable, sc.sort_order
+               FROM employee_salary_config esc
+               JOIN salary_components sc ON sc.id = esc.component_id
+               WHERE esc.tenant_id = $1 AND esc.employee_id = $2
+                 AND esc.effective_date <= $3
+                 AND (esc.end_date IS NULL OR esc.end_date >= $3)
+                 AND sc.type = 'earning' AND sc.is_fixed = true
+               ORDER BY sc.sort_order""",
+            ctx["tenant_id"],
+            emp_id,
+            body.period_start,
+        )
+
+        for cfg in configs:
+            await conn.execute(
+                """INSERT INTO payroll_slip_lines
+                   (tenant_id, payroll_id, employee_id, component_id, component_name,
+                    component_type, component_category, amount, is_taxable, sort_order)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)""",
+                ctx["tenant_id"],
+                run_id,
+                emp_id,
+                cfg["component_id"],
+                cfg["name"],
+                cfg["type"],
+                cfg["category"],
+                float(cfg["amount"]),
+                cfg["is_taxable"],
+                cfg["sort_order"],
+            )
+
+    row = await conn.fetchrow(
+        "SELECT * FROM payroll_runs WHERE id = $1", run_id
+    )
+
+    return row
+
+
 @router.post("")
 async def create_payroll_run(request: Request, body: CreatePayrollRequest):
     ctx = get_user_context(request)
@@ -211,97 +309,7 @@ async def create_payroll_run(request: Request, body: CreatePayrollRequest):
                 # scope. Out-of-scope is indistinguishable from nonexistent (pay-group RULE).
                 raise HTTPException(404, detail="Karyawan tidak ditemukan")
         async with conn.transaction():
-            # Generate payroll number
-            year = body.period_start.year
-            month = body.period_start.month
-            from ..services import payroll_pagar_periode as BG2  # BG-2: nomor di bawah kunci penasihat (dua permintaan serentak tak kembar)
-            await BG2.kunci_nomor(conn, ctx["tenant_id"], year)
-            count = await conn.fetchval(
-                "SELECT COUNT(*) FROM payroll_runs WHERE tenant_id = $1 AND EXTRACT(YEAR FROM period_start) = $2",
-                ctx["tenant_id"],
-                year,
-            )
-            payroll_number = await BG2.nomor_run(conn, ctx["tenant_id"], year, month, count)
-
-            uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
-
-            run_id = await conn.fetchval(
-                """INSERT INTO payroll_runs (
-                    tenant_id, payroll_number, period_start, period_end, payment_date,
-                    description, status, employee_count, payment_method, bank_account_id,
-                    created_by
-                ) VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $8, $9, $10)
-                RETURNING id""",
-                ctx["tenant_id"],
-                payroll_number,
-                body.period_start,
-                body.period_end,
-                body.payment_date,
-                body.description,
-                len(body.employee_ids),
-                body.payment_method,
-                body.bank_account_id,
-                uid,
-            )
-
-            # Persist the run roster (V283): calculate sources employees from who was
-            # REQUESTED here, not from the fixed-earning slip lines seeded below (which
-            # silently drop a worker paid purely by daily/hourly rate). Idempotent.
-            for emp_id in body.employee_ids:
-                await conn.execute(
-                    "INSERT INTO payroll_run_employees (tenant_id, payroll_id, employee_id) "
-                    "VALUES ($1, $2, $3) ON CONFLICT (payroll_id, employee_id) DO NOTHING",
-                    ctx["tenant_id"],
-                    run_id,
-                    emp_id,
-                )
-
-            # Create initial slip lines from employee salary configs
-            for emp_id in body.employee_ids:
-                emp = await conn.fetchrow(
-                    "SELECT id, name FROM employees WHERE id = $1 AND tenant_id = $2 AND is_active = true",
-                    emp_id,
-                    ctx["tenant_id"],
-                )
-                if not emp:
-                    continue
-
-                configs = await conn.fetch(
-                    """SELECT esc.component_id, esc.amount, esc.percentage,
-                              sc.name, sc.type, sc.category, sc.is_taxable, sc.sort_order
-                       FROM employee_salary_config esc
-                       JOIN salary_components sc ON sc.id = esc.component_id
-                       WHERE esc.tenant_id = $1 AND esc.employee_id = $2
-                         AND esc.effective_date <= $3
-                         AND (esc.end_date IS NULL OR esc.end_date >= $3)
-                         AND sc.type = 'earning' AND sc.is_fixed = true
-                       ORDER BY sc.sort_order""",
-                    ctx["tenant_id"],
-                    emp_id,
-                    body.period_start,
-                )
-
-                for cfg in configs:
-                    await conn.execute(
-                        """INSERT INTO payroll_slip_lines
-                           (tenant_id, payroll_id, employee_id, component_id, component_name,
-                            component_type, component_category, amount, is_taxable, sort_order)
-                           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)""",
-                        ctx["tenant_id"],
-                        run_id,
-                        emp_id,
-                        cfg["component_id"],
-                        cfg["name"],
-                        cfg["type"],
-                        cfg["category"],
-                        float(cfg["amount"]),
-                        cfg["is_taxable"],
-                        cfg["sort_order"],
-                    )
-
-            row = await conn.fetchrow(
-                "SELECT * FROM payroll_runs WHERE id = $1", run_id
-            )
+            row = await _tulis_run_draf(conn, ctx, body)
             return {"success": True, "data": dict(row)}
 
 
@@ -1823,3 +1831,56 @@ async def get_slips_pdf(request: Request, run_id: UUID, employee_id: Optional[UU
     nama = f"Slip-{run['payroll_number']}" + (f"-{slips[0]['employee_name']}" if employee_id is not None else "")
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": pdf_content_disposition(nama), "Cache-Control": "no-store"})
+
+
+@router.post("/{run_id}/salin")
+async def salin_payroll_run(request: Request, run_id: UUID, body: SalinPayrollRequest):
+    """Ambil gaji periode lalu (pola Accurate): run DRAF baru berisi karyawan aktif run asal + input variabel + baris borongan.
+    Gaji tetap diambil dari konfigurasi periode BARU (bukan angka lama). Tak menghitung, tak menjurnal; work_order borongan tidak ikut."""
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(f"SET LOCAL app.tenant_id = '{ctx['tenant_id']}'")
+            asal = await conn.fetchrow(
+                "SELECT id, payroll_number, payment_method, bank_account_id FROM payroll_runs WHERE id = $1 AND tenant_id = $2", run_id, ctx["tenant_id"])
+            if not asal:
+                raise HTTPException(404, detail="Penggajian tidak ditemukan.")
+            if body.period_end < body.period_start:
+                raise HTTPException(422, detail={"code": "PERIODE_TIDAK_SAH", "message": "Akhir periode tidak boleh sebelum awal periode."})
+            role_code, accessible_ids = await _pg_filter(conn, ctx)
+            terbatas = role_code not in ("OWNER", "ADMIN")
+            if terbatas and not accessible_ids:
+                raise HTTPException(403, detail="Anda tidak punya akses ke grup gaji untuk membuat penggajian.")
+            roster = await conn.fetch(
+                "SELECT e.id, e.is_active FROM payroll_run_employees pre JOIN employees e ON e.id = pre.employee_id AND e.tenant_id = pre.tenant_id "
+                "WHERE pre.tenant_id = $1 AND pre.payroll_id = $2 AND ($3::uuid[] IS NULL OR e.pay_group_id = ANY($3::uuid[])) ORDER BY e.name",
+                ctx["tenant_id"], run_id, accessible_ids if terbatas else None)
+            ids = [r["id"] for r in roster if r["is_active"]]
+            if not ids:
+                raise HTTPException(422, detail={"code": "ROSTER_KOSONG", "message": "Tidak ada karyawan aktif yang bisa disalin dari penggajian ini."})
+            baru = await _tulis_run_draf(conn, ctx, CreatePayrollRequest(
+                period_start=body.period_start, period_end=body.period_end, payment_date=body.payment_date, description=body.description,
+                employee_ids=ids, payment_method=asal["payment_method"], bank_account_id=asal["bank_account_id"]))
+            variabel = borongan = 0
+            if body.salin_variabel:
+                variabel = len(await conn.fetch(
+                    "INSERT INTO payroll_run_inputs (tenant_id, payroll_id, employee_id, component_id, days_worked, overtime_hours, amount) "
+                    "SELECT i.tenant_id, $3, i.employee_id, i.component_id, i.days_worked, i.overtime_hours, i.amount FROM payroll_run_inputs i "
+                    "JOIN salary_components sc ON sc.id = i.component_id AND sc.tenant_id = i.tenant_id AND sc.is_active = true "
+                    "WHERE i.tenant_id = $1 AND i.payroll_id = $2 AND i.employee_id = ANY($4::uuid[]) RETURNING id",
+                    ctx["tenant_id"], run_id, baru["id"], ids))
+            if body.salin_borongan:
+                borongan = len(await conn.fetch(
+                    "INSERT INTO payroll_run_piece_lines (tenant_id, payroll_id, employee_id, description, job_reference, quantity, rate, sort_order) "
+                    "SELECT tenant_id, $3, employee_id, description, job_reference, quantity, rate, sort_order FROM payroll_run_piece_lines "
+                    "WHERE tenant_id = $1 AND payroll_id = $2 AND employee_id = ANY($4::uuid[]) RETURNING id",
+                    ctx["tenant_id"], run_id, baru["id"], ids))
+            lewat = len(roster) - len(ids)
+            pesan = f"Draf {baru['payroll_number']} dibuat dari {asal['payroll_number']}: {len(ids)} karyawan, {variabel} input variabel, {borongan} baris borongan."
+            if lewat:
+                pesan += f" {lewat} karyawan nonaktif tidak ikut."
+            if variabel or borongan:
+                pesan += " Periksa angka salinan sebelum menghitung."
+            return {"success": True, "message": pesan, "data": dict(baru),
+                    "salinan": {"karyawan": len(ids), "karyawan_nonaktif": lewat, "input_variabel": variabel, "baris_borongan": borongan}}
