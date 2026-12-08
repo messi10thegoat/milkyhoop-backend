@@ -2,6 +2,7 @@
 (muat_nilai_persediaan / muat_mutasi_persediaan) -> berkas == layar. Baris total + blok rekonsiliasi GL ikut."""
 import csv
 import io
+import re
 from decimal import Decimal
 
 MAKS_BARIS = 20000
@@ -28,16 +29,27 @@ def mesin(v) -> str:
     return t
 
 
+_AWAL_RUMUS = ("=", "+", "-", "@", "\t", "\r")
+_TEKS_ANGKA = re.compile(r"^[-+]?\s*(Rp\s?)?[-+]?\d[\d.,]*\s*%?$|^-+$")      # "-5.000", "-Rp 1.250,50", "-" (kosong): bukan rumus
+
+
+def netral(v):
+    """Netralkan injeksi formula spreadsheet pada sel TEKS (awalan = + - @ TAB CR -> diberi '). Bukan str (angka/tanggal) dan teks angka: apa adanya."""
+    if isinstance(v, str) and v.startswith(_AWAL_RUMUS) and not _TEKS_ANGKA.match(v):
+        return "'" + v
+    return v
+
+
 def _sel_csv(v):
     if isinstance(v, Angka):
         return "" if v.nilai is None else mesin(v.nilai)
-    return "" if v is None else v
+    return "" if v is None else netral(v)
 
 
 def _sel_xlsx(v):
     if isinstance(v, Angka):
         return None if v.nilai is None else (int(v.nilai) if v.nilai == v.nilai.to_integral_value() else float(v.nilai))
-    return "" if v is None else v
+    return "" if v is None else netral(v)
 
 
 def tabel_nilai(d: dict) -> tuple:
