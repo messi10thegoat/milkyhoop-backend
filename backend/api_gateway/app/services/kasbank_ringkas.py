@@ -7,6 +7,7 @@ dashboard; jurnal asli yang dibatalkan/dibalik dan pembaliknya TIDAK tampil, jad
 B2b (MASTER 7 Nov, halaman Kas & Bank standar SO): `nomor_dokumen` + `pihak` {jenis pelanggan|vendor|null, id, nama} dari DOKUMEN SUMBER
 (je.source_id -> satu tabel per source_type; diukur 7 Nov: tiap source_type kas/bank cocok ke tepat satu tabel), bukan diurai dari
 description. Mutasi manual = pihak teks bebas payee_payer (jenis/id null); transfer/saldo awal = tanpa pihak; tak dikenal -> null."""
+import re
 from decimal import Decimal
 
 TIPE_KARTU = "credit_card"
@@ -131,6 +132,11 @@ def status_mutasi(b) -> str:
     return "tercatat"
 
 
+def teks_keterangan(s):
+    """TAMPILAN saja (data tak diubah; deteksi pembalik tetap membaca teks asli): "Expense: EXP-1" -> "Biaya EXP-1"."""
+    return re.sub(r"^((?:\[VOID\]\s*)?)Expense: ", r"\1Biaya ", s) if isinstance(s, str) else s
+
+
 def label_sumber(st: str | None, pembatalan: bool) -> str:
     """Label server untuk source_type; baris pembatalan (EXPENSE_REVERSAL maupun BILL_PAYMENT ber-reversal_of_id) -> "Pembatalan …"."""
     st = (st or "").removesuffix("_REVERSAL")
@@ -151,6 +157,6 @@ def mutasi(baris: list) -> list:
              "bank_account_id": str(b["bank_account_id"]), "account_name": b["account_name"],
              "transaction_date": _iso(b["journal_date"]), "created_at": _iso(b["created_at"]),
              "arah": "keluar" if Decimal(str(b["net"])) < 0 else "masuk", "amount": _rp(abs(Decimal(str(b["net"])))),
-             "description": b["keterangan"], "sumber": (b["source_type"] or "").lower(), "sumber_teks": label_sumber(b["source_type"], status_mutasi(b) == "pembatalan"),
+             "description": teks_keterangan(b["keterangan"]), "sumber": (b["source_type"] or "").lower(), "sumber_teks": label_sumber(b["source_type"], status_mutasi(b) == "pembatalan"),
              "source_id": str(b["source_id"]) if b["source_id"] else None, "status": status_mutasi(b),
              "nomor_dokumen": b["nomor_dokumen"], "pihak": pihak(b)} for b in baris]
