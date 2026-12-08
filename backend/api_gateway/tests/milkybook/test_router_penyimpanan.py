@@ -424,6 +424,43 @@ async def test_simpan_ke_sesi_gambar_dapat_pratinjau_kecil_terpisah_pdf_tidak():
     assert img["pratinjau"] in g.isi
 
 
+async def test_pratinjau_besar_kolom_nota_1600_dan_rute_ukuran_besar():
+    """Tinjau final ala prototipe (pemilik 8 Des): kolom nota 'Asli' sesudah muat ulang butuh gambar tajam (480 px terlalu kecil utk zoom)."""
+    import io
+
+    from PIL import Image
+
+    from app.milkybook.inti import lampiran as L
+    g = L.GudangMemori()
+    s = await PenyimpananSesiMemori().buat("t1", "u1", konteks="", hari_ini=date(2026, 12, 8))
+    (img,) = await L.simpan_ke_sesi(g, s, [{"nama": "nota.png", "jenis": "image/png", "ukuran": 1, "sha256": "x", "isi": _gambar(2400, 3200)}])
+    with Image.open(io.BytesIO(g.isi[img["pratinjau_besar"]])) as im:
+        assert im.format == "JPEG" and max(im.size) == L.BACA_PX
+    with Image.open(io.BytesIO(g.isi[img["pratinjau"]])) as im:
+        assert max(im.size) == L.PRATINJAU_PX
+
+
+def test_rute_pratinjau_ukuran_besar_dan_cadangan_kecil():
+    from app.milkybook.inti import lampiran as L
+    store, g = PenyimpananSesiMemori(), L.GudangMemori()
+    app, _ = _app(store, gudang=g)
+    c = TestClient(app)
+    h = {"X-Uji-Tenant": "t1"}
+    sid = c.post("/api/milkybook/sesi", headers=h).json()["sesi_id"]
+    import asyncio
+
+    async def isi():
+        s = await store.ambil("t1", "u1", sid)
+        await L.simpan_ke_sesi(g, s, [{"nama": "nota.png", "jenis": "image/png", "ukuran": 1, "sha256": "x", "isi": _gambar(2400, 1800)}])
+        await store.simpan(s)
+        return s.lampiran
+    (img,) = asyncio.run(isi())
+    besar = c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau?ukuran=besar", headers=h)
+    kecil = c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau", headers=h)
+    assert besar.status_code == 200 and kecil.status_code == 200 and len(besar.content) > len(kecil.content)
+    assert c.get(f"/api/milkybook/sesi/{sid}/lampiran/{img['id']}/pratinjau?ukuran=besar", headers={"X-Uji-Tenant": "t2"}).status_code == 404
+
+
 async def test_gambar_rusak_tanpa_pratinjau_tak_memblok():
     from app.milkybook.inti import lampiran as L
     s = await PenyimpananSesiMemori().buat("t1", "u1", konteks="", hari_ini=date(2026, 12, 6))

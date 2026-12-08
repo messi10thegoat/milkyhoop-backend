@@ -303,16 +303,17 @@ def buat_router(putaran_fn: Callable, penyimpanan, *, app_fn: Callable, izin_fn_
                 "konteks": putaran_fn().meter(s)}
 
     @r.get("/sesi/{sesi_id}/lampiran/{lampiran_id}/pratinjau")
-    async def pratinjau_lampiran(sesi_id: str, lampiran_id: str, request: Request):
+    async def pratinjau_lampiran(sesi_id: str, lampiran_id: str, request: Request, ukuran: str = "kecil"):
         """Thumbnail gambar lampiran untuk riwayat (ala Claude web). Ruang = sesi pengguna ini (tenant x pengguna); selain itu 404.
         Server-side (nol URL gudang ke klien, BUG-478)."""
         user = await _pengguna(request)
         s = await _sesi(user, sesi_id)
-        x = next((a for a in s.lampiran if a.get("id") == lampiran_id and a.get("pratinjau")), None)
+        kunci = "pratinjau_besar" if ukuran == "besar" else "pratinjau"   # besar = kolom nota Asli (Tinjau final); tak ada -> kecil
+        x = next((a for a in s.lampiran if a.get("id") == lampiran_id and (a.get(kunci) or a.get("pratinjau"))), None)
         if x is None:
             raise HTTPException(404, "Tidak ditemukan")
         try:
-            isi = await gudang_fn().ambil(x["pratinjau"])
+            isi = await gudang_fn().ambil(x.get(kunci) or x["pratinjau"])
         except Exception:  # noqa: BLE001
             raise HTTPException(404, "Tidak ditemukan")
         return Response(content=isi, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})

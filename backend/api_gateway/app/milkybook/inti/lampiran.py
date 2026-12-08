@@ -123,14 +123,16 @@ PRATINJAU_PX = 480
 PRATINJAU_MAKS_PIKSEL = 40_000_000   # >40 MP = tanpa pratinjau (pagar bom-dekompresi; dicek dari kepala SEBELUM decode)
 PRATINJAU_FORMAT = frozenset({"JPEG", "PNG", "WEBP"})
 PRATINJAU_BATAS_DETIK = 5
+# kolom nota 'Asli' di Tinjau final (prototipe KUNCI): cukup tajam untuk zoom 150-300% (pemilik 8 Des); ikut umur percakapan
+BACA_PX = 1600
 
 
 class TanpaPratinjau(Exception):
     pass
 
 
-def thumbnail(isi: bytes) -> bytes:
-    """Gambar -> JPEG <= 480 px sisi terpanjang (orientasi EXIF dihormati). Hanya JPEG/PNG/WebP; dimensi dicek dari kepala sebelum
+def thumbnail(isi: bytes, px: int = 0, mutu: int = 80) -> bytes:
+    """Gambar -> JPEG <= px (bawaan PRATINJAU_PX=480; BACA_PX untuk kolom nota) sisi terpanjang (orientasi EXIF dihormati). Hanya JPEG/PNG/WebP; dimensi dicek dari kepala sebelum
     decode (bom-dekompresi -> TanpaPratinjau). Isi tak pernah dicatat."""
     import io
     import warnings
@@ -150,11 +152,12 @@ def thumbnail(isi: bytes) -> bytes:
             w, h = im.size
             if w * h > PRATINJAU_MAKS_PIKSEL:
                 raise TanpaPratinjau("dimensi")
-            im.draft("RGB", (PRATINJAU_PX * 2, PRATINJAU_PX * 2))
+            px = px or PRATINJAU_PX
+            im.draft("RGB", (px * 2, px * 2))
             kecil = ImageOps.exif_transpose(im).convert("RGB")
-    kecil.thumbnail((PRATINJAU_PX, PRATINJAU_PX))
+    kecil.thumbnail((px, px))
     out = io.BytesIO()
-    kecil.save(out, "JPEG", quality=80, optimize=True)
+    kecil.save(out, "JPEG", quality=mutu, optimize=True)
     return out.getvalue()
 
 
@@ -172,6 +175,11 @@ async def simpan_ke_sesi(gudang: Gudang, sesi, daftar: List[dict]) -> List[dict]
             try:
                 kecil = await asyncio.wait_for(asyncio.to_thread(thumbnail, b["isi"]), PRATINJAU_BATAS_DETIK)
                 m["pratinjau"] = await gudang.simpan(sesi.tenant_id, sesi.sesi_id, id_ + "-pratinjau", "image/jpeg", kecil)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                besar = await asyncio.wait_for(asyncio.to_thread(thumbnail, b["isi"], BACA_PX, 85), PRATINJAU_BATAS_DETIK)
+                m["pratinjau_besar"] = await gudang.simpan(sesi.tenant_id, sesi.sesi_id, id_ + "-baca", "image/jpeg", besar)
             except Exception:  # noqa: BLE001
                 pass
         sesi.lampiran.append(m)
