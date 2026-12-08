@@ -297,7 +297,7 @@ def test_daftar_cacah_total_status_text_dan_tebakan_kosong():
     assert r["status_text"] == "Untuk ditinjau" and r["keterangan_ringkas"] == "TRSF A" and r["nominal_tampil"] == "Rp 500.000"
     assert r["tebakan"]["jenis"] == "kosong" and r["tebakan"]["keyakinan"] == "kurang_data" and r["tebakan"]["kalimat"] is None and r["tebakan"]["blok"] is None
     assert r["tebakan"]["layak_massal"] is False and r["diputus_text"] is None
-    assert r["jenis_tersedia"] and set(r["aksi_tersedia"]) == {"cocokkan", "catat", "kecualikan"} and r["dokumen_tertaut"] == []       # BF-1e (G1): diisi penentu
+    assert r["jenis_tersedia"] and set(r["aksi_tersedia"]) == {"cocokkan", "catat", "kecualikan", "pisah"} and r["dokumen_tertaut"] == []       # BF-1e (G1): diisi penentu
     sql_baris = [s for s, a in k.sql if "ORDER BY" in s][0]
     assert "status = $" in sql_baris
 

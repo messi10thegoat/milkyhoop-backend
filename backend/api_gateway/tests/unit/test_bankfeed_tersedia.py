@@ -67,7 +67,7 @@ def _a(row, izin=IZIN_SEMUA, arah="masuk"):
 @pytest.mark.parametrize("status", ["untuk_ditinjau", "mungkin_duplikat"])
 def test_aksi_baris_ditinjau_cocokkan_catat_kecualikan(status):
     a = _a(_row(status))
-    assert set(a) == {"cocokkan", "catat", "kecualikan"} and all(v == {"ok": True, "alasan": None} for v in a.values())
+    assert set(a) == {"cocokkan", "catat", "kecualikan"} | ({"pisah"} if status == "untuk_ditinjau" else set()) and all(v == {"ok": True, "alasan": None} for v in a.values())
 
 
 def test_catat_tak_tersedia_berkalimat_bila_tak_ada_jenis_dan_semua_tertutup_tanpa_izin_ubah():
@@ -173,7 +173,7 @@ def test_daftar_mengisi_jenis_dan_aksi_tersedia_per_baris_dan_izin_dihitung_seka
     monkeypatch.setattr(TS, "izin_pengguna", izin)
     r = asyncio.run(BD.daftar(_KD(), T, REK, None, None, None, None, 50, 0, {"user_id": "u", "tenant_id": T}))
     masuk, keluar = r["data"]
-    assert _kunci(masuk["jenis_tersedia"]) == ["terima_pembayaran", "uang_muka_pelanggan", "uang_masuk", "transfer", "pribadi"] and set(masuk["aksi_tersedia"]) == {"cocokkan", "catat", "kecualikan"}
+    assert _kunci(masuk["jenis_tersedia"]) == ["terima_pembayaran", "uang_muka_pelanggan", "uang_masuk", "transfer", "pribadi"] and set(masuk["aksi_tersedia"]) == {"cocokkan", "catat", "kecualikan", "pisah"}
     assert keluar["jenis_tersedia"] == [] and set(keluar["aksi_tersedia"]) == {"batalkan_catatan", "lepaskan"} and keluar["aksi_tersedia"]["batalkan_catatan"]["ok"] is True
     assert panggilan == [REK]
 
