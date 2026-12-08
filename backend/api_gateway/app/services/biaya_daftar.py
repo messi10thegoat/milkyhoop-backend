@@ -7,7 +7,8 @@ Kunci (saring; bukan partisi):
   tanpa_bukti = status posted ∧ tak ada lampiran (document_attachments)    -> PILL (hitung), desak 2
   bulan_ini   = status <> void ∧ bulan expense_date == bulan tanggal bisnis tenant -> KARTU (bukan nilai `aksi` baris)
 Bukti = lampiran document_attachments entity expense, belum dihapus (kebenaran), BUKAN has_receipt (bendera saat buat; tak diturunkan saat lampiran dihapus).
-Python `aksi_semua` dan SQL `sql_aksi` WAJIB setara (uji berpasangan). Nominal = total_amount dokumen (beku sesudah posted, Law 19)."""
+Python `aksi_semua` dan SQL `sql_aksi` WAJIB setara (uji berpasangan). Nominal = total_amount dokumen (beku sesudah posted, Law 19), KECUALI bulan_ini_value = angka JURNAL (sql_jurnal_beban; putusan MASTER 8 Des);
+bulan_ini_count tetap jumlah dokumen (sama dgn ?aksi=bulan_ini)."""
 from typing import Optional
 
 AKSI_BIAYA = ("draf", "tanpa_bukti")   # urut desak; pill hitung
@@ -36,6 +37,32 @@ def sql_aksi(kunci: str, p_hari: str, a: str = "expenses") -> str:
         "tanpa_bukti": f"({a}.status = 'posted' AND NOT {sql_ada_bukti(a)})",
         "bulan_ini": f"({a}.status <> 'void' AND date_trunc('month', {a}.expense_date) = date_trunc('month', {p_hari}::date))",
     }[kunci]
+
+
+def sql_jurnal_beban(saring_tanggal: str, saring_dok: str = "") -> str:
+    """SATU definisi angka beban JURNAL (kartu total periode & kartu "bulan ini"; Law 1): debit akun beban/COGS dari jurnal EXPENSE POSTED
+    non-reversal, menurut journal_date. Draf (tanpa jurnal), PPN masukan (akun aset) dan batal tak ikut. $1 = tenant. saring_dok = " AND ..." atas expenses."""
+    dok = f" AND je.source_id IN (SELECT expenses.id FROM expenses WHERE expenses.tenant_id = $1{saring_dok})" if saring_dok else ""
+    return f"""
+        WITH expense_journals AS (
+            SELECT je.id, je.source_id
+            FROM journal_entries je
+            WHERE je.tenant_id = $1
+              AND je.status = 'POSTED'
+              AND je.source_type = 'EXPENSE'
+              AND je.reversal_of_id IS NULL
+              AND je.reversed_by_id IS NULL
+              AND {saring_tanggal}{dok}
+        )
+        SELECT
+            COUNT(DISTINCT ej.source_id) as total_count,
+            COALESCE(SUM(jl.debit), 0) as total_amount
+        FROM expense_journals ej
+        JOIN journal_lines jl ON jl.journal_id = ej.id
+        JOIN chart_of_accounts coa ON coa.id = jl.account_id
+        WHERE coa.account_type IN ('EXPENSE', 'OTHER_EXPENSE', 'COGS')
+          AND jl.debit > 0
+    """
 
 
 def aksi_semua(status: Optional[str], ada_bukti: bool) -> list:

@@ -347,6 +347,9 @@ def _syarat_cari(search: Optional[str], idx: int) -> tuple:
     return " AND (" + " AND ".join(syarat) + ")", par, idx
 
 
+_JURNAL_BULAN = "(je.journal_date >= DATE_TRUNC('month', {h}) AND je.journal_date < DATE_TRUNC('month', {h}) + INTERVAL '1 month')"
+
+
 @router.get("/summary", response_model=ExpenseSummaryResponse)
 async def get_expenses_summary(
     request: Request,
@@ -381,7 +384,7 @@ async def get_expenses_summary(
             # Date filter based on period (applied to journal_date)
             _tpl_journal = {
                 "week": "(je.journal_date >= {h} - INTERVAL '7 days' AND je.journal_date <= {h})",
-                "month": "(je.journal_date >= DATE_TRUNC('month', {h}) AND je.journal_date < DATE_TRUNC('month', {h}) + INTERVAL '1 month')",
+                "month": _JURNAL_BULAN,
                 "quarter": "(je.journal_date >= DATE_TRUNC('quarter', {h}) AND je.journal_date < DATE_TRUNC('quarter', {h}) + INTERVAL '3 months')",
                 "year": "(je.journal_date >= DATE_TRUNC('year', {h}) AND je.journal_date < DATE_TRUNC('year', {h}) + INTERVAL '1 year')",
             }[period]
@@ -401,30 +404,7 @@ async def get_expenses_summary(
                 return _tpl_expense.replace("{h}", f"${n}::date")
 
             # Iron Law 1: Financial amounts from journal_lines
-            journal_summary = await conn.fetchrow(
-                f"""
-                WITH expense_journals AS (
-                    SELECT je.id, je.source_id
-                    FROM journal_entries je
-                    WHERE je.tenant_id = $1
-                      AND je.status = 'POSTED'
-                      AND je.source_type = 'EXPENSE'
-                      AND je.reversal_of_id IS NULL
-                      AND je.reversed_by_id IS NULL
-                      AND {_jf(2)}
-                )
-                SELECT
-                    COUNT(DISTINCT ej.source_id) as total_count,
-                    COALESCE(SUM(jl.debit), 0) as total_amount
-                FROM expense_journals ej
-                JOIN journal_lines jl ON jl.journal_id = ej.id
-                JOIN chart_of_accounts coa ON coa.id = jl.account_id
-                WHERE coa.account_type IN ('EXPENSE', 'OTHER_EXPENSE', 'COGS')
-                  AND jl.debit > 0
-            """,
-                ctx["tenant_id"],
-                hari_ini,
-            )
+            journal_summary = await conn.fetchrow(BD.sql_jurnal_beban(_jf(2)), ctx["tenant_id"], hari_ini)
 
             # Tax total from journal_lines (VAT_INPUT role).
             # Non-PKP tenants return None -> total_tax = 0 (no PPN posted).
@@ -542,6 +522,9 @@ async def get_expenses_summary(
                     f"COALESCE(SUM(total_amount) FILTER (WHERE {BD.sql_aksi(k, '$2')}), 0) AS {k}_value" for k in BD.SEMUA_KUNCI)
                 + f" FROM expenses WHERE expenses.tenant_id = $1{cari}",
                 ctx["tenant_id"], hari_ini, *par_cari)
+            # Kartu "bulan ini" = angka JURNAL (putusan MASTER 8 Des), penentu SAMA dgn total periode; count tetap dokumen
+            jurnal_bulan = await conn.fetchrow(
+                BD.sql_jurnal_beban(_JURNAL_BULAN.replace("{h}", "$2::date"), cari), ctx["tenant_id"], hari_ini, *par_cari)
 
             return {
                 "success": True,
@@ -552,6 +535,7 @@ async def get_expenses_summary(
                     "paid_through_bawaan": bawaan,
                     **{f"{k}_{m}": (int(k_aksi[f"{k}_{m}"]) if m == "count" else float(k_aksi[f"{k}_{m}"]))
                        for k in BD.SEMUA_KUNCI for m in ("count", "value")},
+                    "bulan_ini_value": float(jurnal_bulan["total_amount"]),
                     "total_count": journal_summary["total_count"],
                     "total_amount": journal_summary["total_amount"],
                     "total_tax": total_tax,
