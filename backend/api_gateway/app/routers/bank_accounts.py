@@ -964,7 +964,8 @@ def _penanda_mutasi(row) -> dict:
     ref = row["reference_number"] or ""
     pembalik = (not jurnal) and (str(row["description"] or "").startswith("[VOID]")
                                  or row["reference_type"] == "transfer_void" or ref.startswith("VOID-"))
-    label = "Jurnal" if jurnal else "Pembalik batal" if pembalik else _LABEL_TIPE.get(row["transaction_type"], row["transaction_type"])
+    label = ("Jurnal" if jurnal else "Pembalik batal" if pembalik else "Biaya" if str(row["reference_type"] or "").lower() == "expense"
+             else _LABEL_TIPE.get(row["transaction_type"], row["transaction_type"]))
     return {"source": "jurnal_lawan" if jurnal else "bank_transaction",
             "journal_id": str(row["journal_id"]) if row.get("journal_id") else None,
             "is_void_reversal": pembalik, "label_sumber": label}
@@ -1159,7 +1160,7 @@ async def get_bank_transactions(
                     "running_balance": row["running_balance"],
                     "amount_text": uang_text(row["amount"]),
                     "running_balance_text": uang_text(row["running_balance"]),
-                    "description": row["description"],
+                    "description": KR.teks_keterangan(row["description"]),
                     "payee_payer": row["payee_payer"],
                     "reference_type": row["reference_type"],
                     "reference_id": str(row["reference_id"]) if row["reference_id"] else None,
