@@ -662,6 +662,7 @@ async def list_expenses(
     ),
     aksi: Optional[Literal["draf", "tanpa_bukti", "bulan_ini"]] = Query(None, description="Biaya standar SO: saring kunci aksi/kartu"),
     with_totals: bool = Query(False, description="sum_total = Σ total_amount baris terfilter (tanpa void)"),
+    beban_bulan_ini: bool = Query(False, description="Baris pembentuk kartu bulan ini (jurnal beban, journal_date bulan bisnis)"),
 ):
     """
     List expenses with filtering, sorting, and pagination (+ ?aksi=, with_totals, aksi/position_text/documents per baris).
@@ -728,6 +729,11 @@ async def list_expenses(
                 if f"${param_idx}" in pred:  # hanya bulan_ini memakai tanggal bisnis (argumen lebih = InterfaceError asyncpg)
                     params.append(await tanggal_dokumen(conn, ctx["tenant_id"]))
                     param_idx += 1
+
+            if beban_bulan_ini is True:  # penentu SAMA dgn kartu (sql_jurnal_beban); $1 = tenant
+                conditions.append("expenses.id IN (" + BD.sql_id_beban(_JURNAL_BULAN.replace("{h}", f"${param_idx}::date")) + ")")
+                params.append(await tanggal_dokumen(conn, ctx["tenant_id"]))
+                param_idx += 1
 
             where_clause = " AND ".join(conditions)
 

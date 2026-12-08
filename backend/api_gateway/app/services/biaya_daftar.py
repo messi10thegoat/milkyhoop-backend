@@ -39,7 +39,16 @@ def sql_aksi(kunci: str, p_hari: str, a: str = "expenses") -> str:
     }[kunci]
 
 
-def sql_jurnal_beban(saring_tanggal: str, saring_dok: str = "") -> str:
+_PILIH_JUMLAH = """COUNT(DISTINCT ej.source_id) as total_count,
+            COALESCE(SUM(jl.debit), 0) as total_amount"""
+
+
+def sql_id_beban(saring_tanggal: str) -> str:
+    """id dokumen PEMBENTUK angka sql_jurnal_beban (saringan daftar ?beban_bulan_ini=true: baris == kartu)."""
+    return sql_jurnal_beban(saring_tanggal, pilih="ej.source_id")
+
+
+def sql_jurnal_beban(saring_tanggal: str, saring_dok: str = "", pilih: str = _PILIH_JUMLAH) -> str:
     """SATU definisi angka beban JURNAL (kartu total periode & kartu "bulan ini"; Law 1): debit akun beban/COGS dari jurnal EXPENSE POSTED
     non-reversal, menurut journal_date. Draf (tanpa jurnal), PPN masukan (akun aset) dan batal tak ikut. $1 = tenant. saring_dok = " AND ..." atas expenses."""
     dok = f" AND je.source_id IN (SELECT expenses.id FROM expenses WHERE expenses.tenant_id = $1{saring_dok})" if saring_dok else ""
@@ -54,9 +63,7 @@ def sql_jurnal_beban(saring_tanggal: str, saring_dok: str = "") -> str:
               AND je.reversed_by_id IS NULL
               AND {saring_tanggal}{dok}
         )
-        SELECT
-            COUNT(DISTINCT ej.source_id) as total_count,
-            COALESCE(SUM(jl.debit), 0) as total_amount
+        SELECT {pilih}
         FROM expense_journals ej
         JOIN journal_lines jl ON jl.journal_id = ej.id
         JOIN chart_of_accounts coa ON coa.id = jl.account_id

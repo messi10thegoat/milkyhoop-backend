@@ -77,3 +77,52 @@ def test_definisi_jurnal_tanpa_draf_ppn_dan_batal():
     for syarat in ("je.status = 'POSTED'", "je.source_type = 'EXPENSE'", "je.reversal_of_id IS NULL", "je.reversed_by_id IS NULL",
                    "coa.account_type IN ('EXPENSE', 'OTHER_EXPENSE', 'COGS')"):
         assert syarat in s
+
+
+@pytest.mark.parametrize("cari,aksi", [(None, None), ("kopi", "bulan_ini")])
+def test_daftar_beban_bulan_ini_memakai_definisi_kartu(monkeypatch, cari, aksi):
+    kueri = []
+
+    class C:
+        async def execute(self, *a):
+            return None
+
+        async def _catat(self, sql, a):
+            assert max(int(x) for x in re.findall(r"\$(\d+)", sql)) == len(a)
+            kueri.append(sql)
+
+        async def fetchval(self, sql, *a):
+            await self._catat(sql, a)
+            return 0
+
+        async def fetch(self, sql, *a):
+            await self._catat(sql, a)
+            return []
+
+    class _Acq:
+        async def __aenter__(self):
+            return C()
+
+        async def __aexit__(self, *a):
+            return False
+
+    class _Pool:
+        def acquire(self):
+            return _Acq()
+
+    async def pool():
+        return _Pool()
+
+    async def hari(*a):
+        return date(2026, 12, 8)
+
+    monkeypatch.setattr(EX, "get_pool", pool)
+    monkeypatch.setattr(EX, "tanggal_dokumen", hari)
+    r = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+    r.state.user = {"tenant_id": "t1", "user_id": "00000000-0000-0000-0000-000000000001"}
+    asyncio.run(EX.list_expenses(r, skip=0, limit=5, status="all", vendor_id=None, account_id=None, date_from=None, date_to=None,
+                                 search=cari, sort_by="expense_date", sort_order="desc", is_billable=None, billing_status=None,
+                                 aksi=aksi, with_totals=True, beban_bulan_ini=True))
+    assert len(kueri) == 3
+    for q in kueri:   # hitung, Σ, baris: ketiganya tersaring sama
+        assert "expenses.id IN (" in q and "SELECT ej.source_id" in q and "je.reversed_by_id IS NULL" in q
