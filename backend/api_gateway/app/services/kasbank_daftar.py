@@ -247,6 +247,23 @@ def alasan_hapus_rekening(is_active: bool, jumlah_mutasi: int, terbukukan: bool 
     return None
 
 
+SQL_FISIK_TERAKHIR = """SELECT bt.transaction_date, bt.amount FROM bank_transactions bt
+WHERE bt.tenant_id = $1 AND bt.bank_account_id = $2 AND bt.transaction_type = 'adjustment' AND bt.reference_type = 'adjustment'
+  AND bt.status IS DISTINCT FROM 'VOIDED'
+ORDER BY bt.transaction_date DESC, bt.created_at DESC LIMIT 1"""
+
+
+async def hitung_fisik_terakhir(conn, tid: str, ba) -> Optional[dict]:
+    """Akun KAS: penyesuaian hitung fisik terakhir yang tak dibatalkan -> {tanggal_text, selisih_text} | None."""
+    if ba["account_type"] not in KT.TIPE_KAS:
+        return None
+    r = await conn.fetchrow(SQL_FISIK_TERAKHIR, tid, ba["id"])
+    if not r:
+        return None
+    n = Decimal(str(r["amount"]))
+    return {"tanggal_text": tg.tanggal_pendek(r["transaction_date"]), "selisih_text": ("+" if n > 0 else "-") + tg.rp(abs(n))}
+
+
 async def aksi_tersedia_rekening(conn, tid: str, ba) -> dict:
     aktif = bool(ba["is_active"])
     mati = "Akun ini nonaktif."  # == blok REKENING_NONAKTIF penentu B8

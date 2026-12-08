@@ -139,12 +139,12 @@ async def riwayat_transfer(conn, tid: str, transfer_id, limit: int = 200) -> Opt
 
 # ---------------------------------------------------------------- rekening
 async def riwayat_rekening(conn, tid: str, ba_id, limit: int = 200) -> Optional[dict]:
-    ba = await conn.fetchrow("SELECT id, account_name, created_at, created_by FROM bank_accounts WHERE id = $1 AND tenant_id = $2", ba_id, tid)
+    ba = await conn.fetchrow("SELECT id, account_name, account_type, created_at, created_by FROM bank_accounts WHERE id = $1 AND tenant_id = $2", ba_id, tid)
     if not ba:
         return None
     nama = ba["account_name"]
     k = _Kumpul()
-    k.tambah(ba["created_at"], "REKENING_DIBUAT", f"Rekening {nama} dibuat", ba["created_by"], "bank_account", ba["id"], nama)
+    k.tambah(ba["created_at"], "REKENING_DIBUAT", f"{'Akun' if ba.get('account_type') in ('cash', 'petty_cash') else 'Rekening'} {nama} dibuat", ba["created_by"], "bank_account", ba["id"], nama)
     for j in await conn.fetch(
             """SELECT id, journal_number, source_type, total_debit, created_at, created_by, reversed_by_id FROM journal_entries
                WHERE tenant_id = $1 AND source_id = $2 AND source_type IN ('BANK_OPENING_BALANCE', 'OPENING', 'ADJUSTMENT')

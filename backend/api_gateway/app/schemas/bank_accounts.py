@@ -237,6 +237,7 @@ class BankAccountDetail(BaseModel):
     account_type_text: Optional[str] = None
     aksi_tersedia: Optional[AksiTersediaPeta] = None
     transaction_count: Optional[int] = None  # A2: sudah dikirim router (tanpa baris 'opening'); dulu dibuang response_model
+    hitung_fisik_terakhir: Optional[Dict[str, str]] = None   # akun kas: {tanggal_text, selisih_text}
 
 
 class BankTransactionListItem(BaseModel):

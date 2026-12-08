@@ -416,6 +416,7 @@ async def get_bank_account(request: Request, bank_account_id: UUID):
                     "status_text": KD.status_text_rekening(row["is_active"], row["is_default"]),
                     "account_type_text": KD.tipe_text(row["account_type"]),
                     "aksi_tersedia": await KD.aksi_tersedia_rekening(conn, ctx["tenant_id"], row),
+                    "hitung_fisik_terakhir": await KD.hitung_fisik_terakhir(conn, ctx["tenant_id"], row),
                 },
             }
 
