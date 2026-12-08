@@ -1833,6 +1833,10 @@ async def get_slips_pdf(request: Request, run_id: UUID, employee_id: Optional[UU
                     headers={"Content-Disposition": pdf_content_disposition(nama), "Cache-Control": "no-store"})
 
 
+FLAG_SALIN = "gaji_salin_periode_v1"
+SQL_FLAG_SALIN = "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)"
+
+
 @router.post("/{run_id}/salin")
 async def salin_payroll_run(request: Request, run_id: UUID, body: SalinPayrollRequest):
     """Ambil gaji periode lalu (pola Accurate): run DRAF baru berisi karyawan aktif run asal + input variabel + baris borongan.
@@ -1842,6 +1846,8 @@ async def salin_payroll_run(request: Request, run_id: UUID, body: SalinPayrollRe
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute(f"SET LOCAL app.tenant_id = '{ctx['tenant_id']}'")
+            if (await conn.fetchval(SQL_FLAG_SALIN, ctx["tenant_id"], FLAG_SALIN)) is not True:
+                raise HTTPException(403, detail={"code": "SALIN_GAJI_NONAKTIF", "message": "Salin periode lalu belum diaktifkan untuk usaha ini."})
             asal = await conn.fetchrow(
                 "SELECT id, payroll_number, payment_method, bank_account_id FROM payroll_runs WHERE id = $1 AND tenant_id = $2", run_id, ctx["tenant_id"])
             if not asal:
