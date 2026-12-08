@@ -1890,3 +1890,29 @@ async def salin_payroll_run(request: Request, run_id: UUID, body: SalinPayrollRe
                 pesan += " Periksa angka salinan sebelum menghitung."
             return {"success": True, "message": pesan, "data": dict(baru),
                     "salinan": {"karyawan": len(ids), "karyawan_nonaktif": lewat, "input_variabel": variabel, "baris_borongan": borongan}}
+
+
+@router.get("/{run_id}/transfer/export")
+async def ekspor_transfer_gaji(request: Request, run_id: UUID, format: str = "csv"):
+    """Berkas transfer gaji massal (csv|xlsx) untuk run disetujui/terbit. BACA saja. Karyawan transfer tanpa nomor rekening = ditolak (tak diam-diam terlewat)."""
+    from ..services import ekspor_kasbank as EK
+    from ..services import gaji_transfer as GT
+    if format not in ("csv", "xlsx"):
+        raise HTTPException(422, detail={"code": "DATA_TIDAK_SAH", "message": "format: csv atau xlsx."})
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if (await conn.fetchval(GT.SQL_FLAG, ctx["tenant_id"], GT.FLAG)) is not True:
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+        slip = await _baris_slip(conn, ctx, run_id)           # cakupan grup gaji = sama dengan /slips
+        run = await conn.fetchrow(GT.SQL_RUN, run_id, ctx["tenant_id"])
+        if run["status"] not in GT.STATUS_BOLEH:
+            raise HTTPException(409, detail={"code": "RUN_BELUM_DISETUJUI", "message": "Berkas transfer hanya untuk penggajian yang sudah disetujui atau terbit."})
+        net = GT.bersih_per_karyawan(slip)
+        karyawan = await conn.fetch(GT.SQL_KARYAWAN, ctx["tenant_id"], list(net))
+    kolom, baris, bawah, kurang = GT.susun(run["payroll_number"], net, karyawan)
+    if kurang:
+        raise HTTPException(422, detail={"code": "REKENING_BELUM_LENGKAP", "message": f"Nomor rekening belum diisi: {', '.join(kurang)}.", "karyawan": kurang})
+    if not baris:
+        raise HTTPException(422, detail={"code": "TAK_ADA_TRANSFER", "message": "Tidak ada karyawan yang dibayar transfer di penggajian ini."})
+    return EK.respons_ekspor(format, "transfer-gaji", f"transfer-gaji-{run['payroll_number']}", kolom, baris, bawah)
