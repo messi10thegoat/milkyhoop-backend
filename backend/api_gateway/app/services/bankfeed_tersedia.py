@@ -17,6 +17,20 @@ ALASAN_REKON_BATAL = "Sudah direkonsiliasi, tidak bisa dibatalkan."
 ALASAN_PAKAI_BATALKAN = "Dicatat sebagai transaksi: pakai Batalkan catatan."
 
 
+FLAG_AKSI = "bankfeed_aksi_v1"
+ALASAN_MATI = "Aksi Bank Feed belum diaktifkan untuk usaha ini."
+
+
+async def aksi_aktif(conn, tid: str) -> bool:
+    """Flag tenant gelap: cocokkan/catat/kecualikan/lepaskan/batalkan-catatan (pratinjau & tulis). Impor dan daftar tak dipagari."""
+    return (await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)",
+                                tid, FLAG_AKSI)) is True
+
+
+def matikan(aksi: dict) -> dict:
+    return {k: {"ok": False, "alasan": ALASAN_MATI} for k in aksi}
+
+
 def _ba():
     from . import bankfeed_aksi as BA      # impor malas: bankfeed_aksi mengimpor bankfeed_daftar yang mengimpor modul ini
     return BA
