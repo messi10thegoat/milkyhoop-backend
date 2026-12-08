@@ -158,6 +158,14 @@ def test_void_manual_blok_pratinjau_sama_dengan_galat_tulis(ubah, kode, status):
     assert e.value.code == kode and e.value.status_code == status
 
 
+def test_void_manual_rekon_satu_blok_bila_penjaga_sudah_memblok(monkeypatch):
+    async def penjaga(*_):
+        raise KT.HTTPException(status_code=409, detail={"code": "BANK_TX_RECONCILED", "message": "sudah direkonsiliasi"})
+    monkeypatch.setattr(KT, "tolak_void_bila_terekonsiliasi", penjaga)
+    r = jalan(KT.rencana_void_manual(Kon(tx={"reconciliation_status": "RECONCILED"}), T, TX, "x", Blok(True)))
+    assert [b["code"] for b in r["blocks"]] == ["BANK_TX_RECONCILED"]
+
+
 def test_void_manual_tidak_ditemukan():
     k = Kon()
     k.tx = None

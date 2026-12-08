@@ -391,7 +391,7 @@ async def rencana_void_manual(conn, tid: str, tx_id, alasan, bl: Blok, kunci: bo
     if tx["transaction_type"] == "opening":
         bl.galat("SALDO_AWAL", 400, "Saldo awal tidak bisa di-void. Gunakan Edit Akun untuk mengubah saldo awal.")
         return hasil
-    if tx["reconciliation_status"] == "RECONCILED":
+    if tx["reconciliation_status"] == "RECONCILED" and not any(b["code"] == "BANK_TX_RECONCILED" for b in bl.daftar):  # satu sebab, satu blok
         bl.galat("TEREKONSILIASI", 400, "Mutasi yang sudah direkonsiliasi tidak bisa dibatalkan.")
     await periode_terbuka(conn, tid, tx["transaction_date"], bl)
     hari_ini = await tanggal_dokumen(conn, tid)  # t10-tanggal-bisnis: jurnal pembalik bertanggal hari ini
