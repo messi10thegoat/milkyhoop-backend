@@ -1,5 +1,6 @@
 """V534 kalkulator PPN Biaya per baris (murni): inklusif/eksklusif, dpp_factor, pembulatan, Sigma = total (Iron Law 4)."""
 import asyncio
+import pytest
 from decimal import Decimal
 from types import SimpleNamespace as NS
 
@@ -115,3 +116,22 @@ def test_ubah_flag_mati_ditolak():
         assert e.detail["code"] == "PPN_BARIS_BELUM_AKTIF"
     else:
         raise AssertionError("flag mati")
+
+
+# --- tingkat router: ubah draf ber-PPN tanpa menyentuh uang -> pajak tersimpan dipertahankan -----------------
+@pytest.mark.asyncio
+async def test_router_ubah_catatan_mempertahankan_pajak_tersimpan(monkeypatch):
+    from app.schemas.expenses import UpdateExpenseRequest
+    from tests.unit import test_expense_edit as TE
+
+    class Conn(TE._Conn):
+        async def fetchrow(self, sql, *args):
+            r = await super().fetchrow(sql, *args)
+            if "FOR UPDATE" in str(sql) and "FROM expenses" in " ".join(str(sql).split()):
+                return {**r, "harga_termasuk_pajak": True, "subtotal": 100000, "tax_amount": 11000, "total_amount": 111000}
+            return r
+
+    c = Conn()
+    TE._patch(monkeypatch, c)
+    await TE.update_expense(TE._req(), TE.EXP, UpdateExpenseRequest(notes="ganti catatan"))
+    assert int(c.updated[11]) == 11000 and int(c.updated[15]) == 100000 and int(c.updated[16]) == 111000
