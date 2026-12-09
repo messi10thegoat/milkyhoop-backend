@@ -108,6 +108,9 @@ class BankTransferListItem(BaseModel):
     fee_amount_text: Optional[str] = None
     total_amount_text: Optional[str] = None
     rute_text: Optional[str] = None
+    # Unit 1 BE4 (10 Des): HANYA bila flag kasbank_biaya_transfer_v1 nyala (flag mati = null). Tanpa medan ini response_model membuangnya.
+    dibebankan_ke: Optional[str] = None
+    dibebankan_teks: Optional[str] = None
 
 
 class BankTransferDetail(BaseModel):

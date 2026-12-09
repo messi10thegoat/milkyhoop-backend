@@ -147,6 +147,15 @@ def teks_baris_transfer(status: Optional[str], amount, fee, total, asal: Optiona
             "rute_text": f"{asal or '—'} → {tujuan or '—'}"}
 
 
+TEKS_DIBEBANKAN = {"pengirim": "Pengirim", "tujuan": "Tujuan"}
+
+
+def teks_dibebankan(dibebankan_ke: Optional[str]) -> dict:
+    """Unit 1 BE4 (10 Des): 'Dibebankan ke' untuk daftar transfer (ala Accurate); NULL (transfer lama) = pengirim. Dipanggil HANYA bila flag nyala."""
+    dk = dibebankan_ke if dibebankan_ke in TEKS_DIBEBANKAN else "pengirim"
+    return {"dibebankan_ke": dk, "dibebankan_teks": TEKS_DIBEBANKAN[dk]}
+
+
 def documents_baris_transfer(status: Optional[str], journal_id) -> list:
     """transfer · jurnal (+pembalik bila batal) · mutasi bank keluar+masuk (+cerminnya bila batal)."""
     if not journal_id:

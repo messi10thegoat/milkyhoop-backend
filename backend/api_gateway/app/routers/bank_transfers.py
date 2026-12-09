@@ -206,9 +206,11 @@ async def list_bank_transfers(
                                         f"FROM bank_transfers bt WHERE {where_clause} AND bt.status <> 'void'", *params)
                 jumlah = {"sum_total": KD.rp(r["s"]), "sum_biaya": KD.rp(r["f"]), "sum_total_text": tg.rp(r["s"]), "sum_biaya_text": tg.rp(r["f"])}
 
+            # Unit 1 BE4: kolom V538 hanya disentuh bila flag nyala (flag mati = SQL & respons sama persis)
+            _flag_biaya = await KT.biaya_transfer_aktif(conn, ctx["tenant_id"])
             # Get items with bank info
             query = f"""
-                SELECT bt.id, bt.transfer_number, bt.from_bank_id, bt.to_bank_id,
+                SELECT {'bt.dibebankan_ke, ' if _flag_biaya else ''}bt.id, bt.transfer_number, bt.from_bank_id, bt.to_bank_id,
                        bt.amount, bt.fee_amount, bt.total_amount,
                        bt.transfer_date, bt.status, bt.ref_no, bt.created_at, bt.journal_id,
                        fb.account_name as from_bank_name,
@@ -241,6 +243,7 @@ async def list_bank_transfers(
                     "created_at": row["created_at"].isoformat(),
                     "position_text": KD.position_text_transfer(row["status"], row["from_bank_name"], row["to_bank_name"]),
                     **KD.teks_baris_transfer(row["status"], row["amount"], row["fee_amount"], row["total_amount"], row["from_bank_name"], row["to_bank_name"]),
+                    **(KD.teks_dibebankan(row["dibebankan_ke"]) if _flag_biaya else {}),
                     "aksi": (KD.aksi_semua_transfer(row["status"]) or [None])[0],
                     "aksi_semua": KD.aksi_semua_transfer(row["status"]),
                     "documents": KD.documents_baris_transfer(row["status"], row["journal_id"]),
