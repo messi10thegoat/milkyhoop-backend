@@ -216,3 +216,44 @@ async def pembayaran_gaji(request: Request, date_from: Optional[date_type] = Que
         rows = await conn.fetch(LT.SQL_PEMBAYARAN.format(saring="" if isall else LT.SARING_RUN), *pl)
         tot = await conn.fetchrow(LT.SQL_PEMBAYARAN_TOTAL.format(saring=saring_t), *pt)
         return {"success": True, **LT.susun_pembayaran(rows, tot["jumlah"], tot["total"], limit, offset)}
+
+
+async def _wajib_ekspor_laporan(request: Request, format: str) -> None:
+    from ..services import payroll_laporan_ekspor as LE
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv.", "field": "format"})
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if (await conn.fetchval(LE.SQL_FLAG, ctx["tenant_id"], LE.FLAG)) is not True:
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+
+
+@router.get("/reports/rekap-tahunan/export")
+async def rekap_tahunan_export(request: Request, year: int = Query(..., ge=2000, le=2100), employee_id: Optional[UUID] = Query(None),
+                               format: str = Query("xlsx")):
+    from ..services import ekspor_kasbank as EK
+    from ..services import payroll_laporan_ekspor as LE
+    await _wajib_ekspor_laporan(request, format)
+    lap = (await rekap_tahunan(request, year=year, employee_id=employee_id))["data"]
+    kolom, baris, bawah = LE.tabel_rekap(lap)
+    return EK.respons_ekspor(format, "rekap-gaji", f"rekap-gaji-{year}", kolom, baris, bawah)
+
+
+@router.get("/reports/pembayaran-gaji/export")
+async def pembayaran_gaji_export(request: Request, date_from: Optional[date_type] = Query(None), date_to: Optional[date_type] = Query(None),
+                                 format: str = Query("xlsx")):
+    from ..services import ekspor_kasbank as EK
+    from ..services import payroll_laporan_ekspor as LE
+    await _wajib_ekspor_laporan(request, format)
+    data, offset = [], 0
+    while True:
+        h = await pembayaran_gaji(request, date_from=date_from, date_to=date_to, limit=200, offset=offset)
+        if h["jumlah"] > EK.MAKS_BARIS:
+            raise HTTPException(status_code=422, detail={"code": "TERLALU_BANYAK", "message": f"Maksimal {EK.MAKS_BARIS} baris per ekspor; persempit periode."})
+        data += h["data"]
+        offset += 200
+        if offset >= h["jumlah"] or not h["data"]:
+            break
+    kolom, baris, bawah = LE.tabel_pembayaran(data, h["total_text"])
+    return EK.respons_ekspor(format, "pembayaran-gaji", "pembayaran-gaji", kolom, baris, bawah)
