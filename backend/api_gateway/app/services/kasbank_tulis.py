@@ -106,6 +106,50 @@ async def tolak_kas_minus_baris(conn, tid: str, baris, bl: Blok = None, kunci: b
     return bl.daftar
 
 
+FLAG_BIAYA_TRANSFER = "kasbank_biaya_transfer_v1"
+
+
+async def biaya_transfer_aktif(conn, tid: str) -> bool:
+    """Unit 1 BE4: flag per tenant (tenant_features, tanpa migrasi kode; kolom dibebankan_ke = V538 menunggu window). NYALA = 'Dibebankan ke' + pilih akun beban."""
+    return (await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tid, FLAG_BIAYA_TRANSFER)) is True
+
+
+async def hitung_transfer(conn, tid: str, body, bl: Blok) -> dict:
+    """SATU penentu angka transfer (pratinjau + penulis). Flag MATI/field kosong = rumus LAMA persis (amount, fee, total=amount+fee).
+    Dibebankan ke TUJUAN: pengirim membayar G=body.amount, tujuan menerima G-biaya, biaya = beban. Disimpan sebagai amount=G-biaya, fee=biaya, total=G,
+    sehingga jurnal (Dr tujuan amount, Dr beban fee, Cr asal total), bank_transactions, void, dan laporan TIDAK BERUBAH."""
+    gross, fee = int(body.amount), int(body.fee_amount)
+    hasil = {"amount": gross, "fee_amount": fee, "total_amount": gross + fee, "dibebankan_ke": None, "fee_account_id": None}
+    dk, fa = getattr(body, "dibebankan_ke", None), getattr(body, "fee_account_id", None)
+    if dk is None and fa is None:
+        return hasil
+    if not await biaya_transfer_aktif(conn, tid):
+        bl.galat("FITUR_BIAYA_TRANSFER_MATI", 400, "Pilihan 'Dibebankan ke' dan akun beban biaya transfer belum aktif untuk usaha ini.")
+        return hasil
+    dk = dk or "pengirim"
+    hasil["dibebankan_ke"] = dk
+    if dk == "tujuan":
+        if fee <= 0:
+            bl.galat("BIAYA_TRANSFER_KOSONG", 400, "Dibebankan ke tujuan butuh biaya transfer lebih dari nol.")
+        elif fee >= gross:
+            bl.galat("BIAYA_TRANSFER_MELEBIHI_JUMLAH", 400, "Biaya transfer harus lebih kecil dari jumlah transfer bila dibebankan ke tujuan.")
+        else:
+            hasil.update(amount=gross - fee, total_amount=gross)
+    if fa is not None:
+        if fee <= 0:
+            bl.galat("AKUN_BIAYA_TANPA_BIAYA", 400, "Akun beban hanya dipilih bila ada biaya transfer.")
+            return hasil
+        i = _uuid(bl, fa, "AKUN_BIAYA_TIDAK_SAH", "Akun beban biaya transfer tidak valid.")
+        c = await conn.fetchrow("SELECT id, account_type, is_header FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2", i, tid) if i else None
+        if i and not c:
+            bl.galat("AKUN_BIAYA_TIDAK_DITEMUKAN", 400, "Akun beban biaya transfer tidak ditemukan.")
+        elif c and (c["account_type"] not in ("EXPENSE", "OTHER_EXPENSE") or c["is_header"]):
+            bl.galat("AKUN_BIAYA_BUKAN_BEBAN", 400, "Biaya transfer harus dibebankan ke akun beban (bukan akun induk/non-beban).")
+        elif c:
+            hasil["fee_account_id"] = c["id"]
+    return hasil
+
+
 FLAG_MINUS_IZIN = "kasbank_saldo_minus_izin_v1"
 PERINGATAN_REQ: ContextVar = ContextVar("kasbank_peringatan_req", default=None)  # butir 26 fase 2: pengumpul per-REQUEST (diset middleware pratinjau)
 
@@ -287,7 +331,9 @@ async def rencana_posting_transfer(conn, tid: str, t, bl: Blok) -> dict:
     elif _d(asal["saldo"]) < total:         # flag MATI: transfer dari BANK tetap diblok PERSIS perilaku LIVE (MASTER 3 Des: tenant nyata tak berubah)
         bl.galat("SALDO_TIDAK_CUKUP", 400, f"Saldo {t['from_name']} {tg.rp(asal['saldo'])} tidak cukup untuk {tg.rp(total)}.")
     await periode_terbuka(conn, tid, t["transfer_date"], bl)
-    if biaya > 0:
+    if biaya > 0 and t.get("fee_account_id"):   # Unit 1 BE4: akun beban pilihan pengguna (terisi saat dibuat bila flag nyala; draf lama NULL -> peran)
+        hasil["akun_biaya"] = t["fee_account_id"]
+    elif biaya > 0:
         try:
             hasil["akun_biaya"] = await resolve_account_id_by_role(conn, tid, AccountRole.BANK_FEE)
         except AccountRoleUnmappedError:
@@ -345,7 +391,8 @@ async def rencana_buat_transfer(conn, tid: str, body, pratinjau: bool) -> dict:
     hasil["asal"], hasil["tujuan"] = f, t
     if not (f and t):
         return hasil
-    baris = {"status": "draft", "amount": body.amount, "fee_amount": body.fee_amount, "total_amount": _d(body.amount) + _d(body.fee_amount),
+    hit = await hitung_transfer(conn, tid, body, bl)
+    baris = {"status": "draft", "amount": hit["amount"], "fee_amount": hit["fee_amount"], "total_amount": hit["total_amount"], "fee_account_id": hit["fee_account_id"],
              "transfer_date": body.transfer_date, "transfer_number": "(nomor terbit saat disimpan)", "from_bank_id": f["id"],
              "from_name": f["account_name"], "from_type": f["account_type"], "from_balance": f["saldo"], "from_coa_id": f["coa_id"],
              "to_bank_id": t["id"], "to_name": t["account_name"], "to_coa_id": t["coa_id"], "to_balance": t["saldo"], "notes": body.notes}

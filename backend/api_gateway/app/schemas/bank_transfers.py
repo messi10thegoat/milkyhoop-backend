@@ -35,6 +35,9 @@ class CreateBankTransferRequest(BaseModel):
     ref_no: Optional[str] = Field(None, max_length=100, description="External reference number")
     notes: Optional[str] = None
     auto_post: bool = Field(False, description="Automatically post after creation")
+    # Unit 1 BE4 (flag kasbank_biaya_transfer_v1, gelap): pola Accurate. Tanpa flag -> 400 FITUR_BIAYA_TRANSFER_MATI bila diisi.
+    dibebankan_ke: Optional[Literal["pengirim", "tujuan"]] = Field(None, description="Siapa menanggung biaya: pengirim (bawaan) | tujuan (tujuan menerima amount-biaya)")
+    fee_account_id: Optional[str] = Field(None, description="Akun beban untuk biaya transfer (bawaan: peran BANK_FEE)")
 
     @model_validator(mode='after')
     def validate_different_banks(self):

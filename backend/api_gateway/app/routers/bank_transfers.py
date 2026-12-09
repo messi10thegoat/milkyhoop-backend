@@ -375,6 +375,7 @@ async def get_bank_transfer(request: Request, transfer_id: UUID):
                     "amount": row["amount"],
                     "fee_amount": row["fee_amount"] or 0,
                     "total_amount": row["total_amount"],
+                    "dibebankan_ke": row.get("dibebankan_ke") or "pengirim",  # V538 (NULL/kolom belum ada = transfer lama = pengirim)
                     "fee_account_id": str(row["fee_account_id"])
                     if row["fee_account_id"]
                     else None,
@@ -556,6 +557,11 @@ async def update_bank_transfer(
                 if bt["status"] != "draft":
                     raise HTTPException(
                         status_code=400, detail="Only draft transfers can be updated"
+                    )
+                if bt.get("dibebankan_ke") == "tujuan" and (body.amount is not None or body.fee_amount is not None):
+                    # amount tersimpan = NETO (jumlah - biaya); mengubah salah satu tanpa penentu akan menggeser jurnal. Hapus draf lalu buat ulang.
+                    raise HTTPException(
+                        status_code=400, detail="Draf dibebankan ke tujuan: jumlah/biaya tidak bisa diubah, hapus draf dan buat ulang"
                     )
 
                 # Build update
@@ -1014,8 +1020,9 @@ async def void_bank_transfer(
 async def buat_transfer_core(conn, ctx: dict, body) -> dict:
     """INTI buat transfer (BF-1c3, hasil ekstraksi dari handler; SQL dan urutan sama): nomor -> INSERT draf -> posting bila auto_post. Di transaksi PEMANGGIL;
     penentu (KT.rencana_buat_transfer) dan idempotency milik pemanggil. -> {transfer_id, transfer_number, post (hasil _post_transfer | None)}."""
-    # Calculate total
-    total_amount = body.amount + body.fee_amount
+    # Unit 1 BE4: SATU penentu angka (flag kasbank_biaya_transfer_v1; field kosong = rumus lama persis)
+    _h = await KT.hitung_transfer(conn, ctx["tenant_id"], body, KT.Blok(False))
+    total_amount = _h["total_amount"]
 
     # Generate transfer number
     transfer_number = await conn.fetchval(
@@ -1038,14 +1045,16 @@ async def buat_transfer_core(conn, ctx: dict, body) -> dict:
         transfer_number,
         UUID(body.from_bank_id),
         UUID(body.to_bank_id),
-        body.amount,
-        body.fee_amount,
+        _h["amount"],
+        _h["fee_amount"],
         total_amount,
         body.transfer_date,
         body.ref_no,
         body.notes,
         ctx["user_id"],
     )
+    if _h["dibebankan_ke"] is not None:  # kolom V538 hanya disentuh bila flag nyala + diisi (flag mati: tanpa ketergantungan migrasi)
+        await conn.execute("UPDATE bank_transfers SET dibebankan_ke = $2, fee_account_id = $3 WHERE id = $1", transfer_id, _h["dibebankan_ke"], _h["fee_account_id"])
     post = await _post_transfer(conn, ctx, transfer_id) if body.auto_post else None
     return {"transfer_id": transfer_id, "transfer_number": transfer_number, "post": post}
 
