@@ -29,6 +29,13 @@ WHERE je.tenant_id = $1 AND jl.account_id = ANY($2::uuid[]) AND is_effective_jou
   AND ($3::date IS NULL OR je.journal_date <= $3::date)
 GROUP BY jl.account_id"""
 
+# kontrol INDEPENDEN Daftar Kas: saldo semua akun CoA kas/bank (chart_of_accounts.is_cash) pada tanggal $2, TANPA lewat bank_accounts.
+# Selisih != 0 = ada akun kas di buku besar yang tak punya rekening Kas & Bank (atau sebaliknya).
+SQL_SALDO_COA_KAS = """SELECT COALESCE(SUM(jl.debit - jl.credit), 0)
+FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id JOIN chart_of_accounts coa ON coa.id = jl.account_id
+WHERE je.tenant_id = $1 AND coa.tenant_id = $1 AND coa.is_cash = true AND is_effective_journal(je.id)
+  AND ($2::date IS NULL OR je.journal_date <= $2::date)"""
+
 # saldo SEBELUM tanggal $3 (eksklusif)
 SQL_SALDO_SEBELUM = SQL_SALDO.replace("je.journal_date <= $3::date", "je.journal_date < $3::date")
 
@@ -83,17 +90,23 @@ def rek_dict(r) -> dict:
             "kode_akun": r["account_code"]}
 
 
-def daftar_kas(rekening: list, saldo: dict, per_tanggal: date) -> dict:
-    """rekening = baris SQL_REKENING; saldo = {coa_id: Decimal}. Dikelompokkan per jenis; total = jumlah saldo (bank ber-minus ikut)."""
+def daftar_kas(rekening: list, saldo: dict, per_tanggal: date, saldo_gl_coa_kas=None) -> dict:
+    """rekening = baris SQL_REKENING; saldo = {coa_id: Decimal}. Rekening NONAKTIF ikut hanya bila bersaldo != 0 (supaya total tetap == buku besar).
+    Kontrol = saldo semua akun CoA kas (sumber INDEPENDEN, SQL_SALDO_COA_KAS) vs total rekening; saldo_gl_coa_kas None -> kontrol tak dihitung."""
     baris, per_jenis = [], {}
     for r in rekening:
         s = Decimal(str(saldo.get(r["coa_id"], 0)))
+        if not r["is_active"] and s == 0:
+            continue
         baris.append({**rek_dict(r), "saldo": U(s)})
         per_jenis[r["account_type"]] = per_jenis.get(r["account_type"], Decimal(0)) + s
     total = sum(per_jenis.values(), Decimal(0))
+    dihitung = saldo_gl_coa_kas is not None
+    gl = Decimal(str(saldo_gl_coa_kas)) if dihitung else total
     return {"per_tanggal": str(per_tanggal), "per_tanggal_text": tg.tanggal_panjang(per_tanggal),
             "baris": baris, "subtotal": [{"jenis": j, "jenis_text": JENIS_TEKS.get(j, j), "saldo": U(v)} for j, v in per_jenis.items()],
-            "total": U(total), "satuan_text": "Rupiah", "kontrol": {"saldo_buku_besar": U(total), "selisih": U(0)}}
+            "total": U(total), "satuan_text": "Rupiah",
+            "kontrol": {"saldo_buku_besar": U(gl), "selisih": U(total - gl if dihitung else 0), "dihitung": dihitung, "sumber": "akun kas di buku besar (chart_of_accounts.is_cash)"}}
 
 
 def histori(rek: dict, saldo_awal: Decimal, baris_sql: list, saldo_gl_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:
@@ -153,7 +166,7 @@ def _kunci_kolom(b, kelompok: str):
     return (str(b["journal_date"])[:7]) if kelompok == "bulan" else None
 
 
-def ringkasan(arah: str, kelompok: str, rekening: list, pecahan: list, dari: date, sampai: date) -> dict:
+def ringkasan(arah: str, kelompok: str, rekening: list, pecahan: list, dari: date, sampai: date, terpotong: bool = False) -> dict:
     """Tabel silang: baris = akun lawan (kelompok=akun) atau bulan (kelompok=bulan); kolom = rekening. arah = 'masuk' (Penerimaan) | 'keluar' (Pembayaran).
     Total per kolom == jumlah mutasi sisi itu pada akun CoA rekening (kontrol vs GL)."""
     kol = [rek_dict(r) for r in rekening]
@@ -169,8 +182,10 @@ def ringkasan(arah: str, kelompok: str, rekening: list, pecahan: list, dari: dat
             sel.setdefault(kunci, [Decimal(0)] * len(kol))[j] += lw["jumlah"]
     baris = [{**label[k], "per_rekening": [U(v) for v in vs], "total": U(sum(vs, Decimal(0)))} for k, vs in sorted(sel.items(), key=lambda kv: str(kv[0]))]
     tot_kol = [sum((vs[j] for vs in sel.values()), Decimal(0)) for j in range(len(kol))]
+    transfer = sum((v for k, vs in sel.items() if label[k]["kas_bank"] for v in vs), Decimal(0))
     return {"arah": arah, "kelompok": kelompok, "dari": str(dari), "sampai": str(sampai), "kolom": kol, "baris": baris,
-            "total_per_rekening": [U(v) for v in tot_kol], "total": U(sum(tot_kol, Decimal(0))), "satuan_text": "Rupiah"}
+            "total_per_rekening": [U(v) for v in tot_kol], "total": U(sum(tot_kol, Decimal(0))), "satuan_text": "Rupiah",
+            "total_transfer_antar_rekening": U(transfer), "terpotong": terpotong, "maks_baris": MAKS_BARIS}
 
 
 def rincian(arah: str, rekening: list, pecahan: list, dari: date, sampai: date, terpotong: bool) -> dict:
@@ -183,6 +198,7 @@ def rincian(arah: str, rekening: list, pecahan: list, dari: date, sampai: date, 
         b = p["baris"]
         per.setdefault(str(b["account_id"]), []).append({"tanggal": str(b["journal_date"]), "nomor": b["journal_number"], "uraian": b["description"], "sumber": b["source_type"],
                                                        "journal_id": str(b["journal_id"]), "jumlah": U(p["jumlah"]),
+                                                       "transfer_antar_rekening": any(l["kas_bank"] for l in p["lawan"]),
                                                        "lawan": [{"kode": l["kode"], "nama": l["nama"], "jumlah": U(l["jumlah"])} for l in p["lawan"]]})
     kel = []
     for coa, r in idx.items():
@@ -191,7 +207,8 @@ def rincian(arah: str, rekening: list, pecahan: list, dari: date, sampai: date, 
             continue
         kel.append({"rekening": rek_dict(r), "baris": bs, "subtotal": U(sum((Decimal(str(x["jumlah"]["nilai"])) for x in bs), Decimal(0)))})
     total = sum((Decimal(str(k["subtotal"]["nilai"])) for k in kel), Decimal(0))
-    return {"arah": arah, "dari": str(dari), "sampai": str(sampai), "kelompok": kel, "total": U(total), "terpotong": terpotong, "maks_baris": MAKS_BARIS, "satuan_text": "Rupiah"}
+    transfer = sum((Decimal(str(b["jumlah"]["nilai"])) for k in kel for b in k["baris"] if b["transfer_antar_rekening"]), Decimal(0))
+    return {"arah": arah, "dari": str(dari), "sampai": str(sampai), "kelompok": kel, "total": U(total), "total_transfer_antar_rekening": U(transfer), "terpotong": terpotong, "maks_baris": MAKS_BARIS, "satuan_text": "Rupiah"}
 
 
 def arus_kas_akun(pecahan: list, saldo_awal: Decimal, saldo_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:

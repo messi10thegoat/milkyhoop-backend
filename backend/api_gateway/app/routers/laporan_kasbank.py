@@ -60,8 +60,8 @@ async def daftar_kas(request: Request, per_tanggal: Optional[date] = Query(None)
         await LK.wajib_aktif(conn, tid)
         hari = await conn.fetchval(LK.SQL_HARI_INI, tid)
         tgl = per_tanggal or hari
-        rek = await _rekening(conn, tid, None, jenis, termasuk_nonaktif)
-        return LK.daftar_kas(rek, await _saldo(conn, tid, rek, tgl), tgl)
+        rek = await _rekening(conn, tid, None, jenis, True)
+        return LK.daftar_kas(rek, await _saldo(conn, tid, rek, tgl), tgl, await conn.fetchval(LK.SQL_SALDO_COA_KAS, tid, tgl))
 
 
 @router.get("/kasbank/histori-bank")
@@ -92,15 +92,15 @@ async def _pecahan(request, dari, sampai, bank_account_id, jenis):
 @router.get("/kasbank/ringkasan-penerimaan")
 async def ringkasan_penerimaan(request: Request, dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), kelompok: str = Query("akun", pattern="^(akun|bulan)$"),
                                bank_account_id: Optional[UUID] = Query(None), jenis: Optional[str] = Query(None)):
-    rek, pec, d, s, _, _, _ = await _pecahan(request, dari, sampai, bank_account_id, jenis)
-    return LK.ringkasan("masuk", kelompok, rek, pec, d, s)
+    rek, pec, d, s, potong, _, _ = await _pecahan(request, dari, sampai, bank_account_id, jenis)
+    return LK.ringkasan("masuk", kelompok, rek, pec, d, s, potong)
 
 
 @router.get("/kasbank/ringkasan-pembayaran")
 async def ringkasan_pembayaran(request: Request, dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), kelompok: str = Query("akun", pattern="^(akun|bulan)$"),
                                bank_account_id: Optional[UUID] = Query(None), jenis: Optional[str] = Query(None)):
-    rek, pec, d, s, _, _, _ = await _pecahan(request, dari, sampai, bank_account_id, jenis)
-    return LK.ringkasan("keluar", kelompok, rek, pec, d, s)
+    rek, pec, d, s, potong, _, _ = await _pecahan(request, dari, sampai, bank_account_id, jenis)
+    return LK.ringkasan("keluar", kelompok, rek, pec, d, s, potong)
 
 
 @router.get("/kasbank/rincian-penerimaan")
