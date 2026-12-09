@@ -1583,6 +1583,8 @@ async def update_item(request: Request, item_id: UUID, body: UpdateItemRequest, 
             }
 
             body_dict = BA.normal_kosong(body.model_dump(exclude_unset=True, exclude={"conversions"}))   # BUG-381
+            from ..services import akun_kode_id as _AKI   # PONTE-011: kode akun ("4-10100") -> UUID, bukan 500
+            body_dict = await _AKI.selesaikan(conn, tenant_id, body_dict)
             # V318: jasa tak pernah bisa dikirim. Mengubah tipe ke jasa MEMATIKAN flag; menyalakan flag pada jasa = 422.
             _eff_tipe = body_dict.get("item_type", old_item["item_type"] if old_item else None)
             if _eff_tipe == "service":
