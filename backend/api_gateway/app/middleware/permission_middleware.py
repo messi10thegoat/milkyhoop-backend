@@ -1329,6 +1329,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/payroll\-config/reports/(rekap\-tahunan|pembayaran\-gaji)/export$", ["GET"], "payroll", "R"),  # salinan izin laporannya
     (r"^/api/payroll\-payments/by\-payroll/[^/]+$", ["GET"], "payroll", "R"),
     (r"^/api/payroll/[^/]+/slips$", ["GET"], "payroll", "R"),
+    (r"^/api/payroll/[^/]+/history$", ["GET"], "payroll", "R"),  # salinan izin GET run
     (r"^/api/payroll/[^/]+/slips/pdf$", ["GET"], "payroll", "R"),  # salinan izin /slips
     (r"^/api/payroll/[^/]+/transfer/export$", ["GET"], "payroll", "R"),  # salinan izin /slips
     (r"^/api/price\-lists$", ["GET"], "price_list", "R"),

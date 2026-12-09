@@ -1916,3 +1916,26 @@ async def ekspor_transfer_gaji(request: Request, run_id: UUID, format: str = "cs
     if not baris:
         raise HTTPException(422, detail={"code": "TAK_ADA_TRANSFER", "message": "Tidak ada karyawan yang dibayar transfer di penggajian ini."})
     return EK.respons_ekspor(format, "transfer-gaji", f"transfer-gaji-{run['payroll_number']}", kolom, baris, bawah)
+
+
+@router.get("/{run_id}/history")
+async def riwayat_payroll_run(request: Request, run_id: UUID):
+    """Riwayat penggajian + pembayarannya (flag gelap gaji_riwayat_v1). BACA saja."""
+    from ..services import gaji_riwayat as GR
+    from ..services.nama_pengguna import nama_untuk
+    from ..utils.tanggal_tenant import zona_tenant
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if (await conn.fetchval(GR.SQL_FLAG, ctx["tenant_id"], GR.FLAG)) is not True:
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+        # sama dengan GET run: seluruh karyawan run harus dalam cakupan grup gaji
+        if not await run_dalam_cakupan(conn, ctx["tenant_id"], ctx.get("user_id"), run_id):
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
+        run = await conn.fetchrow(GR.SQL_RUN, run_id, ctx["tenant_id"])
+        if not run:
+            raise HTTPException(status_code=404, detail="Penggajian tidak ditemukan.")
+        urut = GR.kejadian(run, await conn.fetch(GR.SQL_BAYAR, run_id, ctx["tenant_id"]))
+        nama = await nama_untuk(conn, [x[3] for x in urut])
+        zona = await zona_tenant(conn, ctx["tenant_id"])
+    return {"success": True, "data": GR.susun(urut, nama, zona)}
