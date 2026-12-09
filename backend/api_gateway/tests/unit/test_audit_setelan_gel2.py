@@ -51,6 +51,9 @@ class _K:
     async def fetchval(self, sql, *a):
         return self.fv
 
+    async def fetch(self, sql, *a):
+        return [{"id": i} for i in a[1]] if "FROM salary_components" in sql else []
+
     async def execute(self, sql, *a):
         s = " ".join(sql.split())
         if "INSERT INTO audit_logs" in s:
