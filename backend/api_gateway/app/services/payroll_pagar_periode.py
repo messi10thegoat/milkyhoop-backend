@@ -20,6 +20,7 @@ JOIN payroll_run_employees x ON x.payroll_id = r.id AND x.tenant_id = r.tenant_i
 JOIN payroll_run_employees y ON y.employee_id = x.employee_id AND y.payroll_id = $2 AND y.tenant_id = r.tenant_id
 JOIN employees e ON e.id = x.employee_id
 WHERE r.tenant_id = $1 AND r.status = 'posted' AND r.id <> $2 AND r.period_start <= $4 AND r.period_end >= $3
+  AND r.run_type = 'regular' AND (SELECT run_type FROM payroll_runs WHERE id = $2) = 'regular'
 ORDER BY r.period_start, r.payroll_number LIMIT 1"""
 SQL_NOMOR_ADA = "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND payroll_number = $2)"
 
