@@ -1021,6 +1021,8 @@ async def submit_payroll(request: Request, run_id: UUID):
             raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "draft":
             raise HTTPException(400, detail="Hanya penggajian berstatus draf yang bisa diajukan.")
+        from ..services import payroll_thr as THR
+        await THR.tolak_bila_basi(conn, ctx["tenant_id"], run_id)
 
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
         await conn.execute(
@@ -1053,6 +1055,8 @@ async def approve_payroll(request: Request, run_id: UUID):
             raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "pending_approval":
             raise HTTPException(400, detail="Hanya penggajian yang menunggu persetujuan yang bisa disetujui.")
+        from ..services import payroll_thr as THR
+        await THR.tolak_bila_basi(conn, ctx["tenant_id"], run_id)
 
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
         await conn.execute(
@@ -1086,7 +1090,9 @@ async def reject_payroll(
         if not run:
             raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "pending_approval":
-            raise HTTPException(400, detail="Hanya penggajian yang menunggu persetujuan yang bisa ditolak.")
+            from ..services import payroll_thr as THR      # disetujui tetapi basi (run THR/bonus terbit belakangan) -> boleh dikembalikan ke draf
+            if not (run["status"] == "approved" and await THR.run_pendahulu(conn, ctx["tenant_id"], run_id)):
+                raise HTTPException(400, detail="Hanya penggajian yang menunggu persetujuan yang bisa ditolak.")
 
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
         reason = body.reason if body else None
@@ -1130,6 +1136,10 @@ async def post_payroll(request: Request, run_id: UUID):
                 raise HTTPException(404, detail="Penggajian tidak ditemukan.")
             if run["status"] != "approved":
                 raise HTTPException(400, detail="Hanya penggajian yang sudah disetujui yang bisa diterbitkan.")
+
+            from ..services import payroll_thr as THR      # dua terbit serentak di bulan sama diurutkan, lalu hitungan basi ditolak
+            await conn.execute(THR.SQL_KUNCI_BULAN, ctx["tenant_id"], run_id)
+            await THR.tolak_bila_basi(conn, ctx["tenant_id"], run_id)
 
             from ..services import payroll_pagar_periode as BG2  # BG-2 (flag gaji_pagar_periode_v1): periode terbuka + tolak run tumpang-tindih
             if await BG2.aktif(conn, ctx["tenant_id"]):
