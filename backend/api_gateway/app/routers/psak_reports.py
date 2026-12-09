@@ -101,6 +101,49 @@ async def get_financial_statements(
         raise HTTPException(status_code=500, detail="Gagal menyusun laporan keuangan.")
 
 
+@router.get("/financial-statements/compare")
+async def bandingkan_financial_statements(
+    request: Request,
+    as_of: str = Query(..., description="Tanggal akhir periode kini, YYYY-MM-DD"),
+    bandingkan: str = Query("tahun_lalu", description="bulan_lalu | tahun_lalu"),
+    period_start: str = Query(None, description="Awal periode kini (tahun_lalu; default 1 Jan = YTD)"),
+    basis: str = Query("accrual", description="accrual | cash"),
+):
+    """Laporan PSAK periode kini vs pembanding (flag gelap laporan_pembanding_v1). Loader SAMA dgn GET /financial-statements. Baca saja."""
+    from ..services.galat_berkode import GalatBerkode
+    from ..services.report_engine import pembanding as PB
+    from ..services.report_engine import baris as B
+    from ..services.uang_presisi import presisi_tenant
+    from ..services import teks_galat as tg
+    if bandingkan not in PB.JENIS_BANDING:
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "bandingkan: bulan_lalu atau tahun_lalu.", "field": "bandingkan"})
+    try:
+        (mk, ak), (mb, ab) = PB.rentang(bandingkan, as_of, period_start)
+    except ValueError:
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "Tanggal tidak sah.", "field": "as_of"})
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", ctx["tenant_id"], PB.FLAG):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Laporan pembanding belum diaktifkan untuk usaha ini.")
+        presisi = await presisi_tenant(conn, ctx["tenant_id"])
+    kini = await get_financial_statements(request, as_of=ak, period_start=mk, basis=basis)
+    lalu = await get_financial_statements(request, as_of=ab, period_start=mb, basis=basis)
+    fmt = lambda x: tg.angka_laporan(x, presisi)
+    laporan = {}
+    for k in ("balance_sheet", "income_statement", "cash_flow"):
+        laporan[k] = {kk: v for kk, v in kini[k].items() if kk != "baris"}
+        laporan[k]["baris"] = PB.gabung(kini[k].get("baris", []), lalu[k].get("baris", []), fmt)
+    return {
+        "bandingkan": bandingkan,
+        "periode_kini": {"mulai": mk, "akhir": ak, "label": B.periode_rentang(mk, ak)},
+        "periode_pembanding": {"mulai": mb, "akhir": ab, "label": B.periode_rentang(mb, ab)},
+        "laporan": laporan,
+        "validation_errors": {"kini": kini["validation_errors"], "pembanding": lalu["validation_errors"]},
+        "generated_at": datetime.utcnow().isoformat(),
+    }
+
+
 @router.get("/financial-statements/export")
 async def ekspor_financial_statements(
     request: Request,
