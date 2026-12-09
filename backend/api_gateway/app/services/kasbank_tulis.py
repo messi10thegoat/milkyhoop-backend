@@ -27,6 +27,7 @@ from .role_resolver import AccountRole, AccountRoleUnmappedError, resolve_accoun
 from ..utils.tanggal_tenant import tanggal_dokumen
 
 TIPE_KAS = ("cash", "petty_cash")
+TIPE_BANK_BLOK = ("bank", "e_wallet")   # flag kasbank_saldo_minus_izin_v1 NYALA: hanya KAS yang boleh minus; rekening ini tetap diblok
 SEN = Decimal("0.01")
 
 SQL_AKUN = """SELECT ba.id, ba.account_name, ba.account_type, ba.coa_id, ba.is_active,
@@ -161,14 +162,18 @@ async def minus_izin(conn, tid: str) -> bool:
 
 def _kas_minus(bl: Blok, a, keluar: Decimal, izin: bool = False) -> None:
     """SATU penentu saldo untuk semua jalur kas/bank keluar. Saldo sesudah >= 0 = tak ada apa-apa. Minus:
-    kas (cash/petty_cash) dan flag MATI -> blok KAS_MINUS (putusan 6 Nov: kas fisik tak mungkin minus; tawarkan hitung fisik);
-    selain itu (bank/e-wallet = overdraft B8, atau flag NYALA = pola Accurate) -> PERINGATAN SALDO_MINUS 'saldo akan Rp -X'."""
+    - kas (cash/petty_cash): flag MATI -> blok KAS_MINUS (putusan 6 Nov: kas fisik tak mungkin minus; tawarkan hitung fisik); flag NYALA -> PERINGATAN.
+    - flag NYALA (putusan pemilik 9 Des: HANYA KAS boleh minus) + bank/e-wallet -> BLOK SALDO_TIDAK_CUKUP (kartu kredit = bukan saldo kas: tetap peringatan).
+    - flag MATI + bank/e-wallet/kartu: PERINGATAN 'saldo akan Rp -X' persis perilaku LIVE (overdraft B8; tenant nyata tak berubah)."""
     sesudah = _d(a["saldo"]) - keluar
     if sesudah >= 0:
         return
-    if a["account_type"] in TIPE_KAS and not izin:
+    tipe = a["account_type"]
+    if tipe in TIPE_KAS and not izin:
         bl.galat("KAS_MINUS", 400, f"Saldo {a['account_name']} sekarang {tg.rp(a['saldo'])}, tidak cukup untuk {tg.rp(keluar)}; "
                                    "kas tidak bisa minus. Bila uang di laci berbeda dengan catatan, hitung fisik kas dulu.")
+    elif izin and tipe in TIPE_BANK_BLOK:
+        bl.galat("SALDO_TIDAK_CUKUP", 400, f"Saldo {a['account_name']} {tg.rp(a['saldo'])} tidak cukup untuk {tg.rp(keluar)}.")
     else:
         w = {"code": "SALDO_MINUS", "message": f"Saldo {a['account_name']} akan menjadi {tg.rp(sesudah)}."}
         bl.peringatan.append(w)
