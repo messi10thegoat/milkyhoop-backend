@@ -264,6 +264,12 @@ _NERACA_CAT_BY_CODE = {
 }
 
 
+async def _legacy_psak_nyala(conn, tenant_id) -> bool:
+    from ..services.report_engine.legacy_psak import FLAG
+    return bool(await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tenant_id, FLAG))
+
+
 def _derive_neraca_category(code, atype, is_cash):
     """Fallback bucket when coa.category is blank. Canonical-code map first; then a
     cash asset -> kas/bank; then a coarse account_type bucket so NOTHING is
@@ -307,6 +313,12 @@ async def get_neraca(request: Request, periode: str):
         as_of = end_date.date() if hasattr(end_date, "date") else end_date
         pool = await get_pool()
         async with pool.acquire() as conn:
+            if await _legacy_psak_nyala(conn, tenant_id):   # laporan_legacy_psak_v1: angka = report_engine PSAK, bentuk tetap
+                from ..services.report_engine import legacy_psak as LP
+                from ..services.report_engine.balance_sheet import generate_balance_sheet
+                async with conn.transaction(readonly=True):
+                    bs = await generate_balance_sheet(conn, tenant_id, as_of.isoformat())
+                return NeracaResponse(**LP.neraca(bs, periode, end_date.strftime("%d %B %Y"), _NERACA_CAT_BY_CODE.get))
             rows = await conn.fetch(
                 """
                 -- V168 Fase 9.5: switch LEFT→INNER JOIN. LEFT JOIN with date
@@ -911,6 +923,12 @@ async def get_laba_rugi(
                 basis = (
                     settings_row["default_report_basis"] if settings_row else "accrual"
                 )
+
+            if await _legacy_psak_nyala(conn, tenant_id):   # laporan_legacy_psak_v1: angka = report_engine PSAK, bentuk tetap
+                from ..services.report_engine import legacy_psak as LP
+                from ..services.report_engine.income_statement import hitung_laba_rugi
+                m = await hitung_laba_rugi(conn, tenant_id, sd.isoformat(), ed.isoformat(), basis)
+                return LabaRugiResponse(**LP.laba_rugi(m, periode))
 
             # Get revenue using journal-based SQL function
             revenue_rows = await conn.fetch(
