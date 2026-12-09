@@ -32,6 +32,7 @@ from pydantic import BaseModel
 from typing import Optional, Literal
 from uuid import UUID
 import logging
+import re
 import asyncpg
 from datetime import date, datetime
 import uuid
@@ -1231,7 +1232,8 @@ async def import_statement(
                             try:
                                 tx_date = datetime.strptime(date_val.strip(), _fmt_tgl).date()
                             except ValueError:
-                                tx_date = pd.to_datetime(date_val, dayfirst=True).date()
+                                _iso = re.match(r"^(\d{4})-(\d{2})-(\d{2})", date_val.strip())   # ISO tegas tak boleh disentuh dayfirst (pandas menukar 2026-02-03 -> 3 Feb->2 Mar)
+                                tx_date = date(int(_iso[1]), int(_iso[2]), int(_iso[3])) if _iso else pd.to_datetime(date_val, dayfirst=True).date()
                         else:
                             tx_date = pd.to_datetime(date_val).date()
                         dates.append(tx_date)

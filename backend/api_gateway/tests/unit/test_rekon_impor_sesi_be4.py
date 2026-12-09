@@ -262,3 +262,12 @@ def test_xlsx_tanggal_teks_format_lain_dari_config(monkeypatch):
     buf = io.BytesIO(); wb.save(buf)
     h, b = impor(monkeypatch, "t.xlsx", buf.getvalue(), amount_column="Jumlah")
     assert [x[0] for x in b] == [date(2026, 2, 3), date(2026, 2, 13)]            # ISO jatuh ke cadangan dayfirst tanpa tertukar; 13/02 tak mungkin bulan-dulu
+
+
+def test_xlsx_sel_jumlah_teks_id_id_tanpa_pemisah(monkeypatch):
+    openpyxl = pytest.importorskip("openpyxl")
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(["Tanggal", "Keterangan", "Jumlah"]); ws.append(["03/02/2026", "TEKS", "1.500.000,50"]); ws.append(["04/02/2026", "TEKS2", "-2.500"]); ws.append(["05/02/2026", "ANGKA", 1000.5])
+    buf = io.BytesIO(); wb.save(buf)
+    _, b = impor(monkeypatch, "t.xlsx", buf.getvalue(), amount_column="Jumlah")
+    assert [x[2:] for x in b] == [(D("1500000.50"), "credit"), (D("2500.00"), "debit"), (D("1000.50"), "credit")]
