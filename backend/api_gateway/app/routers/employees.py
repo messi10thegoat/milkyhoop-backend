@@ -126,6 +126,43 @@ async def list_employees(
         }
 
 
+@router.get("/export")
+async def ekspor_employees(
+    request: Request,
+    format: str = Query("xlsx"),
+    search: Optional[str] = Query(None),
+    department: Optional[str] = Query(None),
+    employee_type: Optional[str] = Query(None),
+    is_active: Optional[bool] = Query(None),
+):
+    """Ekspor daftar karyawan sesuai saringan layar (flag gelap karyawan_ekspor_v1); tercatat di audit."""
+    from ..services import ekspor_kasbank as EK
+    from ..services import karyawan_ekspor as KE
+    if format not in ("xlsx", "csv"):
+        raise HTTPException(status_code=422, detail={"code": "DATA_TIDAK_SAH", "message": "format: xlsx atau csv."})
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if (await conn.fetchval(KE.SQL_FLAG, ctx["tenant_id"], KE.FLAG)) is not True:
+            raise HTTPException(status_code=404, detail="Tidak ditemukan.")
+    ids, page = [], 1
+    while True:
+        h = await list_employees(request, search=search, department=department, employee_type=employee_type, is_active=is_active, page=page, page_size=200)
+        if h["total"] > EK.MAKS_BARIS:
+            raise HTTPException(status_code=422, detail={"code": "TERLALU_BANYAK", "message": f"Maksimal {EK.MAKS_BARIS} baris per ekspor; persempit saringan."})
+        ids += [r["id"] for r in h["data"]]
+        if len(ids) >= h["total"] or not h["data"]:
+            break
+        page += 1
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(KE.SQL_RINCI, ctx["tenant_id"], ids)
+        kolom, baris, bawah = KE.tabel(rows)
+        await catat_audit_setelan(conn, ctx["tenant_id"], ctx["user_id"], "EMPLOYEE_EXPORT", "employee", None,
+                                  {"jumlah": len(baris), "format": format,
+                                   "saringan": {k: v for k, v in (("search", search), ("department", department), ("employee_type", employee_type), ("is_active", is_active)) if v is not None}})
+    return EK.respons_ekspor(format, "karyawan", "daftar-karyawan", kolom, baris, bawah)
+
+
 # ========== CREATE ==========
 
 
