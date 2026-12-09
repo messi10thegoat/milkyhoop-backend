@@ -25,8 +25,8 @@ def test_kas_flag_mati_tulis_melempar():
     assert e.value.code == "KAS_MINUS"
 
 
-@pytest.mark.parametrize("tipe", ["cash", "petty_cash", "bank", "e_wallet"])
-def test_flag_nyala_tak_ada_blok_hanya_peringatan(tipe):
+@pytest.mark.parametrize("tipe", ["cash", "petty_cash"])
+def test_flag_nyala_tak_ada_blok_hanya_peringatan(tipe):          # putusan pemilik 9 Des: flag nyala = HANYA KAS boleh minus (bank/e-wallet: lihat test_kas_minus_bank_blok)
     for pratinjau in (True, False):
         bl = Blok(pratinjau)
         KT._kas_minus(bl, _a(tipe, 100), Decimal(500), True)
@@ -83,9 +83,9 @@ def test_transfer_bank_flag_mati_respons_identik_live(monkeypatch):
     assert bl.daftar[0]["message"] == "Saldo BCA Rp 100 tidak cukup untuk Rp 500." and bl.peringatan == []
 
 
-def test_transfer_bank_flag_nyala_tak_diblok_hanya_peringatan(monkeypatch):
+def test_transfer_bank_flag_nyala_tetap_diblok_saldo_tidak_cukup(monkeypatch):   # putusan pemilik 9 Des: bank tetap diblok walau flag kas-minus nyala
     bl = _post(True, monkeypatch)
-    assert [b["code"] for b in bl.daftar if b["code"] == "SALDO_TIDAK_CUKUP"] == [] and [p["code"] for p in bl.peringatan] == ["SALDO_MINUS"]
+    assert [b["code"] for b in bl.daftar] == ["SALDO_TIDAK_CUKUP"] and bl.peringatan == []
 
 
 def test_keluaran_pratinjau_memuat_peringatan():
