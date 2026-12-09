@@ -1,0 +1,132 @@
+"""BUG-510 (BE4): Akui penangguhan manual. Fake conn: SQL dikenali lewat potongan teks. Sisa = nilai baris asal - pengakuan POSTED (Law 1/16), kunci advisory, jurnal seimbang."""
+import asyncio
+from datetime import date
+from decimal import Decimal as D
+from uuid import uuid4
+
+import pytest
+
+from app.services import kasbank_penangguhan as KPG
+from app.services.bayar_keluar_rencana import Blok
+from app.services.galat_berkode import GalatBerkode
+
+T = "t1"
+TX, JID, BANK, DIMUKA, BEBAN, PEND = (uuid4() for _ in range(6))
+HARI = date(2026, 12, 31)
+
+
+class _Conn:
+    def __init__(self, flag=True, tipe_tx="withdrawal", asal_sah=True, status="POSTED", diakui=0, lines=None, tipe_dimuka="ASSET", tujuan=None):
+        self.flag, self.diakui, self.sql, self.exec = flag, D(diakui), [], []
+        self.tx = {"id": TX, "journal_id": JID, "bank_coa_id": BANK, "transaction_type": tipe_tx, "asal_sah": asal_sah, "status": status}
+        self.lines = lines if lines is not None else ([{"account_id": DIMUKA, "debit": D(1200000), "credit": D(0)}, {"account_id": BANK, "debit": D(0), "credit": D(1200000)}]
+                                                      if tipe_tx != "deposit" else
+                                                      [{"account_id": BANK, "debit": D(1200000), "credit": D(0)}, {"account_id": DIMUKA, "debit": D(0), "credit": D(1200000)}])
+        self.tipe_dimuka = tipe_dimuka
+        self.tujuan = tujuan if tujuan is not None else {"id": BEBAN if tipe_tx != "deposit" else PEND, "account_type": "EXPENSE" if tipe_tx != "deposit" else "REVENUE", "is_header": False}
+
+    async def fetchval(self, sql, *a):
+        self.sql.append((sql, a))
+        if "tenant_features" in sql:
+            return self.flag
+        if "SUM(jl.credit - jl.debit)" in sql:
+            return self.diakui if self.tx["transaction_type"] != "deposit" else -self.diakui
+        if "COUNT(*)" in sql:
+            return 0
+        return None
+
+    async def fetchrow(self, sql, *a):
+        if "FROM bank_transactions bt" in sql:
+            return self.tx
+        if "FROM journal_entries" in sql:
+            return {"id": JID, "journal_number": "JV-1", "reversed_by_id": None}
+        if "chart_of_accounts" in sql:
+            return {"id": DIMUKA, "account_type": self.tipe_dimuka} if a[0] == DIMUKA else self.tujuan
+        if "fiscal_periods" in sql:
+            return None
+        return None
+
+    async def fetch(self, sql, *a):
+        return self.lines
+
+    async def execute(self, sql, *a):
+        self.exec.append((sql, a))
+
+
+def _body(**k):
+    d = dict(akun_pengakuan_id=str(BEBAN), jumlah=D(100000), tanggal=HARI)
+    d.update(k)
+    return KPG.AkuiPenangguhanRequest(**d)
+
+
+def _r(conn, body=None, pratinjau=True):
+    bl = Blok(pratinjau)
+    return asyncio.run(KPG.rencana_akui(conn, T, TX, body or _body(), bl)), bl
+
+
+def _kode(bl):
+    return [b["code"] for b in bl.daftar]
+
+
+def test_flag_mati_ditolak_tanpa_menyentuh_mutasi():
+    _, bl = _r(_Conn(flag=False))
+    assert _kode(bl) == ["FITUR_PENANGGUHAN_MATI"]
+
+
+def test_keluar_beban_dr_beban_cr_dimuka_seimbang_sisa_dari_jurnal():
+    r, bl = _r(_Conn(diakui=300000))
+    assert not bl.daftar and r["sisa"] == D(900000)
+    assert r["baris"][0][:3] == (BEBAN, D(100000), D(0)) and r["baris"][1][:3] == (DIMUKA, D(0), D(100000))
+    assert sum(b[1] for b in r["baris"]) == sum(b[2] for b in r["baris"])
+
+
+def test_masuk_pendapatan_dr_dimuka_cr_pendapatan():
+    r, bl = _r(_Conn(tipe_tx="deposit", diakui=0), _body(akun_pengakuan_id=str(PEND)))
+    assert not bl.daftar and r["baris"][0][:3] == (DIMUKA, D(100000), D(0)) and r["baris"][1][:3] == (PEND, D(0), D(100000))
+
+
+@pytest.mark.parametrize("diakui,jumlah,ok", [(1100000, 100000, True), (1100000, 100001, False), (0, 1200000, True), (0, 1200001, False)])
+def test_batas_sisa(diakui, jumlah, ok):
+    _, bl = _r(_Conn(diakui=diakui), _body(jumlah=D(jumlah)))
+    assert (not bl.daftar) is ok and (ok or _kode(bl) == ["SISA_TANGGUHAN_KURANG"])
+
+
+def test_penjaga_asal_dan_akun():
+    assert _kode(_r(_Conn(asal_sah=False))[1]) == ["BUKAN_MUTASI_MANUAL"]
+    assert _kode(_r(_Conn(status="VOIDED"))[1]) == ["MUTASI_SUDAH_DIBATALKAN"]
+    assert _kode(_r(_Conn(tipe_dimuka="EXPENSE"))[1]) == ["AKUN_BUKAN_PENANGGUHAN"]
+    assert _kode(_r(_Conn(tujuan={"id": BEBAN, "account_type": "ASSET", "is_header": False}))[1]) == ["AKUN_PENGAKUAN_SALAH_JENIS"]
+    assert _kode(_r(_Conn(tujuan={"id": BEBAN, "account_type": "EXPENSE", "is_header": True}))[1]) == ["AKUN_PENGAKUAN_SALAH_JENIS"]
+    multi = [{"account_id": DIMUKA, "debit": D(600000), "credit": D(0)}, {"account_id": uuid4(), "debit": D(600000), "credit": D(0)}, {"account_id": BANK, "debit": D(0), "credit": D(1200000)}]
+    assert _kode(_r(_Conn(lines=multi))[1]) == ["AKUN_DIMUKA_TIDAK_TUNGGAL"]
+
+
+def test_tulis_blok_pertama_dilempar():
+    with pytest.raises(GalatBerkode):
+        _r(_Conn(diakui=1200000), pratinjau=False)
+
+
+def test_kueri_sisa_saring_tenant_sumber_dan_hanya_posted():
+    c = _Conn()
+    _r(c)
+    sql = next(s for s, _ in c.sql if "SUM(jl.credit - jl.debit)" in s)
+    assert "e.tenant_id = $1" in sql and "e.source_type = $2" in sql and "e.source_id = $3" in sql and "e.status = 'POSTED'" in sql and "jl.account_id = $4" in sql
+
+
+def test_kunci_advisory_per_mutasi():
+    c = _Conn()
+    asyncio.run(KPG.kunci_akui(c, TX))
+    assert "pg_advisory_xact_lock" in c.exec[0][0] and c.exec[0][1] == (f"BANK_TX_AKUI:{TX}",)
+
+
+def test_tulis_jurnal_pengakuan_seimbang_posted_sumber_benar():
+    c = _Conn(diakui=300000)
+    r, bl = _r(c, pratinjau=True)
+    c.exec.clear()
+    ctx = {"tenant_id": T, "user_id": str(uuid4())}
+    w = asyncio.run(KPG.tulis_akui(c, ctx, TX, _body(), r))
+    kepala = next(a for s, a in c.exec if "INSERT INTO journal_entries" in s)
+    assert KPG.SUMBER in kepala and TX in kepala and "KASBANK_AKUI" == KPG.SUMBER
+    baris = [a for s, a in c.exec if "INSERT INTO journal_lines" in s]
+    assert len(baris) == 2 and sum(b[4] for b in baris) == sum(b[5] for b in baris) == D(100000)
+    assert any("status = 'POSTED'" in s for s, _ in c.exec) and w["sisa_sesudah"] == D(800000)

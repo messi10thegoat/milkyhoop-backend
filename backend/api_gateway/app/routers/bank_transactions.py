@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from ..schemas.kasbank_v2 import VoidTransactionRequest
 from ..services import kasbank_daftar as KD
 from ..services import kasbank_riwayat as KRW
+from ..services import kasbank_penangguhan as KPG
 from ..services import kasbank_tulis as KT
 from ..services import teks_galat as tg
 from ..services.bayar_keluar_rencana import Blok
@@ -170,3 +171,28 @@ async def preview_void_bank_transaction(request: Request, transaction_id: UUID, 
     tid = ctx["tenant_id"]
     return await KT.pratinjau(await get_pool(), tid, lambda c: KT.rencana_void_manual(c, tid, transaction_id, body.reason, Blok(True)),
                               body.model_dump(mode="json"))
+
+
+@router.post("/{transaction_id}/akui-penangguhan/preview")
+async def preview_akui_penangguhan(request: Request, transaction_id: UUID, body: KPG.AkuiPenangguhanRequest):
+    """BUG-510: pratinjau Akui penangguhan -- penentu SAMA dengan POST /{id}/akui-penangguhan (KPG.rencana_akui), READ ONLY."""
+    ctx = get_user_context(request)
+    tid = ctx["tenant_id"]
+    return await KT.pratinjau(await get_pool(), tid, lambda c: KPG.rencana_akui(c, tid, transaction_id, body, Blok(True)), body.model_dump(mode="json"))
+
+
+@router.post("/{transaction_id}/akui-penangguhan")
+async def akui_penangguhan(request: Request, transaction_id: UUID, body: KPG.AkuiPenangguhanRequest):
+    """BUG-510: Akui sebagian/seluruh penangguhan beban (keluar) / pendapatan (masuk) -> jurnal pengakuan POSTED. Law 13: kunci advisory per mutasi asal
+    PERTAMA, cek sisa di dalam transaksi yang sama (dua Akui serentak tak bisa melebihi sisa). Flag kasbank_penangguhan_v1 MATI -> 400 FITUR_PENANGGUHAN_MATI."""
+    ctx = get_user_context(request)
+    if not ctx["user_id"]:
+        raise HTTPException(status_code=401, detail="ID pengguna wajib ada.")
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await KPG.kunci_akui(conn, transaction_id)
+            r = await KPG.rencana_akui(conn, ctx["tenant_id"], transaction_id, body, Blok(False), kunci=True)
+            w = await KPG.tulis_akui(conn, ctx, transaction_id, body, r)
+    return {"success": True, "message": "Penangguhan diakui", "data": {"journal_id": str(w["journal_id"]), "journal_number": w["journal_number"],
+                                                                      "sisa_tangguhan": str(w["sisa_sesudah"])}}

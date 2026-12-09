@@ -435,6 +435,9 @@ async def rencana_void_manual(conn, tid: str, tx_id, alasan, bl: Blok, kunci: bo
     await periode_terbuka(conn, tid, hari_ini, bl)
     if je["reversed_by_id"]:
         bl.galat("JURNAL_SUDAH_DIBALIK", 409, "Jurnal mutasi ini sudah dibalik.")
+    from . import kasbank_penangguhan as KPG  # BUG-510: mutasi yang sudah diakui sebagian tak boleh di-void (jurnal pengakuan jadi yatim); tanpa pengakuan = tak ada efek
+    if await KPG.ada_pengakuan(conn, tid, tx_id):
+        bl.galat("PENANGGUHAN_SUDAH_DIAKUI", 400, "Mutasi ini sudah punya pengakuan penangguhan. Batalkan pengakuannya dulu.")
     lines = await conn.fetch("SELECT * FROM journal_lines WHERE journal_id = $1 ORDER BY line_number", je["id"])
     if not lines:
         bl.galat("JURNAL_TANPA_BARIS", 500, "Baris jurnal mutasi ini tidak ditemukan.")
