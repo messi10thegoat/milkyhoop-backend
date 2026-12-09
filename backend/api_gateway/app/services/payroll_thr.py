@@ -74,3 +74,31 @@ async def slip(conn, tid: str, jenis: str, employee: dict, upah_tetap, nominal_k
                                       "component_category": "pph21", "amount": float(pph), "is_taxable": False, "sort_order": 110})
     out.update(gross=float(nominal), total_deductions=float(potong), net=float(nominal - potong))
     return out
+
+
+# ---------------------------------------------------------------- pagar urutan terbit
+# Run lain (salah satunya THR/bonus) di bulan yang sama dengan karyawan yang sama TERBIT SESUDAH run ini dihitung -> PPh run ini basi.
+SQL_BASI = """SELECT o.payroll_number FROM payroll_runs r
+JOIN payroll_runs o ON o.tenant_id = r.tenant_id AND o.id <> r.id AND o.status = 'posted'
+     AND (o.run_type <> 'regular' OR r.run_type <> 'regular')
+     AND date_trunc('month', o.period_start) = date_trunc('month', r.period_start)
+WHERE r.tenant_id = $1 AND r.id = $2
+  AND o.posted_at > (SELECT min(s.created_at) FROM payroll_slip_lines s WHERE s.payroll_id = r.id AND s.tenant_id = r.tenant_id)
+  AND EXISTS (SELECT 1 FROM payroll_run_employees x JOIN payroll_run_employees y ON y.employee_id = x.employee_id
+              WHERE x.payroll_id = r.id AND y.payroll_id = o.id)
+ORDER BY o.posted_at DESC LIMIT 1"""
+SQL_KUNCI_BULAN = ("SELECT pg_advisory_xact_lock(hashtext('PAYROLL_BULAN:' || tenant_id || ':' || to_char(period_start, 'YYYY-MM'))) "
+                   "FROM payroll_runs WHERE tenant_id = $1 AND id = $2")
+
+
+async def run_pendahulu(conn, tid: str, run_id):
+    """Nomor run yang membuat hitungan ini basi, atau None."""
+    return await conn.fetchval(SQL_BASI, tid, run_id)
+
+
+async def tolak_bila_basi(conn, tid: str, run_id) -> None:
+    nomor = await run_pendahulu(conn, tid, run_id)
+    if nomor:
+        from .galat_berkode import GalatBerkode
+        raise GalatBerkode(409, "GAJI_HITUNG_ULANG", f"Penggajian {nomor} terbit sesudah penggajian ini dihitung, sehingga PPh 21-nya berubah. "
+                                                     "Kembalikan ke draf (Tolak), Hitung ulang, lalu ajukan lagi.")
