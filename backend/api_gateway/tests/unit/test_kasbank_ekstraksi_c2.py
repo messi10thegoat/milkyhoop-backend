@@ -123,6 +123,10 @@ class _KV:
             return {"id": REK, "account_name": "BCA UJI", "account_type": "bank", "coa_id": COA_BANK, "is_active": True, "saldo": D(1000000)}
         raise AssertionError("fetchrow SQL tak dikenal: " + s[:80])
 
+    async def fetchval(self, sql, *a):    # BUG-510 (BE4): penjaga "mutasi sudah diakui penangguhannya" -- tanpa jurnal KASBANK_AKUI = False (perilaku void lama utuh)
+        assert "source_type = $2" in sql and a[1] == "KASBANK_AKUI", sql[:80]
+        return False
+
     async def fetch(self, sql, *a):
         return [{"account_id": LAWAN, "debit": D(500000), "credit": D(0), "memo": "m", "line_number": 1}, {"account_id": COA_BANK, "debit": D(0), "credit": D(500000), "memo": "m", "line_number": 2}]
 

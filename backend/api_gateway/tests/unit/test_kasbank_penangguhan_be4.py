@@ -16,13 +16,13 @@ HARI = date(2026, 12, 31)
 
 
 class _Conn:
-    def __init__(self, flag=True, tipe_tx="withdrawal", asal_sah=True, status="POSTED", diakui=0, lines=None, tipe_dimuka="ASSET", tujuan=None):
+    def __init__(self, flag=True, tipe_tx="withdrawal", asal_sah=True, status="POSTED", diakui=0, lines=None, tipe_dimuka=None, tujuan=None):
         self.flag, self.diakui, self.sql, self.exec = flag, D(diakui), [], []
         self.tx = {"id": TX, "journal_id": JID, "bank_coa_id": BANK, "transaction_type": tipe_tx, "asal_sah": asal_sah, "status": status}
         self.lines = lines if lines is not None else ([{"account_id": DIMUKA, "debit": D(1200000), "credit": D(0)}, {"account_id": BANK, "debit": D(0), "credit": D(1200000)}]
                                                       if tipe_tx != "deposit" else
                                                       [{"account_id": BANK, "debit": D(1200000), "credit": D(0)}, {"account_id": DIMUKA, "debit": D(0), "credit": D(1200000)}])
-        self.tipe_dimuka = tipe_dimuka
+        self.tipe_dimuka = tipe_dimuka or ("ASSET" if tipe_tx != "deposit" else "LIABILITY")
         self.tujuan = tujuan if tujuan is not None else {"id": BEBAN if tipe_tx != "deposit" else PEND, "account_type": "EXPENSE" if tipe_tx != "deposit" else "REVENUE", "is_header": False}
 
     async def fetchval(self, sql, *a):
