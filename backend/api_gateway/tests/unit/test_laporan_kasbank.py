@@ -1,0 +1,139 @@
+"""Laporan Kas & Bank T1 (flag laporan_kasbank_v1): bentuk respons + kontrol total == GL, tanpa DB (fungsi murni)."""
+import asyncio
+import inspect
+from datetime import date
+from decimal import Decimal as D
+from uuid import uuid4
+
+import pytest
+
+from app.routers import laporan_kasbank as R
+from app.services import laporan_kasbank as LK
+from app.services.galat_berkode import GalatBerkode
+
+BCA, KAS, LAWAN_JUAL, LAWAN_BIAYA, LAWAN_BIAYA2 = (uuid4() for _ in range(5))
+
+
+def rek(coa, nama, jenis):
+    return {"id": uuid4(), "account_name": nama, "account_number": None, "bank_name": None, "account_type": jenis, "currency": "IDR", "is_active": True, "coa_id": coa, "account_code": "1-1"}
+
+
+REK = [rek(BCA, "BCA", "bank"), rek(KAS, "Kas", "cash")]
+
+
+def baris(jid, tgl, akun, d, k, no="J1"):
+    return {"line_id": uuid4(), "account_id": akun, "debit": D(d), "credit": D(k), "memo": None, "line_number": 1, "journal_id": jid, "journal_number": no,
+            "journal_date": tgl, "description": "uji", "source_type": "MANUAL", "created_at": None}
+
+
+def lawan(jid, akun, d, k, kode, nama, kb=False):
+    return {"journal_id": jid, "account_id": akun, "debit": D(d), "credit": D(k), "account_code": kode, "account_name": nama, "akun_kas_bank": kb}
+
+
+J1, J2, J3, J4 = (uuid4() for _ in range(4))
+BARIS = [baris(J1, date(2026, 12, 2), BCA, 1000000, 0, "J1"), baris(J2, date(2026, 12, 3), BCA, 0, 300000, "J2"),
+         baris(J3, date(2026, 12, 5), KAS, 0, 50000, "J3"), baris(J4, date(2026, 12, 6), BCA, 0, 200000, "J4"), baris(J4, date(2026, 12, 6), KAS, 200000, 0, "J4")]
+LAWAN = [lawan(J1, LAWAN_JUAL, 0, 1000000, "4-1", "Penjualan"), lawan(J2, LAWAN_BIAYA, 100000, 0, "6-1", "Listrik"), lawan(J2, LAWAN_BIAYA2, 200000, 0, "6-2", "Air"),
+         lawan(J3, LAWAN_BIAYA, 50000, 0, "6-1", "Listrik"), lawan(J4, KAS, 200000, 0, "1-1", "Kas", True), lawan(J4, BCA, 0, 200000, "1-2", "BCA", True)]
+PEC = LK.pecah_lawan(BARIS, LAWAN)
+
+
+def test_daftar_kas_total_sama_gl_dan_bentuk():
+    d = LK.daftar_kas(REK, {BCA: D(500000), KAS: D("-1000")}, date(2026, 12, 9))
+    assert set(d) == {"per_tanggal", "per_tanggal_text", "baris", "subtotal", "total", "satuan_text", "kontrol"}
+    assert d["total"]["nilai"] == 499000 and d["kontrol"]["selisih"]["nilai"] == 0
+    assert d["baris"][1]["saldo"] == {"nilai": -1000, "teks": "(1.000)"} and d["baris"][0]["jenis_text"] == "Bank"
+    assert {s["jenis"] for s in d["subtotal"]} == {"bank", "cash"}
+
+
+def test_histori_saldo_berjalan_dan_kontrol_nol():
+    h = LK.histori(LK.rek_dict(REK[0]), D(100000), [b for b in BARIS if b["account_id"] == BCA], D(600000), date(2026, 12, 1), date(2026, 12, 31), False)
+    assert [x["saldo"]["nilai"] for x in h["baris"]] == [1100000, 800000, 600000]
+    assert h["saldo_akhir"]["nilai"] == 600000 == h["kontrol"]["saldo_buku_besar"]["nilai"] and h["kontrol"]["selisih"]["nilai"] == 0
+    assert h["total_masuk"]["nilai"] == 1000000 and h["total_keluar"]["nilai"] == 500000
+    assert set(h["baris"][0]) == {"tanggal", "nomor", "uraian", "memo", "sumber", "journal_id", "masuk", "keluar", "saldo"}
+
+
+def test_histori_selisih_terlihat_bila_gl_beda_dan_tak_dihitung_bila_terpotong():
+    kw = dict(rek=LK.rek_dict(REK[0]), saldo_awal=D(0), baris_sql=BARIS[:1], dari=date(2026, 12, 1), sampai=date(2026, 12, 31))
+    assert LK.histori(saldo_gl_akhir=D(900000), terpotong=False, **kw)["kontrol"]["selisih"]["nilai"] == 100000
+    k = LK.histori(saldo_gl_akhir=D(900000), terpotong=True, **kw)["kontrol"]
+    assert k["selisih"]["nilai"] == 0 and k["dihitung"] is False
+
+
+def test_alokasi_jumlah_bagian_persis_sama_dengan_jumlah():
+    assert sum(LK._alokasi(D(100), [D(1), D(1), D(1)])) == 100
+    p = [x for x in PEC if x["baris"]["journal_id"] == J2][0]
+    assert p["arah"] == "keluar" and sum(l["jumlah"] for l in p["lawan"]) == 300000 == p["jumlah"]
+
+
+def test_ringkasan_pembayaran_silang_total_kolom_sama_mutasi_keluar():
+    r = LK.ringkasan("keluar", "akun", REK, PEC, date(2026, 12, 1), date(2026, 12, 31))
+    # BCA keluar = 300.000 (J2) + 200.000 (J4, lawan Kas); Kas keluar = 50.000 (J3)
+    assert r["total_per_rekening"][0]["nilai"] == 500000 and r["total_per_rekening"][1]["nilai"] == 50000 and r["total"]["nilai"] == 550000
+    listrik = [b for b in r["baris"] if b["nama"] == "Listrik"][0]
+    assert listrik["per_rekening"][0]["nilai"] == 100000 and listrik["per_rekening"][1]["nilai"] == 50000 and listrik["total"]["nilai"] == 150000
+    assert set(r) == {"arah", "kelompok", "dari", "sampai", "kolom", "baris", "total_per_rekening", "total", "satuan_text"}
+
+
+def test_ringkasan_penerimaan_per_bulan():
+    r = LK.ringkasan("masuk", "bulan", REK, PEC, date(2026, 12, 1), date(2026, 12, 31))
+    assert [b["nama"] for b in r["baris"]] == ["2026-12"] and r["total"]["nilai"] == 1200000      # 1.000.000 (BCA) + 200.000 (Kas, transfer dari BCA)
+
+
+def test_rincian_dan_subtotal():
+    r = LK.rincian("keluar", REK, PEC, date(2026, 12, 1), date(2026, 12, 31), False)
+    assert [k["rekening"]["nama"] for k in r["kelompok"]] == ["BCA", "Kas"] and r["kelompok"][0]["subtotal"]["nilai"] == 500000 and r["total"]["nilai"] == 550000
+    assert set(r["kelompok"][0]["baris"][0]) == {"tanggal", "nomor", "uraian", "sumber", "journal_id", "jumlah", "lawan"}
+
+
+def test_arus_kas_akun_kontrol_saldo_awal_plus_bersih_sama_saldo_akhir():
+    # bersih = +1.000.000 -300.000 -50.000 (transfer BCA->Kas: +200.000 -200.000 saling meniadakan) = +650.000 ; awal 1.000.000 -> akhir 1.650.000
+    a = LK.arus_kas_akun(PEC, D(1000000), D(1650000), date(2026, 12, 1), date(2026, 12, 31), False)
+    assert a["arus_bersih"]["nilai"] == 650000 and a["saldo_akhir"]["nilai"] == 1650000 and a["kontrol"]["selisih"]["nilai"] == 0
+    assert sum(b["bersih"]["nilai"] for b in a["baris"] if b["kas_bank"]) == 0                       # transfer internal netral
+    assert LK.arus_kas_akun(PEC, D(1000000), D(1600000), date(2026, 12, 1), date(2026, 12, 31), False)["kontrol"]["selisih"]["nilai"] == 50000
+
+
+def test_jurnal_tanpa_lawan_disebut_tanpa_lawan():
+    p = LK.pecah_lawan([baris(J1, date(2026, 12, 2), BCA, 0, 70000)], [])
+    assert p[0]["lawan"][0]["nama"] == "Tanpa lawan" and p[0]["lawan"][0]["jumlah"] == 70000
+
+
+def test_periode_bawaan_dan_terbalik():
+    assert LK.periode(None, None, date(2026, 12, 9)) == (date(2026, 12, 1), date(2026, 12, 9))
+    with pytest.raises(GalatBerkode) as e:
+        LK.periode(date(2026, 12, 9), date(2026, 12, 1), date(2026, 12, 9))
+    assert (e.value.status_code, e.value.code) == (422, "PERIODE_TERBALIK")
+
+
+class _C:
+    def __init__(self, flag):
+        self.flag = flag
+
+    async def fetchval(self, sql, *a):
+        assert sql == LK.SQL_FLAG and a == ("t1", LK.FLAG)
+        return self.flag
+
+
+def test_flag_mati_404_berkode():
+    with pytest.raises(GalatBerkode) as e:
+        asyncio.run(LK.wajib_aktif(_C(False), "t1"))
+    assert (e.value.status_code, e.value.code) == (404, "FITUR_BELUM_AKTIF")
+    asyncio.run(LK.wajib_aktif(_C(True), "t1"))
+
+
+def test_semua_rute_cek_flag_dulu_dan_sql_aman():
+    for fn in (R.daftar_kas, R.histori_bank, R._pecahan):
+        src = inspect.getsource(fn)
+        assert src.index("LK.wajib_aktif(") < src.index("conn.fetch"), fn.__name__
+    for q in (LK.SQL_SALDO, LK.SQL_BARIS):
+        assert "is_effective_journal(je.id)" in q and "je.tenant_id = $1" in q
+    assert "journal_date < $3" in LK.SQL_SALDO_SEBELUM and "journal_date <= $3" in LK.SQL_SALDO
+    assert "b.tenant_id = $1" in LK.SQL_LAWAN
+    assert "current_balance" not in inspect.getsource(LK) + inspect.getsource(R)           # Law 16: bukan cache saldo
+
+
+def test_rute_terdaftar_get_saja_di_bawah_api_reports():
+    paths = {(r.path, tuple(sorted(r.methods))) for r in R.router.routes}
+    assert paths == {(f"/kasbank/{n}", ("GET",)) for n in ("daftar-kas", "histori-bank", "ringkasan-penerimaan", "ringkasan-pembayaran", "rincian-penerimaan", "rincian-pembayaran", "arus-kas-akun")}

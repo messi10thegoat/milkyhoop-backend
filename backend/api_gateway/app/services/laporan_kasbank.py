@@ -1,0 +1,213 @@
+"""Laporan Kas & Bank (Tahap 1, flag gelap laporan_kasbank_v1). BACA saja; angka = jurnal efektif (is_effective_journal) pada akun CoA rekening
+(Iron Law 1/16/29), tanpa SUM wrapper/cache. Tiap laporan memuat `kontrol` = saldo buku besar vs total laporan (selisih harus 0).
+Bentuk respons dikunci tests/unit/test_laporan_kasbank.py; FE membaca *_text (teks layar) + angka mentah int."""
+from datetime import date
+from decimal import Decimal
+
+from . import teks_galat as tg
+from .galat_berkode import GalatBerkode
+
+FLAG = "laporan_kasbank_v1"
+SQL_FLAG = "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)"
+MAKS_BARIS = 5000
+JENIS = ("bank", "cash", "petty_cash", "e_wallet", "credit_card")
+JENIS_TEKS = {"cash": "Kas", "petty_cash": "Kas kecil", "bank": "Bank", "e_wallet": "Dompet digital", "credit_card": "Kartu kredit"}
+
+SQL_HARI_INI = """SELECT (now() AT TIME ZONE COALESCE((SELECT timezone FROM "Tenant" WHERE id = $1), 'Asia/Jakarta'))::date"""
+
+SQL_REKENING = """SELECT ba.id, ba.account_name, ba.account_number, ba.bank_name, ba.account_type, ba.currency, ba.is_active, ba.coa_id,
+       coa.account_code
+FROM bank_accounts ba LEFT JOIN chart_of_accounts coa ON coa.id = ba.coa_id
+WHERE ba.tenant_id = $1 AND ($2::uuid IS NULL OR ba.id = $2) AND ($3::text IS NULL OR ba.account_type = $3)
+  AND (ba.is_active OR $4::boolean)
+ORDER BY ba.account_type, ba.account_name"""
+
+# saldo per akun CoA pada tanggal $3 (inklusif); $2 = daftar coa_id. Jurnal efektif saja.
+SQL_SALDO = """SELECT jl.account_id, COALESCE(SUM(jl.debit - jl.credit), 0) AS saldo
+FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id
+WHERE je.tenant_id = $1 AND jl.account_id = ANY($2::uuid[]) AND is_effective_journal(je.id)
+  AND ($3::date IS NULL OR je.journal_date <= $3::date)
+GROUP BY jl.account_id"""
+
+# saldo SEBELUM tanggal $3 (eksklusif)
+SQL_SALDO_SEBELUM = SQL_SALDO.replace("je.journal_date <= $3::date", "je.journal_date < $3::date")
+
+# baris jurnal pada akun kas/bank dalam rentang ($3..$4 inklusif)
+SQL_BARIS = """SELECT jl.id AS line_id, jl.account_id, jl.debit, jl.credit, jl.memo, jl.line_number, je.id AS journal_id, je.journal_number, je.journal_date,
+       je.description, je.source_type, je.created_at
+FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id
+WHERE je.tenant_id = $1 AND jl.account_id = ANY($2::uuid[]) AND is_effective_journal(je.id)
+  AND je.journal_date >= $3::date AND je.journal_date <= $4::date
+ORDER BY je.journal_date, je.created_at, je.journal_number, jl.line_number
+LIMIT $5"""
+
+# lawan: baris lain pada jurnal yang sama (akun beda dari baris kas/bank yang dirujuk)
+SQL_LAWAN = """SELECT jl.journal_id, jl.account_id, jl.debit, jl.credit, coa.account_code, coa.account_name,
+       EXISTS (SELECT 1 FROM bank_accounts b WHERE b.tenant_id = $1 AND b.coa_id = jl.account_id) AS akun_kas_bank
+FROM journal_lines jl JOIN chart_of_accounts coa ON coa.id = jl.account_id
+WHERE jl.journal_id = ANY($2::uuid[])
+ORDER BY jl.journal_id, jl.line_number"""
+
+
+def int_atau(x):
+    d = Decimal(str(x or 0))
+    return int(d) if d == d.to_integral_value() else float(d)
+
+
+def U(x):
+    """Sel uang: angka mentah + teks layar (dipakai FE & ekspor)."""
+    return {"nilai": int_atau(x), "teks": tg.angka_laporan(Decimal(str(x or 0)), 0)}
+
+
+async def aktif(conn, tenant_id) -> bool:
+    return bool(await conn.fetchval(SQL_FLAG, tenant_id, FLAG))
+
+
+async def wajib_aktif(conn, tenant_id) -> None:
+    if not await aktif(conn, tenant_id):
+        raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Laporan ini belum tersedia untuk usaha Anda.")
+
+
+def periode(dari, sampai, hari_ini: date) -> tuple:
+    """Bawaan: awal bulan ini s.d. hari ini. dari > sampai = galat 422."""
+    sampai = sampai or hari_ini
+    dari = dari or sampai.replace(day=1)
+    if dari > sampai:
+        raise GalatBerkode(422, "PERIODE_TERBALIK", "Tanggal awal tidak boleh sesudah tanggal akhir.", field="dari")
+    return dari, sampai
+
+
+def rek_dict(r) -> dict:
+    return {"id": str(r["id"]), "nama": r["account_name"], "nomor": r["account_number"], "bank": r["bank_name"], "jenis": r["account_type"],
+            "jenis_text": JENIS_TEKS.get(r["account_type"], r["account_type"]), "mata_uang": (r["currency"] or "IDR").strip(), "aktif": bool(r["is_active"]),
+            "kode_akun": r["account_code"]}
+
+
+def daftar_kas(rekening: list, saldo: dict, per_tanggal: date) -> dict:
+    """rekening = baris SQL_REKENING; saldo = {coa_id: Decimal}. Dikelompokkan per jenis; total = jumlah saldo (bank ber-minus ikut)."""
+    baris, per_jenis = [], {}
+    for r in rekening:
+        s = Decimal(str(saldo.get(r["coa_id"], 0)))
+        baris.append({**rek_dict(r), "saldo": U(s)})
+        per_jenis[r["account_type"]] = per_jenis.get(r["account_type"], Decimal(0)) + s
+    total = sum(per_jenis.values(), Decimal(0))
+    return {"per_tanggal": str(per_tanggal), "per_tanggal_text": tg.tanggal_panjang(per_tanggal),
+            "baris": baris, "subtotal": [{"jenis": j, "jenis_text": JENIS_TEKS.get(j, j), "saldo": U(v)} for j, v in per_jenis.items()],
+            "total": U(total), "satuan_text": "Rupiah", "kontrol": {"saldo_buku_besar": U(total), "selisih": U(0)}}
+
+
+def histori(rek: dict, saldo_awal: Decimal, baris_sql: list, saldo_gl_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:
+    """Saldo awal + mutasi urut tanggal; saldo berjalan per baris. Kontrol: saldo akhir laporan vs saldo GL pada `sampai` (hanya bila tak terpotong)."""
+    sal, masuk, keluar, out = Decimal(str(saldo_awal)), Decimal(0), Decimal(0), []
+    for b in baris_sql:
+        d, k = Decimal(str(b["debit"])), Decimal(str(b["credit"]))
+        sal += d - k
+        masuk += d
+        keluar += k
+        out.append({"tanggal": str(b["journal_date"]), "nomor": b["journal_number"], "uraian": b["description"], "memo": b["memo"], "sumber": b["source_type"],
+                    "journal_id": str(b["journal_id"]), "masuk": U(d), "keluar": U(k), "saldo": U(sal)})
+    selisih = Decimal(0) if terpotong else sal - Decimal(str(saldo_gl_akhir))
+    return {"rekening": rek, "dari": str(dari), "sampai": str(sampai), "saldo_awal": U(saldo_awal), "baris": out, "total_masuk": U(masuk), "total_keluar": U(keluar),
+            "saldo_akhir": U(sal), "terpotong": terpotong, "maks_baris": MAKS_BARIS, "satuan_text": "Rupiah",
+            "kontrol": {"saldo_buku_besar": U(saldo_gl_akhir), "selisih": U(selisih), "dihitung": not terpotong}}
+
+
+def _alokasi(jumlah: Decimal, bobot: list) -> list:
+    """Bagi `jumlah` ke bobot proporsional; sisa pembulatan (satuan rupiah) ke bobot terbesar -> jumlah bagian == jumlah persis."""
+    tot = sum(bobot, Decimal(0))
+    if tot == 0:
+        return [Decimal(0)] * len(bobot)
+    bag = [(jumlah * w / tot).quantize(Decimal(1)) for w in bobot]
+    sisa = jumlah - sum(bag, Decimal(0))
+    if sisa:
+        bag[max(range(len(bobot)), key=lambda i: abs(bobot[i]))] += sisa
+    return bag
+
+
+def pecah_lawan(baris_sql: list, lawan_sql: list) -> list:
+    """Satu entri per baris kas/bank: arah ('masuk'|'keluar'), jumlah, dan alokasi per akun lawan (jumlah alokasi == jumlah).
+    Lawan = baris lain jurnal itu pada akun BEDA. Tanpa lawan (jurnal hanya akun kas itu sendiri) -> 'Tanpa lawan'."""
+    per_jurnal = {}
+    for l in lawan_sql:
+        per_jurnal.setdefault(l["journal_id"], []).append(l)
+    hasil = []
+    for b in baris_sql:
+        d, k = Decimal(str(b["debit"])), Decimal(str(b["credit"]))
+        masuk = d > 0
+        jml = d if masuk else k
+        ls = [l for l in per_jurnal.get(b["journal_id"], []) if l["account_id"] != b["account_id"]]
+        # nilai lawan searah pelunasan: masuk -> kredit-debit; keluar -> debit-kredit
+        net = [(Decimal(str(l["credit"])) - Decimal(str(l["debit"]))) if masuk else (Decimal(str(l["debit"])) - Decimal(str(l["credit"]))) for l in ls]
+        aman = [(l, n) for l, n in zip(ls, net) if n > 0]
+        if aman:
+            bag = _alokasi(jml, [n for _, n in aman])
+            lw = [{"akun_id": str(l["account_id"]), "kode": l["account_code"], "nama": l["account_name"], "kas_bank": bool(l["akun_kas_bank"]), "jumlah": a}
+                  for (l, _), a in zip(aman, bag) if a != 0]
+        else:
+            lw = [{"akun_id": None, "kode": None, "nama": "Tanpa lawan", "kas_bank": False, "jumlah": jml}]
+        hasil.append({"baris": b, "arah": "masuk" if masuk else "keluar", "jumlah": jml, "lawan": lw})
+    return hasil
+
+
+def _kunci_kolom(b, kelompok: str):
+    return (str(b["journal_date"])[:7]) if kelompok == "bulan" else None
+
+
+def ringkasan(arah: str, kelompok: str, rekening: list, pecahan: list, dari: date, sampai: date) -> dict:
+    """Tabel silang: baris = akun lawan (kelompok=akun) atau bulan (kelompok=bulan); kolom = rekening. arah = 'masuk' (Penerimaan) | 'keluar' (Pembayaran).
+    Total per kolom == jumlah mutasi sisi itu pada akun CoA rekening (kontrol vs GL)."""
+    kol = [rek_dict(r) for r in rekening]
+    idx = {str(r["coa_id"]): i for i, r in enumerate(rekening)}
+    sel, label = {}, {}
+    for p in pecahan:
+        if p["arah"] != arah:
+            continue
+        j = idx[str(p["baris"]["account_id"])]
+        for lw in p["lawan"]:
+            kunci = _kunci_kolom(p["baris"], kelompok) if kelompok == "bulan" else (lw["kode"] or "~", lw["nama"])
+            label.setdefault(kunci, {"kode": None if kelompok == "bulan" else lw["kode"], "nama": kunci if kelompok == "bulan" else lw["nama"], "kas_bank": lw["kas_bank"]})
+            sel.setdefault(kunci, [Decimal(0)] * len(kol))[j] += lw["jumlah"]
+    baris = [{**label[k], "per_rekening": [U(v) for v in vs], "total": U(sum(vs, Decimal(0)))} for k, vs in sorted(sel.items(), key=lambda kv: str(kv[0]))]
+    tot_kol = [sum((vs[j] for vs in sel.values()), Decimal(0)) for j in range(len(kol))]
+    return {"arah": arah, "kelompok": kelompok, "dari": str(dari), "sampai": str(sampai), "kolom": kol, "baris": baris,
+            "total_per_rekening": [U(v) for v in tot_kol], "total": U(sum(tot_kol, Decimal(0))), "satuan_text": "Rupiah"}
+
+
+def rincian(arah: str, rekening: list, pecahan: list, dari: date, sampai: date, terpotong: bool) -> dict:
+    """Rincian Penerimaan/Pembayaran per Bank: satu baris per jurnal-baris kas/bank, dikelompokkan per rekening, lawan disebut."""
+    idx = {str(r["coa_id"]): r for r in rekening}
+    per = {}
+    for p in pecahan:
+        if p["arah"] != arah:
+            continue
+        b = p["baris"]
+        per.setdefault(str(b["account_id"]), []).append({"tanggal": str(b["journal_date"]), "nomor": b["journal_number"], "uraian": b["description"], "sumber": b["source_type"],
+                                                       "journal_id": str(b["journal_id"]), "jumlah": U(p["jumlah"]),
+                                                       "lawan": [{"kode": l["kode"], "nama": l["nama"], "jumlah": U(l["jumlah"])} for l in p["lawan"]]})
+    kel = []
+    for coa, r in idx.items():
+        bs = per.get(coa)
+        if not bs:
+            continue
+        kel.append({"rekening": rek_dict(r), "baris": bs, "subtotal": U(sum((Decimal(str(x["jumlah"]["nilai"])) for x in bs), Decimal(0)))})
+    total = sum((Decimal(str(k["subtotal"]["nilai"])) for k in kel), Decimal(0))
+    return {"arah": arah, "dari": str(dari), "sampai": str(sampai), "kelompok": kel, "total": U(total), "terpotong": terpotong, "maks_baris": MAKS_BARIS, "satuan_text": "Rupiah"}
+
+
+def arus_kas_akun(pecahan: list, saldo_awal: Decimal, saldo_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:
+    """Arus Kas per Akun: per akun lawan -> masuk, keluar, bersih. Transfer antar kas/bank dipisah (kas_bank=True) dan tidak masuk total bersih
+    bila kedua sisi ada di cakupan (saling meniadakan). Kontrol: saldo awal + bersih == saldo akhir GL."""
+    per = {}
+    for p in pecahan:
+        for lw in p["lawan"]:
+            e = per.setdefault((lw["kode"] or "~", lw["nama"]), {"kode": lw["kode"], "nama": lw["nama"], "kas_bank": lw["kas_bank"], "masuk": Decimal(0), "keluar": Decimal(0)})
+            e["masuk" if p["arah"] == "masuk" else "keluar"] += lw["jumlah"]
+    baris = [{"kode": e["kode"], "nama": e["nama"], "kas_bank": e["kas_bank"], "masuk": U(e["masuk"]), "keluar": U(e["keluar"]), "bersih": U(e["masuk"] - e["keluar"])}
+             for _, e in sorted(per.items(), key=lambda kv: str(kv[0]))]
+    masuk = sum((e["masuk"] for e in per.values()), Decimal(0))
+    keluar = sum((e["keluar"] for e in per.values()), Decimal(0))
+    bersih = masuk - keluar
+    selisih = Decimal(0) if terpotong else Decimal(str(saldo_awal)) + bersih - Decimal(str(saldo_akhir))
+    return {"dari": str(dari), "sampai": str(sampai), "saldo_awal": U(saldo_awal), "baris": baris, "total_masuk": U(masuk), "total_keluar": U(keluar), "arus_bersih": U(bersih),
+            "saldo_akhir": U(Decimal(str(saldo_awal)) + bersih), "terpotong": terpotong, "satuan_text": "Rupiah",
+            "kontrol": {"saldo_buku_besar": U(saldo_akhir), "selisih": U(selisih), "dihitung": not terpotong}}

@@ -137,6 +137,7 @@ from .routers import tables
 # Expenses module
 from .routers import expenses
 from .routers import kasbank
+from .routers import laporan_kasbank
 from .routers import expense_extended
 from .routers import payroll_runs as payroll
 from .routers import payroll_payments
@@ -710,6 +711,7 @@ app.include_router(customer_categories.router, prefix="/api/customer-categories"
 app.include_router(bulk_price_lists.router, prefix="/api/price-lists", tags=["price-lists"])
 
 # SAK EMKM Financial Reports router
+app.include_router(laporan_kasbank.router, prefix="/api/reports", tags=["reports-kasbank"])  # Laporan Kas & Bank T1 (flag gelap laporan_kasbank_v1)
 app.include_router(reports.router, prefix="/api/reports", tags=["reports"])
 app.include_router(accounting_settings.router, prefix="/api", tags=["settings"])
 app.include_router(
