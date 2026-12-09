@@ -26,8 +26,8 @@ class _K:
         return {"id": G} if self.grup else None
 
 
-def _r(baris, ada=(), grup=None, cakupan=None, **k):
-    return asyncio.run(KI.rencana(_K(ada, **k), "t", baris, grup, cakupan))
+def _r(baris, ada=(), grup=G, cakupan=None, grup_ada=True):
+    return asyncio.run(KI.rencana(_K(ada, grup_ada), "t", baris, grup, cakupan))
 
 
 def _kode(h):
@@ -58,11 +58,11 @@ def test_ganda_di_berkas_dan_batas():
 
 
 def test_cakupan_grup_gaji():
-    assert _r([{"nama": "X"}], cakupan={str(G)})["blocks"][0]["code"] == "GRUP_GAJI_WAJIB"
+    assert _r([{"nama": "X"}], grup=None)["blocks"][0]["code"] == "GRUP_GAJI_WAJIB"
     assert _r([{"nama": "X"}], grup=uuid.uuid4(), cakupan={str(G)})["blocks"][0]["code"] == "GRUP_GAJI_WAJIB"
+    assert _r([{"nama": "X"}], grup_ada=False)["blocks"][0]["code"] == "GRUP_GAJI_TIDAK_DITEMUKAN"
     luar = [{"employee_code": "A", "name": "Rahasia", "pay_group_id": uuid.uuid4()}]
-    assert _r([{"nama": "Rahasia"}], luar, grup=G, cakupan={str(G)})["ok"]          # nama di luar cakupan tak dibocorkan
-    assert _r([{"nama": "X"}], grup=G)["ok"] and _r([{"nama": "X"}], grup=G, **{})["ok"]
+    assert _r([{"nama": "Rahasia"}], luar, cakupan={str(G)})["ok"]          # nama di luar cakupan tak dibocorkan
 
 
 def test_templat_terbaca_ulang_rekening_nol_di_depan():

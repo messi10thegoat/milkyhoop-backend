@@ -115,9 +115,9 @@ async def rencana(conn, tid: str, baris: list, pay_group_id, cakupan) -> dict:
         return gagal("TANPA_BARIS", "Tidak ada baris karyawan.")
     if len(baris) > MAKS_BARIS:
         return gagal("TERLALU_BANYAK", f"Maksimal {MAKS_BARIS} baris per impor (ada {len(baris)}).")
-    if cakupan is not None and (not pay_group_id or str(pay_group_id) not in cakupan):
+    if not pay_group_id or (cakupan is not None and str(pay_group_id) not in cakupan):      # sama dengan Buat karyawan: grup gaji wajib
         return gagal("GRUP_GAJI_WAJIB", "Pilih grup gaji yang Anda kelola untuk karyawan yang diimpor.")
-    if pay_group_id and not await conn.fetchrow(SQL_GRUP, tid, pay_group_id):
+    if not await conn.fetchrow(SQL_GRUP, tid, pay_group_id):
         return gagal("GRUP_GAJI_TIDAK_DITEMUKAN", "Grup gaji tidak ditemukan.")
     ada = await conn.fetch(SQL_ADA, tid)
     kode_ada = {_norm(r["employee_code"]) for r in ada if r["employee_code"]}
@@ -157,7 +157,7 @@ async def rencana(conn, tid: str, baris: list, pay_group_id, cakupan) -> dict:
         data = None
         if not bl:
             try:
-                data = CreateEmployeeRequest(name=nama, department=_teks(b.get("bagian")) or None, position=_teks(b.get("jabatan")) or None, ptkp_status=ptkp,
+                data = CreateEmployeeRequest(name=nama, pay_group_id=pay_group_id, department=_teks(b.get("bagian")) or None, position=_teks(b.get("jabatan")) or None, ptkp_status=ptkp,
                                              employee_type=jenis, join_date=tgl, bank_name=_teks(b.get("bank")) or None, bank_account_number=rek or None)
             except ValidationError as e:
                 medan = str(e.errors()[0]["loc"][0])
