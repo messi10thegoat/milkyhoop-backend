@@ -191,6 +191,10 @@ async def list_payroll_runs(
 
 async def _tulis_run_draf(conn, ctx, body):
     """Satu penulis run draf (dipakai Buat dan Salin periode lalu). Pemanggil memegang transaksi."""
+    if body.run_type != "regular":
+        from ..services import payroll_thr as THR
+        if (await conn.fetchval(THR.SQL_FLAG, ctx["tenant_id"], THR.FLAG)) is not True:
+            raise HTTPException(403, detail={"code": "THR_NONAKTIF", "message": "Penggajian THR/bonus belum diaktifkan untuk usaha ini."})
     # Generate payroll number
     year = body.period_start.year
     month = body.period_start.month
@@ -209,8 +213,8 @@ async def _tulis_run_draf(conn, ctx, body):
         """INSERT INTO payroll_runs (
             tenant_id, payroll_number, period_start, period_end, payment_date,
             description, status, employee_count, payment_method, bank_account_id,
-            created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $8, $9, $10)
+            created_by, run_type
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'draft', $7, $8, $9, $10, $11)
         RETURNING id""",
         ctx["tenant_id"],
         payroll_number,
@@ -222,6 +226,7 @@ async def _tulis_run_draf(conn, ctx, body):
         body.payment_method,
         body.bank_account_id,
         uid,
+        body.run_type,
     )
 
     # Persist the run roster (V283): calculate sources employees from who was
@@ -236,8 +241,8 @@ async def _tulis_run_draf(conn, ctx, body):
             emp_id,
         )
 
-    # Create initial slip lines from employee salary configs
-    for emp_id in body.employee_ids:
+    # Create initial slip lines from employee salary configs (THR/bonus: tak ada baris gaji tetap; semua lahir saat Hitung)
+    for emp_id in (body.employee_ids if body.run_type == "regular" else []):
         emp = await conn.fetchrow(
             "SELECT id, name FROM employees WHERE id = $1 AND tenant_id = $2 AND is_active = true",
             emp_id,
@@ -809,65 +814,76 @@ async def calculate_payroll(request: Request, run_id: UUID):
                 # can emit employer BPJS lines even with no earnings, so "produced no lines" is
                 # not the right test -- emptiness of the assigned config is.) This is the state
                 # all grapgrap employees are in today.
-                if not salary_config and not piece_lines:
+                jenis_run = run.get("run_type") or "regular"
+                if jenis_run != "regular":      # THR / bonus
+                    from ..services import payroll_thr as THR
+                    ketik = await conn.fetchval("SELECT SUM(amount) FROM payroll_run_inputs WHERE payroll_id = $1 AND employee_id = $2", run_id, emp_id)
+                    tetap = sum(Decimal(str(c["amount"] or 0)) for c in salary_config
+                                if components_map.get(str(c["component_id"]), {}).get("type") == "earning" and components_map.get(str(c["component_id"]), {}).get("is_fixed"))
+                    slip = await THR.slip(conn, ctx["tenant_id"], jenis_run, dict(employee), tetap, ketik, period_start, period_end, period_start.year)
+                elif not salary_config and not piece_lines:
                     empty_employees.append((str(emp_id), employee["name"]))
                     continue
 
-                # Build per-run variable inputs (V282): days_worked / overtime_hours /
-                # amount-override per component, keyed by component_id for the calc engine.
-                run_inputs = await conn.fetch(
-                    """SELECT component_id, days_worked, overtime_hours, amount
-                       FROM payroll_run_inputs
-                       WHERE payroll_id = $1 AND employee_id = $2""",
-                    run_id,
-                    emp_id,
-                )
-                variable_inputs = {
-                    str(ri["component_id"]): {
-                        "days_worked": ri["days_worked"],
-                        "overtime_hours": ri["overtime_hours"],
-                        "amount": ri["amount"],
+                if jenis_run == "regular":
+                    # Build per-run variable inputs (V282): days_worked / overtime_hours /
+                    # amount-override per component, keyed by component_id for the calc engine.
+                    run_inputs = await conn.fetch(
+                        """SELECT component_id, days_worked, overtime_hours, amount
+                           FROM payroll_run_inputs
+                           WHERE payroll_id = $1 AND employee_id = $2""",
+                        run_id,
+                        emp_id,
+                    )
+                    variable_inputs = {
+                        str(ri["component_id"]): {
+                            "days_worked": ri["days_worked"],
+                            "overtime_hours": ri["overtime_hours"],
+                            "amount": ri["amount"],
+                        }
+                        for ri in run_inputs
                     }
-                    for ri in run_inputs
-                }
 
-                # Get YTD data for December true-up
-                ytd = None
-                if period_month == 12:
-                    ytd = await get_ytd_data(
-                        conn,
-                        ctx["tenant_id"],
-                        str(emp_id),
-                        period_start.year,
-                        period_month,
-                    )
+                    # Get YTD data for December true-up
+                    ytd = None
+                    if period_month == 12:
+                        ytd = await get_ytd_data(
+                            conn,
+                            ctx["tenant_id"],
+                            str(emp_id),
+                            period_start.year,
+                            period_month,
+                        )
 
-                try:
-                    slip = await calculate_employee_slip(
-                        conn,
-                        ctx["tenant_id"],
-                        dict(employee),
-                        [dict(c) for c in salary_config],
-                        components_map,
-                        bpjs_cfg,
-                        period_start,
-                        period_end,
-                        period_month,
-                        variable_inputs,
-                        ytd,
-                        [dict(p) for p in piece_lines],
-                        ter_year=period_start.year if bg35 else None,
-                        pmk168=pmk168,
-                    )
-                except PayrollInputError as e:
-                    raise HTTPException(
-                        status_code=400,
-                        detail={
-                            "code": "PAYROLL_INPUT_MISSING",
-                            "message": str(e),
-                            "employee_id": str(emp_id),
-                        },
-                    )
+                    try:
+                        from ..services import payroll_thr as THR
+                        lain = await THR.bulan_lain(conn, ctx["tenant_id"], emp_id, period_start, ("thr", "bonus")) if pmk168 else None
+                        slip = await calculate_employee_slip(
+                            conn,
+                            ctx["tenant_id"],
+                            dict(employee),
+                            [dict(c) for c in salary_config],
+                            components_map,
+                            bpjs_cfg,
+                            period_start,
+                            period_end,
+                            period_month,
+                            variable_inputs,
+                            ytd,
+                            [dict(p) for p in piece_lines],
+                            ter_year=period_start.year if bg35 else None,
+                            pmk168=pmk168,
+                            lain_bulan=lain if lain and any(lain) else None,
+                        )
+                    except PayrollInputError as e:
+                        raise HTTPException(
+                            status_code=400,
+                            detail={
+                                "code": "PAYROLL_INPUT_MISSING",
+                                "message": str(e),
+                                "employee_id": str(emp_id),
+                            },
+                        )
 
                 # Insert slip lines
                 all_lines = (

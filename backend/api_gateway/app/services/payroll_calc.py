@@ -211,6 +211,7 @@ async def calculate_employee_slip(
     piece_lines: Optional[List[dict]] = None,
     ter_year: Optional[int] = None,
     pmk168: bool = False,
+    lain_bulan=None,
 ) -> Dict[str, Any]:
     """Calculate a single employee's payroll slip. ter_year (BG-5, flag gaji_validasi_v1): tahun TER dari periode + galat bila tabelnya kosong; None = lama (2024 tetap)."""
 
@@ -460,7 +461,11 @@ async def calculate_employee_slip(
             if ter_year is not None:
                 from .payroll_validasi import tolak_bila_ter_kosong
                 await tolak_bila_ter_kosong(conn, ter_year)
-            pph21 = await P168.pph_ter(conn, employee.get("ptkp_status", "TK0"), bruto_pajak, ter_year or 2024)
+            if lain_bulan:      # (bruto, pph) run THR/bonus TERBIT di bulan yang sama: TER atas total dikurangi yang sudah dipotong
+                from .payroll_thr import pph_bulan
+                pph21 = await pph_bulan(conn, employee.get("ptkp_status", "TK0"), bruto_pajak, lain_bulan, ter_year or 2024)
+            else:
+                pph21 = await P168.pph_ter(conn, employee.get("ptkp_status", "TK0"), bruto_pajak, ter_year or 2024)
     elif period_month <= 11:
         if ter_year is not None:
             from .payroll_validasi import tolak_bila_ter_kosong

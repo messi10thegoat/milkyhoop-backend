@@ -14,6 +14,7 @@ class CreatePayrollRequest(BaseModel):
     employee_ids: List[UUID]
     payment_method: Optional[str] = None
     bank_account_id: Optional[UUID] = None
+    run_type: str = Field("regular", pattern=r"^(regular|thr|bonus)$")
 
 
 class SalinPayrollRequest(BaseModel):
