@@ -947,3 +947,8 @@ DELETE /api/bank-accounts/{bank_account_id}/pending-transactions/{pending_id}
 POST /api/bank-accounts/{bank_account_id}/drafts
 POST /api/bank-accounts/{bank_account_id}/drafts/{draft_id}/post
 DELETE /api/bank-accounts/{bank_account_id}/drafts/{draft_id}
+# + 9 Des 2026: B3 lampiran penggajian + pembayaran gaji (flag gaji_lampiran_v1)
+DELETE /api/payroll-payments/{doc_id}/attachments/{attachment_id}
+DELETE /api/payroll/{doc_id}/attachments/{attachment_id}
+POST /api/payroll-payments/{doc_id}/attachments
+POST /api/payroll/{doc_id}/attachments

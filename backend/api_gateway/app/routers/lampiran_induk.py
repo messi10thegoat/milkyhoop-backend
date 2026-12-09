@@ -331,3 +331,32 @@ router_transfer_bank = buat_router(SPEC_TRANSFER_BANK)
 router_kasbon = buat_router(SPEC_KASBON)
 router_penerimaan = buat_router(SPEC_PENERIMAAN)
 router_bayar_keluar = buat_router(SPEC_BAYAR_KELUAR)
+
+
+# B3 (9 Des 2026, GO pemilik via MASTER): bukti transfer gaji = lampiran penggajian (run) + pembayaran gaji. Migrasi V537 menambah payroll_run &
+# payroll_payment ke chk_da_entity. Flag gelap gaji_lampiran_v1 (404 bila mati); pagar pay-group SAMA dgn rute gaji (run seluruhnya dalam cakupan).
+FLAG_GAJI_LAMPIRAN = "gaji_lampiran_v1"
+
+
+async def _flag_gaji_lampiran(conn, tenant_id) -> None:
+    if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tenant_id, FLAG_GAJI_LAMPIRAN):
+        raise HTTPException(status_code=404, detail="Lampiran gaji belum tersedia untuk usaha Anda.")
+
+
+async def _run_gaji_dalam_cakupan(conn, tenant_id: str, user_id, doc_id) -> bool:
+    from ..services.pay_group_access import run_dalam_cakupan
+    return bool(user_id) and await run_dalam_cakupan(conn, tenant_id, user_id, doc_id)
+
+
+async def _bayar_gaji_dalam_cakupan(conn, tenant_id: str, user_id, doc_id) -> bool:
+    from ..services.pay_group_access import run_dalam_cakupan
+    run = await conn.fetchval("SELECT payroll_id FROM payroll_payments WHERE id = $1 AND tenant_id = $2", doc_id, tenant_id)
+    return bool(run) and bool(user_id) and await run_dalam_cakupan(conn, tenant_id, user_id, run)
+
+
+SPEC_GAJI_RUN = SpecLampiran("payroll_run", "payroll", "payroll_runs", "payroll_number", "Penggajian", "payroll_runs",
+                             pra_cek=_flag_gaji_lampiran, pra_cek_dok=_run_gaji_dalam_cakupan)
+SPEC_GAJI_BAYAR = SpecLampiran("payroll_payment", "payroll-payments", "payroll_payments", "reference_number", "Pembayaran gaji", "payroll_payments",
+                               pra_cek=_flag_gaji_lampiran, pra_cek_dok=_bayar_gaji_dalam_cakupan)
+router_gaji_run = buat_router(SPEC_GAJI_RUN)
+router_gaji_bayar = buat_router(SPEC_GAJI_BAYAR)

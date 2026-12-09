@@ -990,6 +990,8 @@ app.add_api_route(
 )
 app.include_router(expense_extended.router, prefix="/api", tags=["expense-extended"])
 # Payroll router (Penggajian)
+app.include_router(lampiran_induk.router_gaji_run, prefix="/api/payroll", tags=["payroll"])  # B3 lampiran penggajian (flag gaji_lampiran_v1)
+app.include_router(lampiran_induk.router_gaji_bayar, prefix="/api/payroll-payments", tags=["payroll-payments"])  # B3
 app.include_router(payroll.router, prefix="/api/payroll", tags=["payroll"])
 app.include_router(
     payroll_payments.router, prefix="/api/payroll-payments", tags=["payroll-payments"]
