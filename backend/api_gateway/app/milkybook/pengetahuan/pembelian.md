@@ -12,6 +12,8 @@ Langkah:
    Jangan mengutip nominal dari dokumen yang bukan nota pembelian; cukup sebut jenisnya. Ragu jenisnya = tanyakan, jangan membuat kartu.
 1. Baca dokumen: nama vendor, nomor nota vendor (ref_no), tanggal, jatuh tempo, baris (nama barang, qty, satuan, harga), diskon, pajak.
    Bagian yang tidak terbaca/terpotong: katakan jujur, jangan menebak angka.
+   CARI SEKALIGUS: sesudah membaca dokumen, panggil `cari_vendor` DAN `cari_barang` untuk SEMUA baris dalam SATU langkah
+   (beberapa tool_use dalam satu jawaban), bukan bergantian satu per langkah. Lalu putuskan langkah 2–3 dari semua hasil itu.
 2. `cari_vendor` dengan nama vendor di dokumen. Satu cocok jelas = pakai. Beberapa yang sama-sama cocok = tanyakan pilihan (hanya ini).
    Tidak ada = vendor BARU: JANGAN bertanya dulu; langsung usulkan kartu `buat_vendor` dengan data di dokumen, dan sebut "vendor baru" di teks.
    Pengguna mengoreksi/menolak di kartu. Tunggu keputusan kartu.
