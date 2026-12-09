@@ -73,7 +73,7 @@ def test_ringkasan_pembayaran_silang_total_kolom_sama_mutasi_keluar():
     assert r["total_per_rekening"][0]["nilai"] == 500000 and r["total_per_rekening"][1]["nilai"] == 50000 and r["total"]["nilai"] == 550000
     listrik = [b for b in r["baris"] if b["nama"] == "Listrik"][0]
     assert listrik["per_rekening"][0]["nilai"] == 100000 and listrik["per_rekening"][1]["nilai"] == 50000 and listrik["total"]["nilai"] == 150000
-    assert set(r) == {"arah", "kelompok", "dari", "sampai", "kolom", "baris", "total_per_rekening", "total", "satuan_text"}
+    assert set(r) == {"arah", "kelompok", "dari", "sampai", "kolom", "baris", "total_per_rekening", "total", "satuan_text", "total_transfer_antar_rekening", "terpotong", "maks_baris"}
 
 
 def test_ringkasan_penerimaan_per_bulan():
@@ -84,7 +84,7 @@ def test_ringkasan_penerimaan_per_bulan():
 def test_rincian_dan_subtotal():
     r = LK.rincian("keluar", REK, PEC, date(2026, 12, 1), date(2026, 12, 31), False)
     assert [k["rekening"]["nama"] for k in r["kelompok"]] == ["BCA", "Kas"] and r["kelompok"][0]["subtotal"]["nilai"] == 500000 and r["total"]["nilai"] == 550000
-    assert set(r["kelompok"][0]["baris"][0]) == {"tanggal", "nomor", "uraian", "sumber", "journal_id", "jumlah", "lawan"}
+    assert set(r["kelompok"][0]["baris"][0]) == {"tanggal", "nomor", "uraian", "sumber", "journal_id", "jumlah", "transfer_antar_rekening", "lawan"}
 
 
 def test_arus_kas_akun_kontrol_saldo_awal_plus_bersih_sama_saldo_akhir():
