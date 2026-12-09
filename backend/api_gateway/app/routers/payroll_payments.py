@@ -2,11 +2,12 @@
 Payroll Payments Router — Settlement (salary, PPh 21, BPJS)
 """
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from uuid import UUID
 import logging
 import asyncpg
 
+from ..services import idem_buat
 from ..services import teks_galat as tg
 from ..services import kasbank_tulis as KT
 from ..services import payroll_cermin_bank as CB
@@ -45,7 +46,7 @@ SOURCE_TYPE_MAP = {
 
 
 @router.post("")
-async def create_payment(request: Request, body: CreatePayrollPaymentRequest):
+async def create_payment(request: Request, body: CreatePayrollPaymentRequest, response: Response = None):
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -118,6 +119,11 @@ async def create_payment(request: Request, body: CreatePayrollPaymentRequest):
         uid = UUID(ctx["user_id"]) if ctx.get("user_id") else None
         async with conn.transaction():  # BG-1: cek pembayaran aktif + INSERT atomik per (run, jenis)
             from ..services import payroll_bayar_pagar as BG
+            # Law 14: X-Idempotency-Key opsional (tanpa kunci = perilaku lama); kunci sama = jawaban pertama diulang, tak ada baris kedua
+            kp, sd, lama = await idem_buat.mulai_aksi(conn, ctx, idem_buat.kunci_dari(request), "PAYROLL_PAYMENT_CREATE", body.payroll_id,
+                                                      lambda: body.model_dump(mode="json"), response)
+            if lama is not None:
+                return lama
             await BG.kunci(conn, body.payroll_id, body.payment_type)
             await BG.tolak_bila_ganda(conn, ctx["tenant_id"], body.payroll_id, body.payment_type)
             row = await conn.fetchrow(
@@ -140,13 +146,16 @@ async def create_payment(request: Request, body: CreatePayrollPaymentRequest):
                 body.notes,
                 uid,
             )
-        totals = {"transfer": transfer_amount, "cash": cash_amount}
-        # BUG-529: layar bayar membaca data.totals (dulu hanya di akar -> "Tunai: Rp 0"); akar dipertahankan
-        return {"success": True, "data": {**dict(row), "totals": totals}, "totals": totals}
+            totals = {"transfer": transfer_amount, "cash": cash_amount}
+            # BUG-529: layar bayar membaca data.totals (dulu hanya di akar -> "Tunai: Rp 0"); akar dipertahankan
+            hasil = {"success": True, "data": {**dict(row), "totals": totals}, "totals": totals}
+            if kp:
+                hasil = await idem_buat.simpan(conn, ctx, kp, sd, "PAYROLL_PAYMENT_CREATE", hasil, row["id"])
+        return hasil
 
 
 @router.post("/{payment_id}/post")
-async def post_payment(request: Request, payment_id: UUID):
+async def post_payment(request: Request, payment_id: UUID, response: Response = None):
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -164,6 +173,10 @@ async def post_payment(request: Request, payment_id: UUID):
                 "SELECT pg_advisory_xact_lock(hashtext($1))",
                 f"PAYROLL_PAYMENT:{payment_id}",
             )
+            # Law 14: kiriman ulang berkunci sama mendapat jawaban terbit yang pertama (bukan 400 "bukan draf"); jurnal tetap satu
+            kp, sd, lama = await idem_buat.mulai_aksi(conn, ctx, idem_buat.kunci_dari(request), "PAYROLL_PAYMENT_POST", payment_id, {}, response)
+            if lama is not None:
+                return lama
 
             payment = await conn.fetchrow(
                 "SELECT * FROM payroll_payments WHERE id = $1 AND tenant_id = $2",
@@ -330,12 +343,11 @@ async def post_payment(request: Request, payment_id: UUID):
                 journal_id,
                 uid,
             )
+            hasil = {"success": True, "message": "Pembayaran diterbitkan", "journal_id": str(journal_id)}
+            if kp:
+                hasil = await idem_buat.simpan(conn, ctx, kp, sd, "PAYROLL_PAYMENT_POST", hasil, payment_id)
 
-        return {
-            "success": True,
-            "message": "Pembayaran diterbitkan",
-            "journal_id": str(journal_id),
-        }
+        return hasil
 
 
 async def check_period_is_open(conn, tenant_id: str, transaction_date) -> None:

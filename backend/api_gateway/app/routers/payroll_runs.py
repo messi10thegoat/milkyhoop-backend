@@ -287,7 +287,7 @@ async def _tulis_run_draf(conn, ctx, body):
 
 
 @router.post("")
-async def create_payroll_run(request: Request, body: CreatePayrollRequest):
+async def create_payroll_run(request: Request, body: CreatePayrollRequest, response: Response = None):
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -309,8 +309,17 @@ async def create_payroll_run(request: Request, body: CreatePayrollRequest):
                 # scope. Out-of-scope is indistinguishable from nonexistent (pay-group RULE).
                 raise HTTPException(404, detail="Karyawan tidak ditemukan")
         async with conn.transaction():
+            # Law 14: X-Idempotency-Key opsional; kunci sama = run yang sama dikembalikan (klik ganda tak membuat dua draf)
+            from ..services import idem_buat
+            kp, sd, lama = await idem_buat.mulai_aksi(conn, ctx, idem_buat.kunci_dari(request), "PAYROLL_RUN_CREATE", "baru",
+                                                      lambda: body.model_dump(mode="json"), response)
+            if lama is not None:
+                return lama
             row = await _tulis_run_draf(conn, ctx, body)
-            return {"success": True, "data": dict(row)}
+            hasil = {"success": True, "data": dict(row)}
+            if kp:
+                hasil = await idem_buat.simpan(conn, ctx, kp, sd, "PAYROLL_RUN_CREATE", hasil, row["id"])
+            return hasil
 
 
 # ========== GET ==========
