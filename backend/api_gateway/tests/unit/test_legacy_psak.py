@@ -63,7 +63,7 @@ def test_rute_flag_dulu_sebelum_sumber_lama_dan_periode_dihormati():
     assert n.index("_legacy_psak_nyala") < n.index("conn.fetch(")
     assert "generate_balance_sheet(conn, tenant_id, as_of.isoformat())" in n and "LP.neraca(" in n
     l = inspect.getsource(R.get_laba_rugi)
-    assert l.index("_legacy_psak_nyala") < l.index("get_revenue_by_basis")
+    assert l.index("_legacy_psak_nyala") < l.index("SELECT * FROM get_revenue_by_basis")
     assert "hitung_laba_rugi(conn, tenant_id, sd.isoformat(), ed.isoformat(), basis)" in l and "LP.laba_rugi(" in l
     assert LP.FLAG == "laporan_legacy_psak_v1"
     assert "tenant_features" in inspect.getsource(R._legacy_psak_nyala)
