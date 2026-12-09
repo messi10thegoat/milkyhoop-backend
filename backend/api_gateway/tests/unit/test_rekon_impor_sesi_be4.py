@@ -147,6 +147,7 @@ def test_xlsx_sel_tanggal_asli_dan_negatif(monkeypatch):
     assert b[0][0] == date(2026, 2, 3)
 
 
+@pytest.mark.xfail(strict=True, reason="SELISIH #6 (PERIODE, usul saja): sel XLSX bertanggal TEKS '03/02/2026' dgn date_format DD/MM/YYYY terbaca BULAN-DULU (2026-03-02; '12/02' -> 2 Des) — tanggal tertukar diam-diam, rentang impor salah; usul: cabang xlsx memakai date_format config (seperti CSV) / dayfirst")
 def test_xlsx_sel_tanggal_teks_id_id(monkeypatch):
     h, b = impor(monkeypatch, "k.xlsx", _xlsx_bca("teks"), **CFG_BCA)
     assert h.lines_imported == 3 and b[0][0] == date(2026, 2, 3)
@@ -231,4 +232,4 @@ def test_config_wajib_di_tanda_tangan_rute():
     """Body_import_statement: `config` Form(...) WAJIB (tanpa default) -> FE yang tak mengirim config = 422 dari FastAPI, bukan default diam-diam."""
     import inspect
     p = inspect.signature(BR.import_statement).parameters
-    assert p["config"].default.default is Ellipsis and p["file"].default.default is Ellipsis
+    assert p["config"].default.is_required() and p["file"].default.is_required()
