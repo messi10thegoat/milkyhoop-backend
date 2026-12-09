@@ -952,3 +952,12 @@ DELETE /api/payroll-payments/{doc_id}/attachments/{attachment_id}
 DELETE /api/payroll/{doc_id}/attachments/{attachment_id}
 POST /api/payroll-payments/{doc_id}/attachments
 POST /api/payroll/{doc_id}/attachments
+# + 10 Des 2026: B4 Biaya Berulang (flag biaya_berulang_v1; V539)
+DELETE /api/expense-recurring/{templat_id}
+PATCH /api/expense-recurring/{templat_id}
+POST /api/expense-recurring
+POST /api/expense-recurring/{templat_id}/generate
+POST /api/expense-recurring/{templat_id}/pause
+POST /api/expense-recurring/{templat_id}/resume
+POST /api/expense-recurring/{templat_id}/skip
+POST /api/expense-recurring/{templat_id}/stop

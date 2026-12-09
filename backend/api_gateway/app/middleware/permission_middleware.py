@@ -346,6 +346,13 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank-recurring/[^/]+/(pause|resume|skip|stop)$", ["POST"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["PATCH"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["DELETE"], "kas_bank", "D"),
+    (r"^/api/expense-recurring(/[^/]+)?$", ["GET"], "expense", "R"),     # B4: salinan izin biaya (butir 6)
+    (r"^/api/expense-recurring/due$", ["GET"], "expense", "R"),
+    (r"^/api/expense-recurring$", ["POST"], "expense", "C"),
+    (r"^/api/expense-recurring/[^/]+/generate$", ["POST"], "expense", "C"),
+    (r"^/api/expense-recurring/[^/]+/(pause|resume|skip|stop)$", ["POST"], "expense", "U"),
+    (r"^/api/expense-recurring/[^/]+$", ["PATCH"], "expense", "U"),
+    (r"^/api/expense-recurring/[^/]+$", ["DELETE"], "expense", "D"),
     # C4 setoran bank / dana belum disetor (flag gelap kasbank_setor_v1): salinan izin Uang Masuk (kas_bank), butir 6
     (r"^/api/bank-deposits(/[^/]+)?$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank-deposits/pending$", ["GET"], "kas_bank", "R"),
