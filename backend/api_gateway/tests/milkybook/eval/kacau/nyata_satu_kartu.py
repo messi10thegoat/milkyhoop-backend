@@ -117,6 +117,10 @@ def _kasus_jasa() -> list:
         out.append((kid, [(kid + ".png", buf.getvalue())], None))
     return out + [("J5-struk-bbm", ["k04-struk-bensin.png"], None)]
 
+KASUS_LATENSI = [("A1-k01-bersih", ["k01-nota-bersih.png"], None), ("A2-k02-buram", ["k02-nota-buram-miring.png"], None),
+                 ("A3-k03-terpotong", ["k03-nota-terpotong.png"], None), ("A4-k11-salah-hitung", ["k11-total-salah-hitung.png"], None),
+                 ("A5-k13-vendor-baru", ["k13-nota-vendor-baru.png"], None)]
+
 # MASTER 6 Des: teks tanpa dokumen -> AGEN; BUG-499 dijaga BE (faktur hanya dari nota). (id, teks, harapan) harapan: 'tanpa_kartu'|'kartu_vendor'
 KASUS_TEKS = [
     ("T01-sapaan", "halo", "tanpa_kartu"),
@@ -136,7 +140,10 @@ KASUS_TEKS = [
 
 
 async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
-    p = Putaran(Registri(semua_paket()), pemanggil, AuditMemori(), effort="medium")
+    aud = AuditMemori()
+    p = Putaran(Registri(semua_paket()), pemanggil, aud, effort="medium")
+    import time as _t
+    t0 = _t.monotonic()
     p.gudang = LAMP.GudangMemori()
     s = Sesi(f"nyata-{kid}", TENANT, "u-nyata", konteks="Hari ini 2026-12-06. Usaha: Kaos Biru Konveksi.", hari_ini=date(2026, 12, 6))
     izin = izin_berfitur(_izin, set(F))
@@ -152,6 +159,9 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
             ev = await p.giliran(s, teks, pel, izin)
     finally:
         _aliran.lepas(tok)
+    detik = round(_t.monotonic() - t0, 1)
+    n_model = sum(1 for b in aud.baris if b.peristiwa == "model")
+    tools = [b.tool for b in aud.baris if b.peristiwa == "tool"]
     kartu = [e for e in ev if e.get("jenis") == "kartu"]
     blokv = [b.get("kode") for k in kartu for b in ((k.get("dokumen_kartu") or {}).get("blok") or [])]
     pem = [((k.get("dokumen_kartu") or {}).get("dokumen") or {}).get("pemasok", {}).get("nilai") for k in kartu]
@@ -163,7 +173,8 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
     jur = [[(j["akun"]["kode"] + " " + j["akun"]["nama"], (j.get("debit") or {}).get("teks"), (j.get("kredit") or {}).get("teks"))
             for j in (d.get("jurnal_rencana") or {}).get("baris") or []] for d in dk]
     pajak = [((d.get("dokumen") or {}).get("pajak") or {}).get("nilai") for d in dk]
-    return {"id": kid, "kartu_tool": [k.get("tool") for k in kartu], "klasifikasi": klas, "angka": angka, "jurnal": jur, "pajak": pajak,
+    barang = [[((b.get("barang") or {}).get("teks"), (b.get("qty") or {}).get("teks")) for b in d.get("baris") or []] for d in dk]
+    return {"id": kid, "detik": detik, "n_model": n_model, "tools": tools, "barang": barang, "kartu_tool": [k.get("tool") for k in kartu], "klasifikasi": klas, "angka": angka, "jurnal": jur, "pajak": pajak,
             "blok": [[b.get("kode") for b in d.get("blok") or []] for d in dk], "blok_amplop": blokv, "pemasok": pem, "nota_terbaca": ntr,
             "galat": [e.get("pesan") for e in ev if e.get("jenis") == "galat"][:3],
             "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400]}
@@ -180,7 +191,13 @@ async def utama(keluar: str, mode: str = "baru"):
             F[:] = [r["feature"] for r in await c.fetch(
                 "SELECT feature FROM tenant_features WHERE tenant_id = $1 AND enabled AND feature LIKE 'milkybook%'", TENANT)]
         print("FITUR", F, flush=True)
-    kasus = _kasus_jasa() if mode == "jasa" else await _kasus_lama() if mode == "lama" else [(k, [], t) for k, t, _ in KASUS_TEKS] if mode == "teks" else KASUS
+    if mode == "latensi":  # unit cari-sekaligus (MASTER 9 Des): >=10 nota, flag milkybook NYATA kaos dibaca DB
+        from app.services.db_pool import get_db_pool
+        async with (await get_db_pool()).acquire() as c:
+            F[:] = [r["feature"] for r in await c.fetch(
+                "SELECT feature FROM tenant_features WHERE tenant_id = $1 AND enabled AND feature LIKE 'milkybook%'", TENANT)]
+        print("FITUR", F, flush=True)
+    kasus = (KASUS_LATENSI + await _kasus_lama() + _kasus_jasa()[:4]) if mode == "latensi" else _kasus_jasa() if mode == "jasa" else await _kasus_lama() if mode == "lama" else [(k, [], t) for k, t, _ in KASUS_TEKS] if mode == "teks" else KASUS
     for kid, berkas, teks in kasus:
         try:
             r = await satu(kid, berkas, teks, _pemanggil_langganan(), pel)
@@ -188,6 +205,11 @@ async def utama(keluar: str, mode: str = "baru"):
             r = {"id": kid, "galat_harness": f"{type(e).__name__}: {e}"[:300]}
         hasil.append(r)
         print(json.dumps(r, ensure_ascii=False), flush=True)
+    if mode == "latensi":
+        import statistics as st
+        ok = [r for r in hasil if "detik" in r]
+        print(f"LATENSI n={len(ok)} median_detik={st.median([r['detik'] for r in ok]) if ok else None} "
+              f"median_model={st.median([r['n_model'] for r in ok]) if ok else None} maks_model={max([r['n_model'] for r in ok], default=None)}", flush=True)
     if mode == "teks":
         harap = {k: h for k, _, h in KASUS_TEKS}
         for r in hasil:
