@@ -66,7 +66,7 @@ def test_rute_terdaftar_dan_metode():
 
 def test_generate_urutan_kunci_klik_ganda_draf_idempotensi_maju():
     src = inspect.getsource(R.jalankan)
-    urut = ["BIAYA_BERULANG_SUDAH_DIBUAT", "BS.permintaan(", "RECUR-EXP:{templat_id}:{tanggal.isoformat()}", "EX.create_expense(", "BB.SQL_MAJU"]
+    urut = ["BIAYA_BERULANG_SUDAH_DIBUAT", "BS.permintaan(", "EX.create_expense(", "RECUR-EXP:{templat_id}:{tanggal.isoformat()}", "BB.SQL_MAJU"]
     pos = [src.index(x) for x in urut]
     assert pos == sorted(pos)
     assert 'status": "draft"' not in src                 # statusnya dari penulis Salin (BS.permintaan: status='draft'), bukan diset di sini
