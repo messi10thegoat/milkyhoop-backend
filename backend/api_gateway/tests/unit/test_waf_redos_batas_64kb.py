@@ -40,7 +40,7 @@ def test_pengukur_tetap_menangkap_pola_rakus_nyata():
     """Kontrol sabotase: regex katastrofik harus melampaui batas pada pengukur yang sama (uji ini tak boleh jadi 'selalu hijau')."""
     import re
     rakus = re.compile(r"(a+)+$")
-    assert _median_detik(lambda: rakus.match("a" * 26 + "!"), n=3) > BATAS_DETIK
+    assert _median_detik(lambda: rakus.match("a" * 24 + "!"), n=3) > BATAS_DETIK
 
 
 def test_ancaman_awal_tetap_terdeteksi():
