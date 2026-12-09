@@ -155,6 +155,29 @@ async def get_bpjs_config(conn, tenant_id: str) -> Dict[str, Dict]:
     return {r["component"]: dict(r) for r in rows}
 
 
+FLAG_TARIF_JKK_JKM = "gaji_tarif_jkk_jkm_v1"
+PAKAI_TARIF = "_pakai_tarif_jkk_jkm"      # penanda di bpjs_cfg: Hitung memakai baris jkk/jkm bpjs_config (flag NYALA) bila ada
+
+
+async def tarif_jkk_jkm_aktif(conn, tenant_id: str) -> bool:
+    return (await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tenant_id, FLAG_TARIF_JKK_JKM)) is True
+
+
+def tarif_jkk(bpjs_cfg: dict, level, bawaan: Decimal) -> Decimal:
+    """Tarif JKK (pecahan). Flag NYALA + baris jkk aktif di bpjs_config (employer_rate dalam %) MENIMPA tabel per-level untuk semua karyawan; selain itu = tabel tetap (perilaku lama)."""
+    c = bpjs_cfg.get("jkk") if bpjs_cfg.get(PAKAI_TARIF) else None
+    if c and c.get("employer_rate") is not None:
+        return d(c["employer_rate"]) / Decimal("100")
+    return JKK_RATES.get(level, bawaan)
+
+
+def tarif_jkm(bpjs_cfg: dict) -> Decimal:
+    c = bpjs_cfg.get("jkm") if bpjs_cfg.get(PAKAI_TARIF) else None
+    if c and c.get("employer_rate") is not None:
+        return d(c["employer_rate"]) / Decimal("100")
+    return Decimal("0.0030")
+
+
 def calc_business_days(start: date, end: date) -> int:
     if start > end:
         return 0
@@ -426,7 +449,7 @@ async def calculate_employee_slip(
             }
         )
 
-    jkk_rate = JKK_RATES.get(employee.get("jkk_risk_level", 1), Decimal("0.0024"))
+    jkk_rate = tarif_jkk(bpjs_cfg, employee.get("jkk_risk_level", 1), Decimal("0.0024"))
     jkk_amt = round2(gross * jkk_rate)
     bpjs_er_total += jkk_amt
     employer_costs.append(
@@ -439,7 +462,7 @@ async def calculate_employee_slip(
         }
     )
 
-    jkm_amt = round2(gross * Decimal("0.0030"))
+    jkm_amt = round2(gross * tarif_jkm(bpjs_cfg))
     bpjs_er_total += jkm_amt
     employer_costs.append(
         {

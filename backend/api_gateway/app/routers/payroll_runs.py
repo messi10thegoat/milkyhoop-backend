@@ -731,6 +731,9 @@ async def calculate_payroll(request: Request, run_id: UUID):
 
         # Get BPJS config
         bpjs_cfg = await get_bpjs_config(conn, ctx["tenant_id"])
+        from ..services import payroll_calc as _PC
+        if await _PC.tarif_jkk_jkm_aktif(conn, ctx["tenant_id"]):      # B5 (flag gelap gaji_tarif_jkk_jkm_v1): tarif JKK/JKM dari pengaturan; mati = angka tetap
+            bpjs_cfg[_PC.PAKAI_TARIF] = True
 
         # Get all employees in this run (from existing slip lines)
         # V283: source the roster from payroll_run_employees (who was requested), NOT
