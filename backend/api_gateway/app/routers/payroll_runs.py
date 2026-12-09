@@ -1003,6 +1003,16 @@ async def calculate_payroll(request: Request, run_id: UUID):
 # ========== WORKFLOW: SUBMIT ==========
 
 
+SQL_BELUM_DIHITUNG = ("SELECT NOT EXISTS (SELECT 1 FROM payroll_slip_lines WHERE payroll_id = $1 AND tenant_id = $2) "
+                      "OR (SELECT total_net_salary IS NULL FROM payroll_runs WHERE id = $1 AND tenant_id = $2)")
+
+
+async def _wajib_sudah_dihitung(conn, tenant_id, run_id) -> None:
+    """Aditif, tak mengubah angka gaji: run tanpa slip / total belum terisi -> 422 RUN_BELUM_DIHITUNG (ajukan + setujui)."""
+    if await conn.fetchval(SQL_BELUM_DIHITUNG, run_id, tenant_id):
+        raise GalatBerkode(422, "RUN_BELUM_DIHITUNG", "Penggajian belum dihitung. Hitung gaji dulu sebelum mengajukan persetujuan.")
+
+
 @router.post("/{run_id}/submit")
 async def submit_payroll(request: Request, run_id: UUID):
     ctx = get_user_context(request)
@@ -1022,12 +1032,7 @@ async def submit_payroll(request: Request, run_id: UUID):
             raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "draft":
             raise HTTPException(400, detail="Hanya penggajian berstatus draf yang bisa diajukan.")
-        # Penjaga alur (GO MASTER 9 Des): run yang belum dihitung (tanpa slip / total belum diisi) tak boleh diajukan. Aditif; tak mengubah angka gaji.
-        belum = await conn.fetchval(
-            "SELECT NOT EXISTS (SELECT 1 FROM payroll_slip_lines WHERE payroll_id = $1 AND tenant_id = $2) "
-            "OR (SELECT total_net_salary IS NULL FROM payroll_runs WHERE id = $1 AND tenant_id = $2)", run_id, ctx["tenant_id"])
-        if belum:
-            raise GalatBerkode(422, "RUN_BELUM_DIHITUNG", "Penggajian belum dihitung. Hitung gaji dulu sebelum mengajukan persetujuan.")
+        await _wajib_sudah_dihitung(conn, ctx["tenant_id"], run_id)   # penjaga alur (GO MASTER 9 Des): run belum dihitung tak boleh diajukan/disetujui
         from ..services import payroll_thr as THR
         await THR.tolak_bila_basi(conn, ctx["tenant_id"], run_id)
 
@@ -1062,6 +1067,7 @@ async def approve_payroll(request: Request, run_id: UUID):
             raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "pending_approval":
             raise HTTPException(400, detail="Hanya penggajian yang menunggu persetujuan yang bisa disetujui.")
+        await _wajib_sudah_dihitung(conn, ctx["tenant_id"], run_id)
         from ..services import payroll_thr as THR
         await THR.tolak_bila_basi(conn, ctx["tenant_id"], run_id)
 
