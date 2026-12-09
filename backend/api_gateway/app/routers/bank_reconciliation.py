@@ -793,6 +793,9 @@ async def import_statement(
         except json.JSONDecodeError:
             raise HTTPException(status_code=400, detail="Invalid config JSON")
 
+        if not isinstance(import_config, dict):   # 10 Des: [] / null / 123 dulu 500 generik
+            raise HTTPException(status_code=422, detail="Konfigurasi impor harus berupa objek JSON, mis. {\"format\": \"csv\", \"amount_column\": \"Jumlah\"}.")
+
         file_format = import_config.get("format", "csv").lower()
         filename = file.filename.lower() if file.filename else ""
         from ..services import rekon_format_berkas as _fb  # TIKET diag-bankfeed-parser-r1 butir 2: ekstensi tak didukung = 400 ramah (dulu 500)
@@ -914,7 +917,40 @@ async def import_statement(
                     )
 
             # Parse file based on format
-            if file_format == "csv":
+            from ..services import bankfeed_parser as _bf
+            if file_format == "csv" and _bf.adalah_klikbca(content):
+                # 10 Des: KlikBCA = pembaca Bank Feed (kepala "No. Rekening,=,", tanggal berapostrof, arah di kolom DB/CR); dulu jalur sesi 0/465 baris
+                _hb = _bf.baca(content, filename)
+                if _hb.blocks:
+                    raise HTTPException(status_code=400, detail=_hb.blocks[0]["message"])
+                line_number = 0
+                for _b in _hb.baris:
+                    line_number += 1
+                    rows_seen += 1
+                    try:
+                        tx_date, amount, is_credit = _b.tanggal, _sen(_b.nominal), _b.arah == "masuk"
+                        dates.append(tx_date)
+                        await conn.execute(
+                            """
+                            INSERT INTO bank_statement_lines_v2 (
+                                id, tenant_id, session_id, date,
+                                description, reference, amount, type, running_balance,
+                                match_status, created_at
+                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unmatched', NOW())
+                            """,
+                            uuid.uuid4(), ctx["tenant_id"], session_id, tx_date, _b.keterangan or "No description", None, amount,
+                            "credit" if is_credit else "debit", _b.saldo,
+                        )
+                        lines_imported += 1
+                        if is_credit:
+                            total_credits += amount
+                        else:
+                            total_debits += amount
+                    except Exception as e:
+                        errors.append(ImportErrorSchema(row_number=line_number, error=str(e), reason="row_exception"))
+                        skipped_error += 1
+
+            elif file_format == "csv":
                 import pandas as pd
 
                 date_column = import_config.get("date_column", "date")
@@ -939,13 +975,18 @@ async def import_statement(
                     .replace("YY", "%y")
                 )
 
+                if not amount_column and not (debit_column and credit_column):   # 10 Des: dulu 200 dengan 0 baris, diam
+                    raise HTTPException(status_code=422, detail="Kolom jumlah belum dipetakan: isi amount_column, atau debit_column dan credit_column.")
+
+                _kol_angka = [k for k in (amount_column, debit_column, credit_column, balance_column) if k]
                 try:
-                    df = pd.read_csv(io.BytesIO(content), skiprows=skip_rows,
-                                     dtype=_ak.dtype_teks(_pemisah, amount_column, debit_column, credit_column, balance_column))
+                    df = pd.read_csv(io.BytesIO(content), skiprows=skip_rows, dtype={k: str for k in _kol_angka} or None)   # kolom angka SELALU teks: '1.500' tak jadi 1,5 sebelum dinormalkan
                 except Exception as e:
                     raise HTTPException(
                         status_code=400, detail=f"Failed to parse CSV: {str(e)}"
                     )
+                if _pemisah is None:     # decimal_separator tak dikirim -> tentukan dari isi sel (id-ID tegas -> ',')
+                    _pemisah = _ak.deteksi_pemisah(v for k in _kol_angka if k in df for v in df[k])
 
                 line_number = 0
                 for idx, row in df.iterrows():
@@ -982,6 +1023,8 @@ async def import_statement(
                         if amount_column:
                             amount_str = str(_ak.normalisasi(row.get(amount_column, "0"), _pemisah))
                             amount_str = amount_str.replace(",", "").replace(" ", "")
+                            if amount_str.lower() in ("", "nan", "none"):   # SALDO AWAL tanpa jumlah = penanda saldo (benign), bukan galat
+                                amount_str = "0"
                             try:
                                 amount_float = Decimal(amount_str)
                                 amount = _sen(abs(amount_float))
@@ -1135,6 +1178,9 @@ async def import_statement(
                 from ..services import angka_koran as _ak  # sel angka tetap; sel TEKS id-ID dinormalkan
                 _pemisah = import_config.get("decimal_separator")
 
+                if not amount_column and not (debit_column and credit_column):   # 10 Des: dulu 200 dengan 0 baris, diam
+                    raise HTTPException(status_code=422, detail="Kolom jumlah belum dipetakan: isi amount_column, atau debit_column dan credit_column.")
+
                 try:
                     df = pd.read_excel(io.BytesIO(content), skiprows=skip_rows,
                                        dtype=_ak.dtype_asli(_pemisah, amount_column, debit_column, credit_column, balance_column))
@@ -1142,6 +1188,9 @@ async def import_statement(
                     raise HTTPException(
                         status_code=400, detail=f"Failed to parse Excel: {str(e)}"
                     )
+                if _pemisah is None:     # sel TEKS id-ID ('1.500.000,50') dikenali; sel angka asli tak tersentuh
+                    _pemisah = _ak.deteksi_pemisah(v for k in (amount_column, debit_column, credit_column, balance_column) if k and k in df for v in df[k])
+                _fmt_tgl = str(import_config.get("date_format", "DD/MM/YYYY")).replace("DD", "%d").replace("MM", "%m").replace("YYYY", "%Y").replace("YY", "%y")
 
                 line_number = 0
                 for idx, row in df.iterrows():
@@ -1177,6 +1226,12 @@ async def import_statement(
                             tx_date = date_val.date()
                         elif isinstance(date_val, date):
                             tx_date = date_val
+                        elif isinstance(date_val, str):
+                            # 10 Des: sel TEKS '03/02/2026' dulu dibaca bulan-dulu (2026-03-02). Kini date_format config (default DD/MM/YYYY), lalu dayfirst.
+                            try:
+                                tx_date = datetime.strptime(date_val.strip(), _fmt_tgl).date()
+                            except ValueError:
+                                tx_date = pd.to_datetime(date_val, dayfirst=True).date()
                         else:
                             tx_date = pd.to_datetime(date_val).date()
                         dates.append(tx_date)

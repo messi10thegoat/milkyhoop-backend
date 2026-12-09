@@ -501,6 +501,14 @@ def _teks(isi: bytes) -> str:
     return isi.decode("latin-1", errors="replace")
 
 
+def adalah_klikbca(isi: bytes) -> bool:
+    """Kepala KlikBCA (`No. Rekening,=,`) -- penentu SAMA dgn baca(); dipakai impor sesi supaya KlikBCA dibaca pembaca Bank Feed."""
+    if isi[:4] == b"PK\x03\x04":
+        return False
+    awal = next((b for b in _teks(isi).splitlines() if b.strip()), "")
+    return bool(re.match(r"^\s*no\.?\s*rekening\s*,\s*=\s*,", awal, re.I))
+
+
 def baca(isi: bytes, nama: str, peta_kolom: Optional[dict] = None) -> HasilBaca:
     """Berkas -> HasilBaca. KlikBCA CSV dikenali dari kepala `No. Rekening,=,`; XLSX (zip) lembar pertama -> CSV generik; selain itu CSV generik."""
     if isi[:4] == b"PK\x03\x04":

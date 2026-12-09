@@ -1,7 +1,6 @@
 """BE4 10 Des (#8 + #4/#5/#6 dari WORKSPACE): impor rekening koran SESI REKONSILIASI lewat RUTE asli dengan fixture berkas.
 Fixture: bca_feb2026.csv (BCA, ekspor nyata teranonimkan), klikbca_okt2026.csv (KlikBCA nyata teranonimkan, golden-bankfeed-anon). TIDAK ADA .xlsx/.ofx rekening koran
-NYATA di repo -> xlsx & ofx dirakit dari ISI baris BCA nyata di atas (isi nyata, pembungkus sintetis; jujur dicatat). Uji yang menegaskan perilaku BENAR = hijau;
-SELISIH kontrak (perilaku nyata != yang semestinya) = xfail(strict) bernama jelas -> berubah hijau otomatis saat diperbaiki (strict: XPASS = merah, ingat cabut penanda)."""
+NYATA di repo -> xlsx & ofx dirakit dari ISI baris BCA nyata di atas (isi nyata, pembungkus sintetis; jujur dicatat). Semua selisih terukur 10 Des (6) KINI DIPERBAIKI (GO MASTER); uji bernama sesuai perilaku benar."""
 import asyncio
 import io
 import json
@@ -87,29 +86,33 @@ def test_csv_bca_nyata_arah_nominal_dan_kaki_saldo(monkeypatch):
     assert D("25000000") + kredit - debit == D("31048500")                                          # kaki: saldo awal + mutasi = saldo akhir berkas
 
 
-@pytest.mark.xfail(strict=True, reason="SELISIH #5: baris SALDO AWAL (jumlah kosong) dihitung GALAT (errors_total=1) -> pengguna melihat 'galat' pada berkas bersih; semestinya benign/penanda saldo")
-def test_csv_bca_saldo_awal_bukan_galat(monkeypatch):
+def test_csv_bca_saldo_awal_bukan_galat_melainkan_penanda_saldo(monkeypatch):
     h, _ = impor(monkeypatch, "bca.csv", BCA, **CFG_BCA)
     assert h.errors_total == 0
 
 
-@pytest.mark.xfail(strict=True, reason="SELISIH #5: jumlah TIDAK dipetakan (tanpa amount_column/debit+credit) -> 0 baris diimpor DIAM-DIAM (200, tanpa galat); semestinya 400 'kolom jumlah belum dipetakan'")
-def test_csv_tanpa_pemetaan_jumlah_ditolak_bukan_diam(monkeypatch):
+def test_csv_tanpa_pemetaan_jumlah_422_jelas(monkeypatch):
     with pytest.raises(HTTPException) as e:
         impor(monkeypatch, "bca.csv", BCA)
-    assert e.value.status_code == 400
+    assert e.value.status_code == 422 and "amount_column" in str(e.value.detail)
+
+
+def test_xlsx_tanpa_pemetaan_jumlah_422_jelas(monkeypatch):
+    with pytest.raises(HTTPException) as e:
+        impor(monkeypatch, "k.xlsx", _xlsx_bca("tanggal"))
+    assert e.value.status_code == 422
 
 
 # ---------------------------------------------------------------- CSV KlikBCA nyata di jalur SESI
-def test_klikbca_di_jalur_sesi_gagal_tanpa_skip_rows_pesan_inggris(monkeypatch):
-    with pytest.raises(HTTPException) as e:
-        impor(monkeypatch, "klik.csv", KLIK, amount_column="Jumlah", balance_column="Saldo")
-    assert e.value.status_code == 400 and "Failed to parse CSV" in str(e.value.detail)              # perilaku NYATA hari ini (pesan EN, tanpa jalan keluar)
-
-
-@pytest.mark.xfail(strict=True, reason="SELISIH #4: jalur SESI tak mengenali KlikBCA (kepala 'No. Rekening,=,'; tanggal berapostrof; arah di kolom DB/CR) padahal Bank Feed (bankfeed_parser.baca) mengenalinya -> 0/465 baris; usul: rute sesi memanggil bankfeed_parser.baca bila kepala KlikBCA")
 def test_klikbca_di_jalur_sesi_terbaca(monkeypatch):
-    h, b = impor(monkeypatch, "klik.csv", KLIK, amount_column="Jumlah", balance_column="Saldo", skip_rows=4)
+    h, b = impor(monkeypatch, "klik.csv", KLIK)          # tanpa pemetaan apa pun: pembaca Bank Feed mengenali sendiri
+    assert h.lines_imported > 400 and h.errors_total == 0
+    assert all(x[0] is not None and x[2] > 0 for x in b) and {x[3] for x in b} == {"debit", "credit"}
+    assert b[0][2:] == (D("1636220.00"), "debit") and b[1][2:] == (D("1420000.00"), "credit")        # DB=keluar, CR=masuk, tanggal berapostrof terbaca
+
+
+def test_klikbca_dengan_config_lama_tetap_terbaca(monkeypatch):
+    h, _ = impor(monkeypatch, "klik.csv", KLIK, amount_column="Jumlah", balance_column="Saldo", skip_rows=4)
     assert h.lines_imported > 400
 
 
@@ -122,8 +125,7 @@ def test_desimal_id_id_dengan_pemisah_eksplisit_benar(monkeypatch):
     assert [x[2:] for x in b] == [(D("1500000.50"), "credit"), (D("2500.00"), "debit")]
 
 
-@pytest.mark.xfail(strict=True, reason="SELISIH #6 (UANG, usul saja): TANPA decimal_separator '1500000,50' dibaca 150.000.050 dan '-2.500' dibaca 2,5 — diam-diam salah 100x/1000x; usul: deteksi otomatis pola id-ID konsisten per kolom atau wajibkan pemisah (400) bila ambigu")
-def test_desimal_id_id_tanpa_pemisah_tidak_salah_diam(monkeypatch):
+def test_desimal_id_id_tanpa_pemisah_dideteksi(monkeypatch):
     _, b = impor(monkeypatch, "id.csv", ID, amount_column="Jumlah")
     assert [x[2] for x in b] == [D("1500000.50"), D("2500.00")]
 
@@ -147,7 +149,6 @@ def test_xlsx_sel_tanggal_asli_dan_negatif(monkeypatch):
     assert b[0][0] == date(2026, 2, 3)
 
 
-@pytest.mark.xfail(strict=True, reason="SELISIH #6 (PERIODE, usul saja): sel XLSX bertanggal TEKS '03/02/2026' dgn date_format DD/MM/YYYY terbaca BULAN-DULU (2026-03-02; '12/02' -> 2 Des) — tanggal tertukar diam-diam, rentang impor salah; usul: cabang xlsx memakai date_format config (seperti CSV) / dayfirst")
 def test_xlsx_sel_tanggal_teks_id_id(monkeypatch):
     h, b = impor(monkeypatch, "k.xlsx", _xlsx_bca("teks"), **CFG_BCA)
     assert h.lines_imported == 3 and b[0][0] == date(2026, 2, 3)
@@ -221,11 +222,10 @@ def test_config_bukan_json_400(monkeypatch):
 
 
 @pytest.mark.parametrize("conf", ["[]", "null", "123"])
-@pytest.mark.xfail(strict=True, reason="SELISIH #4: config JSON sah tapi BUKAN objek ([] / null / 123) -> 500 generik; semestinya 400 'config harus objek JSON'")
-def test_config_bukan_objek_400_bukan_500(monkeypatch, conf):
+def test_config_bukan_objek_422(monkeypatch, conf):
     with pytest.raises(HTTPException) as e:
         impor(monkeypatch, "k.csv", BCA, config=conf)
-    assert e.value.status_code == 400
+    assert e.value.status_code == 422 and "objek JSON" in str(e.value.detail)
 
 
 def test_config_wajib_di_tanda_tangan_rute():
@@ -233,3 +233,32 @@ def test_config_wajib_di_tanda_tangan_rute():
     import inspect
     p = inspect.signature(BR.import_statement).parameters
     assert p["config"].default.is_required() and p["file"].default.is_required()
+
+
+# ---------------------------------------------------------------- deteksi pemisah (unit) + tanggal xlsx cadangan
+def test_deteksi_pemisah_id_tegas_en_tegas_dan_ambigu():
+    from app.services.angka_koran import deteksi_pemisah as dp
+    assert dp(["1.500.000,50", "250000"]) == "," and dp(["-2.500"]) == "," and dp(["1500000,50"]) == ","
+    assert dp(["1500000.50", "250000"]) is None and dp(["1,500,000.00"]) is None and dp(["1,500.00", "2.500"]) is None        # en-US tegas menang
+    assert dp(["250000", "300"]) is None and dp([float("nan"), 12.5, None, ""]) is None                                         # tak ada petunjuk -> perilaku lama
+
+
+def test_csv_en_US_tak_berubah_karena_deteksi(monkeypatch):
+    isi = b"Tanggal,Keterangan,Jumlah\n03/11/2026,A,1500000.50\n04/11/2026,B,-2500.00\n"
+    _, b = impor(monkeypatch, "en.csv", isi, amount_column="Jumlah")
+    assert [x[2:] for x in b] == [(D("1500000.50"), "credit"), (D("2500.00"), "debit")]
+
+
+def test_csv_id_id_debit_kredit_tanpa_pemisah(monkeypatch):
+    isi = b'Tanggal,Keterangan,Debit,Kredit\n03/11/2026,K,"1.250,75",\n04/11/2026,M,,2.000.000\n'
+    _, b = impor(monkeypatch, "dk.csv", isi, debit_column="Debit", credit_column="Kredit")
+    assert [x[2:] for x in b] == [(D("1250.75"), "debit"), (D("2000000.00"), "credit")]
+
+
+def test_xlsx_tanggal_teks_format_lain_dari_config(monkeypatch):
+    openpyxl = pytest.importorskip("openpyxl")
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(["Tanggal", "Keterangan", "Jumlah"]); ws.append(["2026-02-03", "ISO", 1000]); ws.append(["13/02/2026", "DDMM", -50])
+    buf = io.BytesIO(); wb.save(buf)
+    h, b = impor(monkeypatch, "t.xlsx", buf.getvalue(), amount_column="Jumlah")
+    assert [x[0] for x in b] == [date(2026, 2, 3), date(2026, 2, 13)]            # ISO jatuh ke cadangan dayfirst tanpa tertukar; 13/02 tak mungkin bulan-dulu
