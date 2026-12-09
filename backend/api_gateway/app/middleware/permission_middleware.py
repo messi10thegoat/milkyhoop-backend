@@ -644,6 +644,8 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     # Employees
     (r"^/api/employees$", ["GET"], "employee", "R"),
     (r"^/api/employees$", ["POST"], "employee", "C"),
+    (r"^/api/employees/impor(/baca|/pratinjau)?$", ["POST"], "employee", "C"),  # impor = salinan izin buat karyawan
+    (r"^/api/employees/impor/templat$", ["GET"], "employee", "R"),
     (r"^/api/employees/[^/]+$", ["GET"], "employee", "R"),
     (r"^/api/employees/[^/]+$", ["PATCH", "PUT"], "employee", "U"),
     (r"^/api/employees/[^/]+$", ["DELETE"], "employee", "D"),

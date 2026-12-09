@@ -428,6 +428,9 @@ POST /api/efaktur/validate
 POST /api/employee-advances
 POST /api/employee-advances/{advance_id}/void
 POST /api/employees
+POST /api/employees/impor
+POST /api/employees/impor/baca
+POST /api/employees/impor/pratinjau
 POST /api/expense-claims
 POST /api/expense-claims/{claim_id}/approve
 POST /api/expense-claims/{claim_id}/reimburse

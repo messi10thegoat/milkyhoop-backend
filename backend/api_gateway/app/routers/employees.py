@@ -2,7 +2,7 @@
 Employees Router — Karyawan Master Data CRUD
 """
 
-from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi import APIRouter, File, HTTPException, Request, Query, Response, UploadFile
 from typing import Optional, List
 from pydantic import BaseModel
 from uuid import UUID
@@ -161,6 +161,85 @@ async def ekspor_employees(
                                   {"jumlah": len(baris), "format": format,
                                    "saringan": {k: v for k, v in (("search", search), ("department", department), ("employee_type", employee_type), ("is_active", is_active)) if v is not None}})
     return EK.respons_ekspor(format, "karyawan", "daftar-karyawan", kolom, baris, bawah)
+
+
+# ========== IMPOR (flag gelap karyawan_impor_v1) ==========
+
+
+async def _siap_impor(conn, ctx: dict):
+    """Flag + cakupan grup gaji: None = OWNER/ADMIN, selain itu himpunan grup yang dapat diakses."""
+    from ..services import karyawan_impor as KI
+    if (await conn.fetchval(KI.SQL_FLAG, ctx["tenant_id"], KI.FLAG)) is not True:
+        raise HTTPException(status_code=403, detail={"code": "KARYAWAN_IMPOR_NONAKTIF", "message": "Impor karyawan belum diaktifkan untuk usaha ini."})
+    peran = await get_user_role_code(str(ctx["user_id"]), str(ctx["tenant_id"]), conn)
+    if peran in ("OWNER", "ADMIN"):
+        return None
+    return {str(i) for i in await get_accessible_pay_group_ids(str(ctx["user_id"]), str(ctx["tenant_id"]), peran, conn)}
+
+
+def _isi_impor(body: dict) -> tuple:
+    baris = body.get("baris") if isinstance(body.get("baris"), list) else []
+    grup = body.get("pay_group_id")
+    if grup:
+        try:
+            grup = UUID(str(grup))
+        except ValueError:
+            raise HTTPException(status_code=422, detail={"code": "GRUP_GAJI_TIDAK_DITEMUKAN", "message": "Grup gaji tidak ditemukan."})
+    return baris, grup or None
+
+
+@router.get("/impor/templat")
+async def templat_impor_karyawan(request: Request):
+    from ..services import karyawan_impor as KI
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        await _siap_impor(conn, ctx)
+    return Response(content=KI.templat_xlsx(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="templat-impor-karyawan.xlsx"'})
+
+
+@router.post("/impor/baca")
+async def baca_impor_karyawan(request: Request, berkas: UploadFile = File(...)):
+    from ..services import karyawan_impor as KI
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        await _siap_impor(conn, ctx)
+    isi = await berkas.read(2 * 1024 * 1024 + 1)
+    if len(isi) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail={"code": "BERKAS_TERLALU_BESAR", "message": "Berkas maksimal 2 MB."})
+    return {"success": True, "data": KI.baca_xlsx(isi)}
+
+
+@router.post("/impor/pratinjau")
+async def pratinjau_impor_karyawan(request: Request, body: dict):
+    from ..services import karyawan_impor as KI
+    ctx = get_user_context(request)
+    baris, grup = _isi_impor(body or {})
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction(readonly=True):
+            cakupan = await _siap_impor(conn, ctx)
+            r = KI.bersih(await KI.rencana(conn, ctx["tenant_id"], baris, grup, cakupan))
+    return {"success": True, "data": {**r, "payload": {"baris": baris, "pay_group_id": str(grup) if grup else None}}}
+
+
+@router.post("/impor")
+async def impor_karyawan(request: Request, body: dict, response: Response = None):
+    """Tulis impor ATOMIK; badan = payload pratinjau; X-Idempotency-Key opsional."""
+    from ..services import idem_buat
+    from ..services import karyawan_impor as KI
+    ctx = get_user_context(request)
+    baris, grup = _isi_impor(body or {})
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction():
+            cakupan = await _siap_impor(conn, ctx)
+            kp, sd, lama = await idem_buat.mulai_aksi(conn, ctx, idem_buat.kunci_dari(request), "EMPLOYEE_IMPORT", "batch", lambda: body, response)
+            if lama is not None:
+                return lama
+            data = await KI.tulis(conn, ctx["tenant_id"], baris, grup, cakupan, ctx["user_id"], catat_audit_setelan)
+            hasil = {"success": True, "message": f"{data['jumlah']} karyawan diimpor.", "data": data}
+            if kp:
+                hasil = await idem_buat.simpan(conn, ctx, kp, sd, "EMPLOYEE_IMPORT", hasil, None)
+            return hasil
 
 
 # ========== CREATE ==========
