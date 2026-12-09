@@ -171,7 +171,7 @@ async def list_payroll_runs(
         rows = await conn.fetch(
             f"""SELECT id, payroll_number, period_start, period_end, payment_date,
                        description, total_basic_salary, total_allowances, total_deductions,
-                       total_net_salary, employee_count, status, created_at
+                       total_net_salary, employee_count, status, created_at, run_type
                 FROM payroll_runs WHERE {where}
                 ORDER BY period_start DESC
                 LIMIT {page_size} OFFSET {offset}""",

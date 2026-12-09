@@ -39,3 +39,11 @@ def test_migrasi_hanya_menambah_dua_nilai_dan_rollback_menolak_bila_terpakai():
     assert "'payroll_run'" in naik and "'payroll_payment'" in naik and "'employee_advance'" in naik and "'mutasi_bank_impor'" in naik
     assert "payroll_run" not in turun.split("ADD CONSTRAINT")[1] and "RAISE EXCEPTION" in turun
     assert "DELETE FROM schema_migrations" in turun
+
+
+def test_daftar_penggajian_memuat_run_type():
+    """B2/B3: FE perlu menandai THR/bonus di daftar (detail = SELECT * sudah memuatnya)."""
+    import inspect
+    from app.routers import payroll_runs as PR
+    assert "created_at, run_type" in inspect.getsource(PR.list_payroll_runs)
+    assert 'SELECT * FROM payroll_runs WHERE id = $1' in inspect.getsource(PR.get_payroll_run)
