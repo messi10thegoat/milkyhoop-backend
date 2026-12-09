@@ -98,7 +98,13 @@ def get_user_context(request: Request) -> dict:
     }
 
 
-def _so_doc(items: list, discount_amount, shipping_amount, shipping_tax=None, presisi: int = 2) -> dict:
+def _periksa_diskon_ganda(persen, nominal) -> None:
+    """Diskon dokumen = SALAH SATU: persen (server hitung dari neto baris) ATAU nominal ketikan. Keduanya > 0 = 422 (tak ada tebakan mana yang menang)."""
+    if (persen or 0) > 0 and (nominal or 0) > 0:
+        raise HTTPException(status_code=422, detail={"code": "DISKON_GANDA", "message": "Isi diskon dokumen sebagai persen ATAU nominal, jangan keduanya."})
+
+
+def _so_doc(items: list, discount_amount, shipping_amount, shipping_tax=None, presisi: int = 2, discount_percent=0) -> dict:
     """SO memakai kalkulator bersama (services/sales_doc_calc.py) -- menggantikan
     salinan lokal yang memotong pajak dengan int() (Law 9) dan mengurangkan diskon
     dokumen SESUDAH PPN. Arti kolom SO dipertahankan: subtotal header = SIGMA neto baris
@@ -106,7 +112,7 @@ def _so_doc(items: list, discount_amount, shipping_amount, shipping_tax=None, pr
     """
     try:
         doc = compute_document(
-            items, doc_discount_amount=discount_amount or 0,
+            items, doc_discount_amount=discount_amount or 0, doc_discount_percent=discount_percent or 0,
             shipping_amount=shipping_amount or 0, shipping_tax=shipping_tax, presisi=presisi,
         )
     except DocumentDiscountError as e:
@@ -833,8 +839,9 @@ async def create_sales_order(request: Request, body: CreateSalesOrderRequest, re
                     conn, ctx["tenant_id"], body.shipping_tax_code_id, _items,
                     body.shipping_amount, "tax_id",
                 )
+                _periksa_diskon_ganda(body.discount_percent, body.discount_amount)
                 _doc = _so_doc(_items, body.discount_amount, body.shipping_amount, _ship,
-                               presisi=await UP.presisi_tenant(conn, ctx["tenant_id"]))
+                               presisi=await UP.presisi_tenant(conn, ctx["tenant_id"]), discount_percent=body.discount_percent)
                 await tolak_ppn_bila_non_pkp(conn, ctx["tenant_id"], _doc["tax_amount"])  # #34
                 calculated_items = _doc["items"]
                 totals = {
@@ -894,7 +901,7 @@ async def create_sales_order(request: Request, body: CreateSalesOrderRequest, re
                     body.shipping_address,
                     body.shipping_method,
                     totals["subtotal"],
-                    body.discount_amount,
+                    (_doc["doc_discount"] if body.discount_percent else body.discount_amount),   # persen: yang disimpan = nominal hasil server
                     totals["tax_amount"],
                     body.shipping_amount,
                     totals["total_amount"],
@@ -992,7 +999,8 @@ async def calculate_sales_order(request: Request, body: CreateSalesOrderRequest)
             conn, ctx["tenant_id"], body.shipping_tax_code_id, _items,
             body.shipping_amount, "tax_id",
         )
-        doc = _so_doc(_items, body.discount_amount, body.shipping_amount, _ship,
+        _periksa_diskon_ganda(body.discount_percent, body.discount_amount)
+        doc = _so_doc(_items, body.discount_amount, body.shipping_amount, _ship, discount_percent=body.discount_percent,
                       presisi=await UP.presisi_tenant(conn, ctx["tenant_id"]))
         await tolak_ppn_bila_non_pkp(conn, ctx["tenant_id"], doc["tax_amount"])  # #34
         _isyarat = await SB.isyarat(conn, ctx["tenant_id"], body.order_date, await tanggal_dokumen(conn, ctx["tenant_id"]), _items,
@@ -1169,6 +1177,8 @@ async def update_sales_order(
                 for field, value in update_data.items():
                     if field in ("dp_percent", "dp_amount"):
                         continue  # ditulis blok uang muka di bawah (sesudah total baru diketahui)
+                    if field == "discount_percent":
+                        continue  # bukan kolom: server menghitung nominalnya di blok hitung-ulang (discount_amount)
                     if field == "customer_id":
                         # customer_id tetap butuh cast uuid; null tetap boleh
                         # lewat (mengosongkan relasi) tanpa memanggil UUID(None).
@@ -1186,13 +1196,15 @@ async def update_sales_order(
                 # menghitung ulang dari baris tersimpan -- dulu total_amount dibiarkan basi.
                 _fs = body.model_fields_set
                 _recalc = body.items is not None or bool(
-                    {"discount_amount", "shipping_amount", "shipping_tax_code_id"} & _fs
+                    {"discount_amount", "discount_percent", "shipping_amount", "shipping_tax_code_id"} & _fs
                 )
                 if _recalc:
                     current = await conn.fetchrow(
                         "SELECT discount_amount, shipping_amount, shipping_tax_code_id FROM sales_orders WHERE id = $1",
                         _so_uuid(order_id),
                     )
+                    _pct = body.discount_percent if "discount_percent" in _fs else None
+                    _periksa_diskon_ganda(_pct, body.discount_amount)
                     discount_amt = (
                         body.discount_amount
                         if body.discount_amount is not None
@@ -1229,10 +1241,14 @@ async def update_sales_order(
                     _ship = await resolve_shipping_tax(
                         conn, ctx["tenant_id"], _ship_code, _src, shipping_amt, "tax_id"
                     )
-                    _doc = _so_doc(_src, discount_amt, shipping_amt, _ship,
+                    _doc = _so_doc(_src, (0 if _pct else discount_amt), shipping_amt, _ship, discount_percent=_pct,
                                    presisi=await UP.presisi_dari(conn, ctx["tenant_id"], "sales_orders", _so_uuid(order_id)))
                     await tolak_ppn_bila_non_pkp(conn, ctx["tenant_id"], _doc["tax_amount"])  # #34
                     calculated_items = _doc["items"]
+                    if _pct:      # persen: yang disimpan = nominal hasil server (sama dengan jalur buat)
+                        updates.append(f"discount_amount = ${param_idx}")
+                        params.append(_doc["doc_discount"])
+                        param_idx += 1
 
                     for fld, val in [
                         ("subtotal", _doc["net_subtotal"]),
