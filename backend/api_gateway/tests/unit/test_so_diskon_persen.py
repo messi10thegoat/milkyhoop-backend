@@ -39,7 +39,7 @@ def test_ganda_ditolak_422_berkode_dan_satu_isi_lolos():
 
 
 def test_skema_menerima_persen_opsional_dan_batas_0_100():
-    base = {"customer_id": "c", "customer_name": "x", "items": []}
+    base = {"order_date": "2026-12-10", "customer_id": "c", "customer_name": "x", "items": [{"description": "a", "quantity": 1, "unit_price": 1000}]}
     assert CreateSalesOrderRequest(**base).discount_percent is None
     assert CreateSalesOrderRequest(**base, discount_percent="12.5").discount_percent == D("12.5")
     assert UpdateSalesOrderRequest(discount_percent="5").discount_percent == D("5")
