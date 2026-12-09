@@ -3968,6 +3968,10 @@ async def get_item(request: Request, item_id: UUID):
                 else None,
                 "sales_tax": row.get("sales_tax"),
                 "purchase_tax": row.get("purchase_tax"),
+                "sales_tax_id": str(row["sales_tax_id"]) if row.get("sales_tax_id") else None,        # Ubah barang prefill (aditif)
+                "purchase_tax_id": str(row["purchase_tax_id"]) if row.get("purchase_tax_id") else None,
+                "inventory_account": f"{row['inventory_acct_code']} - {row['inventory_acct_name']}" if row.get("inventory_acct_code") else None,
+                "cogs_account": f"{row['cogs_acct_code']} - {row['cogs_acct_name']}" if row.get("cogs_acct_code") else None,
                 "sales_price": row.get("sales_price") or row.get("harga_jual"),
                 "purchase_price": row.get("purchase_price"),
                 "current_stock": row.get("current_stock"),
