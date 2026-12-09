@@ -29,6 +29,7 @@ import asyncpg
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from ..services import kasbon_sumber as KSB
 from ..services import teks_galat as tg
 from ..services import kasbank_tulis as KT
 from ..services.galat_berkode import GalatBerkode
@@ -158,6 +159,8 @@ async def _rencana_kasbon(conn, ctx, body: GrantAdvanceRequest, pratinjau: bool 
         )
         if not src:
             blocks.append(_blok("KASBON_SOURCE_NOT_FOUND", 404, "Akun sumber (kas/bank) tidak ditemukan"))
+        elif await KSB.ditolak(conn, tid, src["id"]):      # flag gelap kasbon_sumber_kas_v1
+            blocks.append(_blok(KSB.KODE, 422, KSB.PESAN))
     if src and adv_acct and src["id"] == adv_acct:
         blocks.append(_blok("KASBON_SOURCE_IS_ADVANCE", 400, "Akun sumber tidak boleh sama dengan akun Piutang Karyawan"))
     emp = await conn.fetchrow("SELECT id, name FROM employees WHERE id = $1 AND tenant_id = $2", body.employee_id, tid)
