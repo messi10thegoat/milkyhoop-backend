@@ -23,7 +23,7 @@ class _Conn:
         return self.flag
 
     async def fetchrow(self, sql, *a):
-        return self.akun
+        return self.akun if "chart_of_accounts" in sql else None   # kueri lain (mis. periode akuntansi) = tak ada baris
 
 
 def _body(**k):
