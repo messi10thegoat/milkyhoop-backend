@@ -150,6 +150,8 @@ class CreateSalesOrderRequest(BaseModel):
     # V290: kosong = ikut kode pajak barang; NONE = ongkir tanpa PPN.
     shipping_tax_code_id: Optional[str] = None
     discount_amount: int = Field(0, ge=0, description="Order discount")
+    # Diskon dokumen dalam PERSEN dari neto baris (server menghitung nominalnya; pola Faktur/Penawaran). Persen + nominal sekaligus = 422 DISKON_GANDA.
+    discount_percent: Optional[Decimal] = Field(None, ge=0, le=100)
     notes: Optional[str] = Field(None, description="Notes to customer")
     internal_notes: Optional[str] = Field(None, description="Internal notes")
     # Syarat DP boleh diisi SEJAK PEMBUATAN. Sebelum ini ketiganya hanya ada di
@@ -222,6 +224,7 @@ class UpdateSalesOrderRequest(BaseModel):
     shipping_amount: Optional[int] = Field(None, ge=0)
     shipping_tax_code_id: Optional[str] = None
     discount_amount: Optional[int] = Field(None, ge=0)
+    discount_percent: Optional[Decimal] = Field(None, ge=0, le=100)
     notes: Optional[str] = None
     internal_notes: Optional[str] = None
     # T199: syarat DP dapat diubah di SO draft (butir 2.3).
