@@ -121,3 +121,10 @@ def test_diskon_dihitung_sebagai_kapasitas_bayar(sisa):
     with pytest.raises(HTTPException) as e:
         _jalan(_body("400000", [(INV1, "300000"), (INV2, "200001")], diskon="100000"))   # satu rupiah lewat
     assert e.value.status_code == 400
+
+
+def test_total_alokasi_lebih_satu_rupiah_ditolak(sisa):
+    """tiap alokasi <= sisa faktur (lolos penjaga 1), tapi Σ 500.000 > bayar 499.999: penjaga 2 menolak selisih 1 rupiah."""
+    with pytest.raises(HTTPException) as e:
+        _jalan(_body("499999", [(INV1, "300000"), (INV2, "200000")]))
+    assert e.value.status_code == 400 and "melebihi jumlah bayar" in e.value.detail
