@@ -820,7 +820,7 @@ async def calculate_payroll(request: Request, run_id: UUID):
                     ketik = await conn.fetchval("SELECT SUM(amount) FROM payroll_run_inputs WHERE payroll_id = $1 AND employee_id = $2", run_id, emp_id)
                     tetap = sum(Decimal(str(c["amount"] or 0)) for c in salary_config
                                 if components_map.get(str(c["component_id"]), {}).get("type") == "earning" and components_map.get(str(c["component_id"]), {}).get("is_fixed"))
-                    slip = await THR.slip(conn, ctx["tenant_id"], jenis_run, dict(employee), tetap, ketik, period_start, period_end, period_start.year)
+                    slip = await THR.slip(conn, ctx["tenant_id"], jenis_run, dict(employee), tetap, ketik, period_start, period_end, period_start.year if bg35 else 2024)
                 elif not salary_config and not piece_lines:
                     empty_employees.append((str(emp_id), employee["name"]))
                     continue
