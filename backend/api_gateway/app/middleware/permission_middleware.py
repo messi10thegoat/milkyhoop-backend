@@ -358,6 +358,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank-transfers/preview$", ["POST"], "kas_bank", "C"),  # B8 pratinjau buat transfer, izin = buat
     (r"^/api/bank-transfers/[^/]+/void$", ["POST"], "kas_bank", "V"),
     (r"^/api/bank-transactions/[^/]+/void$", ["POST"], "kas_bank", "V"),
+    (r"^/api/bank-transactions/[^/]+/akui-penangguhan/[^/]+/batal$", ["POST"], "kas_bank", "V"),  # BUG-510 batal pengakuan = izin V (turunan void)
     (r"^/api/bank-transactions/[^/]+/akui-penangguhan$", ["POST"], "kas_bank", "V"),  # BUG-510: turunan void (izin sama), flag gelap kasbank_penangguhan_v1
     # LAMPIRAN 9 Nov 2026 (pabrik lampiran_induk, V493): unggah = U, baca/unduh = R, lepas = D -- pola lampiran PO/NK
     (r"^/api/bank-transactions/[^/]+/attachments$", ["POST"], "kas_bank", "U"),

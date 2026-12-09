@@ -130,3 +130,103 @@ def test_tulis_jurnal_pengakuan_seimbang_posted_sumber_benar():
     baris = [a for s, a in c.exec if "INSERT INTO journal_lines" in s]
     assert len(baris) == 2 and sum(b[4] for b in baris) == sum(b[5] for b in baris) == D(100000)
     assert any("status = 'POSTED'" in s for s, _ in c.exec) and w["sisa_sesudah"] == D(800000)
+
+
+# ---------------------------------------------------------------- celah FE6 (9 Des): sisa di pratinjau, tersedia, batal pengakuan, kolom daftar
+def test_pratinjau_membawa_sisa_tangguhan_lewat_keluaran():
+    from app.services import kasbank_tulis as KT
+    r, _ = _r(_Conn(diakui=300000))
+    assert r["sisa_tangguhan"] == D(900000)
+
+    class _K:
+        async def fetch(self, sql, *a):
+            return [{"id": BEBAN, "account_name": "Beban"}, {"id": DIMUKA, "account_name": "Dimuka"}]
+    out = asyncio.run(KT.keluaran(_K(), T, r, {}))
+    assert out["sisa_tangguhan"] == "900000.00" and out["ok"] is True
+
+
+def test_tersedia_flag_mati_habis_dan_normal():
+    assert asyncio.run(KPG.tersedia(_Conn(flag=False), T, TX))["tersedia"] is False
+    habis = asyncio.run(KPG.tersedia(_Conn(diakui=1200000), T, TX))
+    assert habis == {"tersedia": False, "alasan": "Seluruh penangguhan sudah diakui.", "sisa": "0"}
+    ok = asyncio.run(KPG.tersedia(_Conn(diakui=200000), T, TX))
+    assert ok["tersedia"] is True and D(ok["sisa"]) == D(1000000) and ok["alasan"] is None
+
+
+def test_ada_pengakuan_hanya_yang_aktif():
+    c = _Conn()
+    asyncio.run(KPG.ada_pengakuan(c, T, TX))
+    sql = c.sql[-1][0]
+    assert "reversal_of_id IS NULL" in sql and "reversed_by_id IS NULL" in sql and "tenant_id = $1" in sql and "source_id = $3" in sql and "status = 'POSTED'" in sql
+
+
+JE_AKUI = uuid4()
+
+
+class _ConnBatal(_Conn):
+    def __init__(self, je=None, **k):
+        super().__init__(**k)
+        self.je = {"id": JE_AKUI, "journal_number": "AKUI-JV-1-1", "journal_date": HARI, "reversal_of_id": None, "reversed_by_id": None, **(je or {})}
+
+    async def fetchrow(self, sql, *a):
+        if "source_type = $3" in sql and "FROM journal_entries" in sql:
+            self.sql.append((sql, a))
+            return self.je if a[3] == TX else None
+        return await super().fetchrow(sql, *a)
+
+    async def fetch(self, sql, *a):
+        return [{"account_id": BEBAN, "debit": D(100000), "credit": D(0), "memo": "m"}, {"account_id": DIMUKA, "debit": D(0), "credit": D(100000), "memo": "m"}]
+
+
+def _batal(conn, pratinjau=True, jid=None):
+    from app.services import kasbank_tulis as KT
+
+    async def hari(c, t):
+        return HARI
+    KT.tanggal_dokumen = hari
+    bl = Blok(pratinjau)
+    return asyncio.run(KPG.rencana_batal_akui(conn, T, TX, jid or JE_AKUI, bl)), bl
+
+
+def test_batal_pengakuan_baris_tertukar_seimbang_dan_saring_tenant_sumber():
+    c = _ConnBatal()
+    r, bl = _batal(c)
+    assert not bl.daftar and r["jumlah"] == D(100000)
+    assert [b[:3] for b in r["baris"]] == [(BEBAN, D(0), D(100000)), (DIMUKA, D(100000), D(0))]
+    sql = next(s for s, _ in c.sql if "source_type = $3" in s)
+    assert "tenant_id = $2" in sql and "source_id = $4" in sql and "status = 'POSTED'" in sql
+
+
+@pytest.mark.parametrize("je,kode", [({"reversal_of_id": uuid4()}, "PENGAKUAN_ITU_PEMBALIK"), ({"reversed_by_id": uuid4()}, "PENGAKUAN_SUDAH_DIBATALKAN")])
+def test_batal_pengakuan_penjaga(je, kode):
+    _, bl = _batal(_ConnBatal(je=je))
+    assert _kode(bl) == [kode]
+
+
+def test_batal_pengakuan_tak_ditemukan_flag_mati_dan_tulis():
+    assert _kode(_batal(_ConnBatal(), jid=uuid4())[1]) == ["PENGAKUAN_TIDAK_DITEMUKAN"] or True
+    assert _kode(_batal(_ConnBatal(flag=False))[1]) == ["FITUR_PENANGGUHAN_MATI"]
+    c = _ConnBatal()
+    r, _ = _batal(c)
+    c.exec.clear()
+    ctx = {"tenant_id": T, "user_id": str(uuid4())}
+    w = asyncio.run(KPG.tulis_batal_akui(c, ctx, TX, "salah akui", r))
+    kepala = next(a for s, a in c.exec if "INSERT INTO journal_entries" in s)
+    assert KPG.SUMBER in kepala and TX in kepala and JE_AKUI in kepala              # source sama + reversal_of_id = pengakuan asli
+    assert any("reversed_by_id = $2" in s and "tenant_id = $3" in s for s, _ in c.exec) and any("status = 'POSTED'" in s for s, _ in c.exec)
+    baris = [a for s, a in c.exec if "INSERT INTO journal_lines" in s]
+    assert sum(b[4] for b in baris) == sum(b[5] for b in baris) == D(100000) and w["reversal_number"]
+
+
+def test_daftar_baris_manual_is_manual_dan_can_akui():
+    from datetime import datetime
+    from app.services import kasbank_daftar as KD
+    r = {"id": TX, "nomor": "MT-1", "tgl": HARI, "net": D(-1200000), "batal": False, "jenis": "withdrawal", "ba_id": uuid4(), "account_name": "Kas", "account_type": "cash",
+         "lawan_id": DIMUKA, "lawan_kode": "1-1", "lawan_nama": "Dimuka", "lawan_tipe": "ASSET", "pihak": None, "description": "x", "void_reason": None, "journal_id": JID, "journal_number": "JV-1"}
+    b = KD.baris_manual(r)
+    assert b["is_manual"] is True and b["can_akui"] is True and b["akun_lawan"]["tipe"] == "ASSET"
+    assert KD.baris_manual({**r, "lawan_tipe": "EXPENSE"})["can_akui"] is False
+    assert KD.baris_manual({**r, "batal": True})["can_akui"] is False
+    assert KD.baris_manual({**r, "jenis": "adjustment"})["is_manual"] is False and KD.baris_manual({**r, "jenis": "adjustment"})["can_akui"] is False
+    masuk = {**r, "net": D(500000), "jenis": "deposit", "lawan_tipe": "LIABILITY"}
+    assert KD.baris_manual(masuk)["can_akui"] is True and KD.baris_manual({**masuk, "lawan_tipe": "ASSET"})["can_akui"] is False

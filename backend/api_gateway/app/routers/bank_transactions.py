@@ -119,7 +119,8 @@ async def get_bank_transaction(request: Request, transaction_id: UUID):
         r = await conn.fetchrow(KD.SQL_SATU + " AND bt.id = $2", tid, transaction_id)
         if not r:
             raise HTTPException(status_code=404, detail=TIDAK_ADA)
-        return {"success": True, "data": {**KD.baris_manual(r), "aksi_tersedia": await KD.aksi_tersedia_manual(conn, tid, transaction_id)}}
+        return {"success": True, "data": {**KD.baris_manual(r), "aksi_tersedia": {**await KD.aksi_tersedia_manual(conn, tid, transaction_id),
+                                                                                  **await KD.akui_tersedia(conn, tid, transaction_id)}}}
 
 
 @router.get("/{transaction_id}/pdf")
@@ -196,3 +197,18 @@ async def akui_penangguhan(request: Request, transaction_id: UUID, body: KPG.Aku
             w = await KPG.tulis_akui(conn, ctx, transaction_id, body, r)
     return {"success": True, "message": "Penangguhan diakui", "data": {"journal_id": str(w["journal_id"]), "journal_number": w["journal_number"],
                                                                       "sisa_tangguhan": str(w["sisa_sesudah"])}}
+
+
+@router.post("/{transaction_id}/akui-penangguhan/{journal_id}/batal")
+async def batal_akui_penangguhan(request: Request, transaction_id: UUID, journal_id: UUID, body: KPG.BatalAkuiRequest):
+    """BUG-510: batalkan SATU pengakuan penangguhan -> jurnal pembalik (asli tetap POSTED, Law 2); sisa tangguhan naik lagi. Kunci advisory = kunci Akui."""
+    ctx = get_user_context(request)
+    if not ctx["user_id"]:
+        raise HTTPException(status_code=401, detail="ID pengguna wajib ada.")
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await KPG.kunci_akui(conn, transaction_id)
+            r = await KPG.rencana_batal_akui(conn, ctx["tenant_id"], transaction_id, journal_id, Blok(False), kunci=True)
+            w = await KPG.tulis_batal_akui(conn, ctx, transaction_id, body.reason, r)
+    return {"success": True, "message": "Pengakuan penangguhan dibatalkan", "data": {"reversal_journal_id": str(w["reversal_journal_id"]), "reversal_number": w["reversal_number"]}}

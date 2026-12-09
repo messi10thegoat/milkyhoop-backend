@@ -48,47 +48,67 @@ async def sudah_diakui(conn, tid: str, tx_id, akun_dimuka) -> Decimal:
 
 
 async def ada_pengakuan(conn, tid: str, tx_id) -> bool:
-    """Dipakai penjaga void mutasi asal: ada jurnal pengakuan POSTED (tenant-bersaring) untuk mutasi ini?"""
-    return (await conn.fetchval("SELECT EXISTS (SELECT 1 FROM journal_entries WHERE tenant_id = $1 AND source_type = $2 AND source_id = $3 AND status = 'POSTED')",
+    """Dipakai penjaga void mutasi asal: ada jurnal pengakuan AKTIF (POSTED, bukan pembalik, belum dibalik; tenant-bersaring) untuk mutasi ini?"""
+    return (await conn.fetchval("SELECT EXISTS (SELECT 1 FROM journal_entries WHERE tenant_id = $1 AND source_type = $2 AND source_id = $3 AND status = 'POSTED' "
+                                "AND reversal_of_id IS NULL AND reversed_by_id IS NULL)",
                                 tid, SUMBER, tx_id)) is True
 
 
-async def rencana_akui(conn, tid: str, tx_id, body: AkuiPenangguhanRequest, bl: Blok, kunci: bool = False) -> dict:
-    """POST /api/bank-transactions/{id}/akui-penangguhan (+/preview). Urutan blok = urutan pemeriksaan. kunci=True (tulis) -> FOR UPDATE mutasi."""
-    hasil = {"blocks": bl.daftar, "peringatan": bl.peringatan, "baris": [], "saldo": [], "tx": None, "je": None, "jumlah": Decimal(0), "sisa": Decimal(0), "keluar": None}
+async def _dasar(conn, tid: str, tx_id, bl: Blok, kunci: bool = False) -> Optional[dict]:
+    """Bagian BERSAMA Akui + 'tersedia': flag, mutasi manual sah, jurnal asli, satu akun dimuka, jenisnya, SISA dari jurnal. Blok -> None (blok sudah dicatat di bl)."""
     if not await flag_aktif(conn, tid):
         bl.galat("FITUR_PENANGGUHAN_MATI", 400, "Penangguhan belum aktif untuk usaha ini.")
-        return hasil
+        return None
     tx = await conn.fetchrow(KT.SQL_MUTASI_VOID + (" FOR UPDATE OF bt" if kunci else ""), tx_id, tid)
     if not tx:
         bl.galat("MUTASI_TIDAK_DITEMUKAN", 404, "Mutasi tidak ditemukan di usaha ini.")
-        return hasil
-    hasil["tx"] = tx
+        return None
     if not tx["asal_sah"] or not tx["journal_id"]:
         bl.galat("BUKAN_MUTASI_MANUAL", 400, "Penangguhan hanya untuk Uang Masuk/Keluar manual.")
-        return hasil
+        return None
     if tx["status"] == "VOIDED":
         bl.galat("MUTASI_SUDAH_DIBATALKAN", 400, "Mutasi ini sudah dibatalkan.")
-        return hasil
+        return None
     je = await conn.fetchrow("SELECT id, journal_number, reversed_by_id FROM journal_entries WHERE id = $1 AND tenant_id = $2", tx["journal_id"], tid)
-    hasil["je"] = je
     if je is None or je["reversed_by_id"]:
         bl.galat("JURNAL_SUDAH_DIBALIK", 409, "Jurnal mutasi ini sudah dibalik.")
-        return hasil
+        return None
     keluar = tx["transaction_type"] != "deposit"
-    hasil["keluar"] = keluar
     lines = await conn.fetch("SELECT account_id, debit, credit FROM journal_lines WHERE journal_id = $1", je["id"])
     # akun dimuka = SATU-SATUNYA baris non-rekening di sisi lawan (keluar: debit; masuk: kredit); banyak baris (multibaris) belum didukung
     sisi = [x for x in lines if x["account_id"] != tx["bank_coa_id"] and _d(x["debit" if keluar else "credit"]) > 0]
     if len(sisi) != 1:
         bl.galat("AKUN_DIMUKA_TIDAK_TUNGGAL", 400, "Mutasi ini tidak punya satu akun dimuka yang jelas (mutasi multi-baris belum bisa ditangguhkan).")
-        return hasil
+        return None
     dimuka = sisi[0]["account_id"]
     nilai = _d(sisi[0]["debit" if keluar else "credit"])
     ad = await conn.fetchrow("SELECT id, account_type FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2", dimuka, tid)
     if not ad or ad["account_type"] != ("ASSET" if keluar else "LIABILITY"):
         bl.galat("AKUN_BUKAN_PENANGGUHAN", 400, "Akun lawan mutasi ini bukan akun %s." % ("beban dibayar di muka (aset)" if keluar else "pendapatan diterima di muka (kewajiban)"))
+        return None
+    pernah = await sudah_diakui(conn, tid, tx_id, dimuka) if keluar else -await sudah_diakui(conn, tid, tx_id, dimuka)
+    return {"tx": tx, "je": je, "keluar": keluar, "dimuka": dimuka, "nilai": nilai, "sisa": nilai - pernah}
+
+
+async def tersedia(conn, tid: str, tx_id) -> dict:
+    """Untuk detail mutasi (aksi_tersedia.akui_penangguhan): {tersedia, alasan, sisa}. Penentu SAMA dgn Akui (_dasar) -- bukan salinan aturan di tempat lain."""
+    bl = Blok(True)
+    d = await _dasar(conn, tid, tx_id, bl)
+    if d is None:
+        return {"tersedia": False, "alasan": bl.daftar[0]["message"], "sisa": None}
+    if d["sisa"] <= 0:
+        return {"tersedia": False, "alasan": "Seluruh penangguhan sudah diakui.", "sisa": "0"}
+    return {"tersedia": True, "alasan": None, "sisa": str(d["sisa"])}
+
+
+async def rencana_akui(conn, tid: str, tx_id, body: AkuiPenangguhanRequest, bl: Blok, kunci: bool = False) -> dict:
+    """POST /api/bank-transactions/{id}/akui-penangguhan (+/preview). Urutan blok = urutan pemeriksaan. kunci=True (tulis) -> FOR UPDATE mutasi."""
+    hasil = {"blocks": bl.daftar, "peringatan": bl.peringatan, "baris": [], "saldo": [], "tx": None, "je": None, "jumlah": Decimal(0), "sisa": Decimal(0), "keluar": None}
+    d = await _dasar(conn, tid, tx_id, bl, kunci)
+    if d is None:
         return hasil
+    tx, je, keluar, dimuka, sisa = d["tx"], d["je"], d["keluar"], d["dimuka"], d["sisa"]
+    hasil.update(tx=tx, je=je, keluar=keluar, sisa=sisa, sisa_tangguhan=sisa)
     akui = KT._uuid(bl, body.akun_pengakuan_id, "AKUN_PENGAKUAN_TIDAK_SAH", "Akun pengakuan tidak valid.")
     tujuan = await conn.fetchrow("SELECT id, account_type, is_header FROM chart_of_accounts WHERE id = $1 AND tenant_id = $2", akui, tid) if akui else None
     if akui and not tujuan:
@@ -96,9 +116,6 @@ async def rencana_akui(conn, tid: str, tx_id, body: AkuiPenangguhanRequest, bl: 
     elif tujuan and (tujuan["is_header"] or tujuan["account_type"] not in (TIPE_BEBAN if keluar else TIPE_PENDAPATAN)):
         bl.galat("AKUN_PENGAKUAN_SALAH_JENIS", 400, "Akun pengakuan harus akun %s (bukan akun induk)." % ("beban" if keluar else "pendapatan"))
     await periode_terbuka(conn, tid, body.tanggal, bl)
-    pernah = await sudah_diakui(conn, tid, tx_id, dimuka) if keluar else -await sudah_diakui(conn, tid, tx_id, dimuka)
-    sisa = nilai - pernah
-    hasil["sisa"] = sisa
     jumlah = _d(body.jumlah)
     if jumlah > sisa:
         bl.galat("SISA_TANGGUHAN_KURANG", 400, "Jumlah melebihi sisa tangguhan (sisa %s)." % sisa)
@@ -126,3 +143,55 @@ async def tulis_akui(conn, ctx: dict, tx_id, body: AkuiPenangguhanRequest, r: di
                            uuid_module.uuid4(), jid, i, akun_id, debit, kredit, memo)
     await conn.execute("UPDATE journal_entries SET status = 'POSTED' WHERE id = $1", jid)
     return {"journal_id": jid, "journal_number": nomor, "sisa_sesudah": r["sisa"] - r["jumlah"]}
+
+
+class BatalAkuiRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500, description="Alasan batal pengakuan")
+
+
+async def rencana_batal_akui(conn, tid: str, tx_id, journal_id, bl: Blok, kunci: bool = False) -> dict:
+    """POST /api/bank-transactions/{id}/akui-penangguhan/{journal_id}/batal. Jurnal pengakuan (source KASBANK_AKUI + source_id=mutasi asal, tenant-bersaring) dibalik;
+    sisa tangguhan naik lagi karena pembalik memakai source yang sama (dihitung dari jurnal). Kunci advisory = kunci Akui (kunci_akui)."""
+    hasil = {"blocks": bl.daftar, "peringatan": bl.peringatan, "baris": [], "saldo": [], "je": None, "jumlah": Decimal(0)}
+    if not await flag_aktif(conn, tid):
+        bl.galat("FITUR_PENANGGUHAN_MATI", 400, "Penangguhan belum aktif untuk usaha ini.")
+        return hasil
+    jid = KT._uuid(bl, journal_id, "PENGAKUAN_TIDAK_SAH", "Pengakuan tidak valid.")
+    je = await conn.fetchrow("SELECT id, journal_number, journal_date, reversal_of_id, reversed_by_id FROM journal_entries "
+                             "WHERE id = $1 AND tenant_id = $2 AND source_type = $3 AND source_id = $4 AND status = 'POSTED'" + (" FOR UPDATE" if kunci else ""),
+                             jid, tid, SUMBER, tx_id) if jid else None
+    if jid and je is None:
+        bl.galat("PENGAKUAN_TIDAK_DITEMUKAN", 404, "Pengakuan penangguhan tidak ditemukan untuk mutasi ini.")
+        return hasil
+    if je is None:
+        return hasil
+    hasil["je"] = je
+    if je["reversal_of_id"] is not None:
+        bl.galat("PENGAKUAN_ITU_PEMBALIK", 400, "Ini jurnal pembalik, bukan pengakuan.")
+        return hasil
+    if je["reversed_by_id"]:
+        bl.galat("PENGAKUAN_SUDAH_DIBATALKAN", 400, "Pengakuan ini sudah dibatalkan.")
+        return hasil
+    await periode_terbuka(conn, tid, je["journal_date"], bl)
+    await periode_terbuka(conn, tid, await KT.tanggal_dokumen(conn, tid), bl)
+    lines = await conn.fetch("SELECT * FROM journal_lines WHERE journal_id = $1 ORDER BY line_number", je["id"])
+    hasil["baris"], hasil["jumlah"] = KT._balik(lines), sum((_d(x["debit"]) for x in lines), Decimal(0))
+    return hasil
+
+
+async def tulis_batal_akui(conn, ctx: dict, tx_id, alasan: str, r: dict) -> dict:
+    """Jurnal PEMBALIK RV-<nomor pengakuan> (DRAFT -> baris tertukar -> POSTED; asli TETAP POSTED + reversed_by_id, Law 2). Source sama (KASBANK_AKUI, mutasi asal)."""
+    tid, je = ctx["tenant_id"], r["je"]
+    hari_ini = await KT.tanggal_dokumen(conn, tid)
+    rid = uuid_module.uuid4()
+    nomor = await NJ.nomor_jurnal_dokumen(conn, tid, f"RV-{je['journal_number']}", "AKUI")
+    await conn.execute(
+        "INSERT INTO journal_entries (id, tenant_id, journal_number, journal_date, description, source_type, source_id, reversal_of_id, status, total_debit, total_credit, created_by) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'DRAFT', $9, $9, $10)",
+        rid, tid, nomor, hari_ini, f"Batal pengakuan {je['journal_number']} - {alasan}", SUMBER, tx_id, je["id"], r["jumlah"], ctx["user_id"])
+    for i, (akun_id, debit, kredit, memo) in enumerate(r["baris"], 1):
+        await conn.execute("INSERT INTO journal_lines (id, journal_id, line_number, account_id, debit, credit, memo) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                           uuid_module.uuid4(), rid, i, akun_id, debit, kredit, memo)
+    await conn.execute("UPDATE journal_entries SET status = 'POSTED' WHERE id = $1", rid)    # Law 20
+    await conn.execute("UPDATE journal_entries SET reversed_by_id = $2, reversed_at = NOW() WHERE id = $1 AND tenant_id = $3", je["id"], rid, tid)
+    return {"reversal_journal_id": rid, "reversal_number": nomor}

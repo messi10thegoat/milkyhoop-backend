@@ -293,6 +293,7 @@ POST /api/bank-reconciliation/sessions/{session_id}/complete
 POST /api/bank-reconciliation/sessions/{session_id}/complete/preview
 POST /api/bank-reconciliation/sessions/{session_id}/import
 POST /api/bank-reconciliation/sessions/{session_id}/match
+POST /api/bank-transactions/{transaction_id}/akui-penangguhan/{journal_id}/batal
 POST /api/bank-transactions/{transaction_id}/akui-penangguhan
 POST /api/bank-transactions/{transaction_id}/akui-penangguhan/preview
 POST /api/bank-transactions/{transaction_id}/void

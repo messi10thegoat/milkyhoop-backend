@@ -490,6 +490,8 @@ async def keluaran(conn, tid: str, r: dict, payload) -> dict:
     tambahan = {"selisih": _rp(r["selisih"])} if "selisih" in r else {}
     if r.get("catatan"):
         tambahan["catatan"] = r["catatan"]
+    if r.get("sisa_tangguhan") is not None:     # BUG-510: sisa tangguhan sebelum Akui (pratinjau)
+        tambahan["sisa_tangguhan"] = _rp(r["sisa_tangguhan"])
     return {"ok": not blocks, "blocks": blocks, "peringatan": list(r.get("peringatan") or []), **tambahan,
             "jurnal": [{"account_id": str(i) if i else None, "account_name": nama.get(i), "debit": _rp(d), "credit": _rp(k), "memo": m}
                        for i, d, k, m in r["baris"]],

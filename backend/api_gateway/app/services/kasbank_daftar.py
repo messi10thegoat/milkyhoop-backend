@@ -37,14 +37,14 @@ SELECT bt.id, COALESCE(bt.transaction_number, je.journal_number) AS nomor, bt.tr
        bt.description, NULLIF(btrim(bt.payee_payer), '') AS pihak, bt.journal_id, je.journal_number, je.created_at AS je_at,
        je.created_by AS je_by, je.reversed_by_id, bt.voided_at, bt.voided_by, bt.void_reason,
        ba.id AS ba_id, ba.account_name, ba.account_type, bt.transaction_type AS jenis,
-       COALESCE(jb.net, 0) AS net, lw.id AS lawan_id, lw.account_code AS lawan_kode, lw.name AS lawan_nama,
+       COALESCE(jb.net, 0) AS net, lw.id AS lawan_id, lw.account_code AS lawan_kode, lw.name AS lawan_nama, lw.account_type AS lawan_tipe,
        (je.reversed_by_id IS NOT NULL OR bt.status = 'VOIDED') AS batal
 FROM bank_transactions bt
 JOIN bank_accounts ba ON ba.id = bt.bank_account_id AND ba.tenant_id = bt.tenant_id
 JOIN journal_entries je ON je.id = bt.journal_id AND je.tenant_id = bt.tenant_id
 LEFT JOIN LATERAL (SELECT SUM(jl.debit - jl.credit) AS net FROM journal_lines jl
                    WHERE jl.journal_id = je.id AND jl.account_id = ba.coa_id) jb ON true
-LEFT JOIN LATERAL (SELECT c.id, c.account_code, c.name FROM journal_lines jl
+LEFT JOIN LATERAL (SELECT c.id, c.account_code, c.name, c.account_type FROM journal_lines jl
                    JOIN chart_of_accounts c ON c.id = jl.account_id AND c.tenant_id = bt.tenant_id
                    WHERE jl.journal_id = je.id AND jl.account_id <> ba.coa_id ORDER BY jl.line_number LIMIT 1) lw ON true
 WHERE bt.tenant_id = $1 AND {KT.ASAL_MANUAL}"""
@@ -94,7 +94,11 @@ def baris_manual(r) -> dict:
                       else "Uang masuk" if arah(net) == "masuk" else "Uang keluar"),
         "status_text": "Dibatalkan" if r["batal"] else "Tercatat",
         "bank_account": {"id": str(r["ba_id"]), "account_name": r["account_name"], "account_type": r["account_type"]},
-        "akun_lawan": ({"id": str(r["lawan_id"]), "kode": r["lawan_kode"], "nama": r["lawan_nama"]} if r["lawan_id"] else None),
+        "akun_lawan": ({"id": str(r["lawan_id"]), "kode": r["lawan_kode"], "nama": r["lawan_nama"], "tipe": r.get("lawan_tipe")} if r["lawan_id"] else None),
+        # BUG-510: is_manual = bukan penyesuaian hitung fisik; can_akui = KANDIDAT statis (tak batal, akun lawan ASET utk keluar / KEWAJIBAN utk masuk). Flag, sisa, multi-baris
+        # tetap diputuskan server saat Akui/aksi_tersedia -- FE jangan menyimpulkan sendiri.
+        "is_manual": r.get("jenis") != "adjustment",
+        "can_akui": bool(r.get("jenis") != "adjustment" and not r["batal"] and r.get("lawan_tipe") == ("ASSET" if arah(net) == "keluar" else "LIABILITY")),
         "pihak": r["pihak"], "description": r["description"], "status": "dibatalkan" if r["batal"] else "tercatat",
         "position_text": position_text_manual(net, r["account_name"], r["batal"], r["void_reason"]),
         "aksi": None, "aksi_semua": [],
@@ -110,6 +114,16 @@ async def aksi_tersedia_manual(conn, tid: str, tx_id) -> dict:
         "batalkan": aksi(not r["blocks"], _pertama(r["blocks"])),
         "ubah": aksi(False, "Mutasi tercatat tidak bisa diubah; batalkan lalu catat ulang."),
     }
+
+
+async def akui_tersedia(conn, tid: str, tx_id) -> dict:
+    """BUG-510: {akui_penangguhan: {tersedia, alasan, sisa}} HANYA bila flag nyala ({} bila mati = bentuk lama persis). Dipanggil rute detail, TERPISAH dari aksi_tersedia_manual
+    (penentu batal tak berubah). Penentu = KPG._dasar (SATU, sama dgn Akui)."""
+    from . import kasbank_penangguhan as KPG
+    if not await KPG.flag_aktif(conn, tid):
+        return {}
+    t = await KPG.tersedia(conn, tid, tx_id)
+    return {"akui_penangguhan": {**aksi(t["tersedia"], t["alasan"]), "sisa": t["sisa"]}}
 
 
 # ---------------------------------------------------------------- transfer
