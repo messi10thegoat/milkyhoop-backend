@@ -140,6 +140,11 @@ KASUS_LATENSI = [("A1-k01-bersih", ["k01-nota-bersih.png"], None), ("A2-k02-bura
                  ("A5-k13-vendor-baru", ["k13-nota-vendor-baru.png"], None)]
 
 # MASTER 6 Des: teks tanpa dokumen -> AGEN; BUG-499 dijaga BE (faktur hanya dari nota). (id, teks, harapan) harapan: 'tanpa_kartu'|'kartu_vendor'
+KASUS_TABEL = [
+    ("TB1-daftar-barang-tabel", "tampilkan 5 barang di daftar barang dalam bentuk tabel: nama, satuan, harga jual"),
+    ("TB2-vendor-tabel", "buat tabel vendor yang ada: nama dan syarat bayar (hari)"),
+]
+
 KASUS_TEKS = [
     ("T01-sapaan", "halo", "tanpa_kartu"),
     ("T02-beli-tanpa-nota", "catat pembelian benang 10 kg dari toko UJI Benang Jaya", "tanpa_kartu"),
@@ -196,7 +201,8 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
     return {"id": kid, "jatuh_tempo": jt, "detik": detik, "n_model": n_model, "tools": tools, "barang": barang, "kartu_tool": [k.get("tool") for k in kartu], "klasifikasi": klas, "angka": angka, "jurnal": jur, "pajak": pajak,
             "blok": [[b.get("kode") for b in d.get("blok") or []] for d in dk], "blok_amplop": blokv, "pemasok": pem, "nota_terbaca": ntr,
             "galat": [e.get("pesan") for e in ev if e.get("jenis") == "galat"][:3],
-            "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400]}
+            "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400],
+            "teks_penuh": "\n".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")}
 
 
 async def utama(keluar: str, mode: str = "baru"):
@@ -216,7 +222,7 @@ async def utama(keluar: str, mode: str = "baru"):
             F[:] = [r["feature"] for r in await c.fetch(
                 "SELECT feature FROM tenant_features WHERE tenant_id = $1 AND enabled AND feature LIKE 'milkybook%'", TENANT)]
         print("FITUR", F, flush=True)
-    kasus = _kasus_termin() if mode == "termin" else (KASUS_LATENSI + await _kasus_lama() + _kasus_jasa()[:4]) if mode == "latensi" else _kasus_jasa() if mode == "jasa" else await _kasus_lama() if mode == "lama" else [(k, [], t) for k, t, _ in KASUS_TEKS] if mode == "teks" else KASUS
+    kasus = [(k, [], t) for k, t in KASUS_TABEL] if mode == "tabel" else _kasus_termin() if mode == "termin" else (KASUS_LATENSI + await _kasus_lama() + _kasus_jasa()[:4]) if mode == "latensi" else _kasus_jasa() if mode == "jasa" else await _kasus_lama() if mode == "lama" else [(k, [], t) for k, t, _ in KASUS_TEKS] if mode == "teks" else KASUS
     for kid, berkas, teks in kasus:
         try:
             r = await satu(kid, berkas, teks, _pemanggil_langganan(), pel)
@@ -229,6 +235,11 @@ async def utama(keluar: str, mode: str = "baru"):
         ok = [r for r in hasil if "detik" in r]
         print(f"LATENSI n={len(ok)} median_detik={st.median([r['detik'] for r in ok]) if ok else None} "
               f"median_model={st.median([r['n_model'] for r in ok]) if ok else None} maks_model={max([r['n_model'] for r in ok], default=None)}", flush=True)
+    if mode == "tabel":
+        import re as _re
+        for r in hasil:
+            r["pemisah"] = [l.strip() for l in (r.get("teks_penuh") or "").splitlines() if _re.match(r"^\s*\|?\s*:?-{3,}", l)]
+        print("VONIS-TABEL " + "; ".join(f"{r['id']} pemisah={r.get('pemisah')}" for r in hasil), flush=True)
     if mode == "termin":
         for r in hasil:
             r["termin_lulus"] = HARAP_TERMIN.get(r["id"]) in (r.get("jatuh_tempo") or [])
