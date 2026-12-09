@@ -124,6 +124,9 @@ class BankTransferDetail(BaseModel):
     fee_amount: int
     total_amount: int
 
+    # Unit 1 BE4: tanpa medan ini response_model MEMBUANG dibebankan_ke dari GET detail (uji salinan DB memanggil fungsi rute langsung, tak melewati response_model)
+    dibebankan_ke: Optional[str] = None
+
     # Fee account
     fee_account_id: Optional[str] = None
     fee_account_code: Optional[str] = None
