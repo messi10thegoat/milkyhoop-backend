@@ -643,8 +643,8 @@ async def list_expenses(
     request: Request,
     skip: int = Query(0, ge=0, description="Offset for pagination"),
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
-    status: Optional[Literal["all", "draft", "posted", "void"]] = Query(
-        "all", description="Filter by status"
+    status: Optional[Literal["all", "aktif", "draft", "posted", "void"]] = Query(
+        "all", description="Filter by status (aktif = semua kecuali void)"
     ),
     vendor_id: Optional[UUID] = Query(None, description="Filter by vendor"),
     account_id: Optional[UUID] = Query(None, description="Filter by expense account"),
@@ -680,7 +680,9 @@ async def list_expenses(
             params = [ctx["tenant_id"]]
             param_idx = 2
 
-            if status and status != "all":
+            if status == "aktif":
+                conditions.append("status <> 'void'")
+            elif status and status != "all":
                 conditions.append(f"status = ${param_idx}")
                 params.append(status)
                 param_idx += 1
