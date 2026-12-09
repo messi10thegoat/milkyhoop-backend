@@ -1,5 +1,6 @@
 """PROBE sementara (BE4, 10 Des): ukur perilaku NYATA impor sesi rekonsiliasi per format. Jalankan: pytest -s tests/unit/ukur_sesi_be4.py"""
-import io, json, pathlib, uuid, asyncio
+import io, json, pathlib, sys, uuid, asyncio
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import pytest
 from fastapi import HTTPException
 from starlette.datastructures import UploadFile
