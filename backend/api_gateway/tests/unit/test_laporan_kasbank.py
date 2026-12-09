@@ -137,3 +137,37 @@ def test_semua_rute_cek_flag_dulu_dan_sql_aman():
 def test_rute_terdaftar_get_saja_di_bawah_api_reports():
     paths = {(r.path, tuple(sorted(r.methods))) for r in R.router.routes}
     assert paths == {(f"/kasbank/{n}", ("GET",)) for n in ("daftar-kas", "histori-bank", "ringkasan-penerimaan", "ringkasan-pembayaran", "rincian-penerimaan", "rincian-pembayaran", "arus-kas-akun")}
+
+
+def test_daftar_kas_kontrol_independen_selisih_terlihat():
+    d = LK.daftar_kas(REK, {BCA: D(500000), KAS: D(1000)}, date(2026, 12, 9), saldo_gl_coa_kas=D(600000))
+    assert d["kontrol"]["dihitung"] is True and d["kontrol"]["saldo_buku_besar"]["nilai"] == 600000 and d["kontrol"]["selisih"]["nilai"] == -99000
+    ok = LK.daftar_kas(REK, {BCA: D(500000), KAS: D(1000)}, date(2026, 12, 9), saldo_gl_coa_kas=D(501000))
+    assert ok["kontrol"]["selisih"]["nilai"] == 0
+    assert "chart_of_accounts" in LK.SQL_SALDO_COA_KAS and "is_cash = true" in LK.SQL_SALDO_COA_KAS and "bank_accounts" not in LK.SQL_SALDO_COA_KAS
+
+
+def test_rekening_nonaktif_ikut_hanya_bila_bersaldo():
+    mati = {**rek(uuid4(), "Lama", "bank"), "is_active": False}
+    mati0 = {**rek(uuid4(), "Lama0", "bank"), "is_active": False}
+    d = LK.daftar_kas(REK + [mati, mati0], {BCA: D(1), KAS: D(2), mati["coa_id"]: D(7)}, date(2026, 12, 9))
+    assert [b["nama"] for b in d["baris"]] == ["BCA", "Kas", "Lama"] and d["baris"][2]["aktif"] is False and d["total"]["nilai"] == 10
+
+
+def test_ringkasan_memuat_terpotong_dan_total_transfer():
+    r = LK.ringkasan("keluar", "akun", REK, PEC, date(2026, 12, 1), date(2026, 12, 31), True)
+    assert r["terpotong"] is True and r["maks_baris"] == LK.MAKS_BARIS
+    assert r["total_transfer_antar_rekening"]["nilai"] == 200000          # J4: BCA -> Kas
+    assert LK.ringkasan("masuk", "bulan", REK, PEC, date(2026, 12, 1), date(2026, 12, 31))["terpotong"] is False
+
+
+def test_rincian_menandai_transfer_antar_rekening():
+    r = LK.rincian("keluar", REK, PEC, date(2026, 12, 1), date(2026, 12, 31), False)
+    tanda = {b["nomor"]: b["transfer_antar_rekening"] for k in r["kelompok"] for b in k["baris"]}
+    assert tanda == {"J2": False, "J4": True, "J3": False} and r["total_transfer_antar_rekening"]["nilai"] == 200000
+
+
+def test_router_meneruskan_terpotong_dan_kontrol_gl():
+    src = inspect.getsource(R.ringkasan_penerimaan) + inspect.getsource(R.ringkasan_pembayaran)
+    assert src.count("potong") >= 4 and "_, _, _" not in src
+    assert "SQL_SALDO_COA_KAS" in inspect.getsource(R.daftar_kas)
