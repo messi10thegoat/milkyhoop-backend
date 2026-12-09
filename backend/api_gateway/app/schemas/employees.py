@@ -46,21 +46,22 @@ class UpdateEmployeeRequest(BaseModel):
     position: Optional[str] = None
     nik: Optional[str] = None
     npwp: Optional[str] = None
-    ptkp_status: Optional[str] = None
-    tax_method: Optional[str] = None
+    # pola = CreateEmployeeRequest = CHECK di DB (dulu nilai salah saat UBAH lolos sampai DB -> 500)
+    ptkp_status: Optional[str] = Field(default=None, pattern=r"^(TK[0-3]|K[0-3]|KI[0-3])$")
+    tax_method: Optional[str] = Field(default=None, pattern=r"^(gross|nett)$")
     marital_status: Optional[str] = None
     date_of_birth: Optional[date] = None
     gender: Optional[str] = None
     religion: Optional[str] = None
     join_date: Optional[date] = None
     resign_date: Optional[date] = None
-    employee_type: Optional[str] = None
+    employee_type: Optional[str] = Field(default=None, pattern=r"^(tetap|tidak_tetap)$")
     bpjs_kes_number: Optional[str] = None
     bpjs_tk_number: Optional[str] = None
     bank_name: Optional[str] = None
     bank_account_number: Optional[str] = None
     bank_account_name: Optional[str] = None
-    jkk_risk_level: Optional[int] = None
+    jkk_risk_level: Optional[int] = Field(default=None, ge=1, le=5)
     is_bpjs_kes: Optional[bool] = None
     is_bpjs_jht: Optional[bool] = None
     is_bpjs_jp: Optional[bool] = None

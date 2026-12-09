@@ -390,6 +390,13 @@ async def set_salary_config(
         if not await employee_in_scope(conn, ctx["tenant_id"], ctx["user_id"], employee_id):
             raise HTTPException(404, detail="Employee not found")
 
+        # komponen gaji WAJIB milik usaha ini (FK saja tak membedakan tenant)
+        diminta = {str(c.component_id) for c in body.configs}
+        milik = {str(x["id"]) for x in await conn.fetch(
+            "SELECT id FROM salary_components WHERE tenant_id = $1 AND id = ANY($2::uuid[])", ctx["tenant_id"], list(diminta))}
+        if diminta - milik:
+            raise HTTPException(422, detail={"code": "KOMPONEN_TIDAK_DITEMUKAN", "message": "Komponen gaji tidak ditemukan."})
+
         async with conn.transaction():
             lama = {}  # 7 Okt (audit gelombang 2): keadaan SEBELUM per (komponen, tanggal efektif); angka tak dicatat
             for cfg in body.configs:
