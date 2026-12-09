@@ -1,1 +1,321 @@
-{}
+{
+ "berkas_kolom": {
+  "biaya": [
+   "Nomor",
+   "Tanggal",
+   "Vendor",
+   "Akun beban",
+   "Dibayar dari",
+   "Subtotal",
+   "PPN",
+   "Total",
+   "Status",
+   "Referensi",
+   "Catatan"
+  ],
+  "karyawan": [
+   "Kode",
+   "Nama",
+   "Bagian",
+   "Jabatan",
+   "Status PTKP",
+   "Jenis",
+   "Tanggal masuk",
+   "Bank",
+   "Nomor rekening",
+   "Cara bayar",
+   "Aktif"
+  ],
+  "pembayaran_gaji": [
+   "Tanggal bayar",
+   "Jenis",
+   "Penggajian",
+   "Periode mulai",
+   "Periode akhir",
+   "Dibayar dari",
+   "Jumlah",
+   "Referensi",
+   "Catatan"
+  ],
+  "rekap_gaji_tahunan": [
+   "Karyawan",
+   "Kode",
+   "Jumlah penggajian",
+   "Pendapatan",
+   "Potongan",
+   "PPh 21",
+   "BPJS karyawan",
+   "BPJS perusahaan",
+   "PPh 21 ditanggung",
+   "Bersih"
+  ],
+  "templat_impor_karyawan": [
+   "Kode",
+   "Nama",
+   "Bagian",
+   "Jabatan",
+   "Status PTKP",
+   "Jenis",
+   "Tanggal masuk",
+   "Bank",
+   "Nomor rekening",
+   "Cara bayar"
+  ],
+  "transfer_gaji": [
+   "Nama karyawan",
+   "Bank",
+   "Nomor rekening",
+   "Jumlah",
+   "Keterangan"
+  ]
+ },
+ "berulang_hentikan": {
+  "data": {
+   "amount": 5000000,
+   "amount_text": "5.000.000",
+   "bank_account_id": "00000000-0000-0000-0000-000000000003",
+   "bank_account_name": "BCA",
+   "contra_account_name": "Beban Sewa",
+   "end_date": null,
+   "frekuensi_text": "Setiap bulan",
+   "frequency": "monthly",
+   "id": "00000000-0000-0000-0000-000000000002",
+   "interval_count": 1,
+   "jumlah_dibuat": 0,
+   "last_bank_transaction_id": null,
+   "last_date": null,
+   "nama": "Sewa ruko",
+   "next_date": "2026-12-31",
+   "next_date_text": "31 Des 2026",
+   "payload": {
+    "amount": 5000000,
+    "contra_account_id": "00000000-0000-0000-0000-000000000002",
+    "description": "Sewa",
+    "direction": "out"
+   },
+   "start_date": "2026-12-31",
+   "status": "ended"
+  },
+  "success": true
+ },
+ "berulang_lewati": {
+  "data": {
+   "amount": 5000000,
+   "amount_text": "5.000.000",
+   "bank_account_id": "00000000-0000-0000-0000-000000000003",
+   "bank_account_name": "BCA",
+   "contra_account_name": "Beban Sewa",
+   "end_date": null,
+   "frekuensi_text": "Setiap bulan",
+   "frequency": "monthly",
+   "id": "00000000-0000-0000-0000-000000000002",
+   "interval_count": 1,
+   "jumlah_dibuat": 0,
+   "last_bank_transaction_id": null,
+   "last_date": null,
+   "nama": "Sewa ruko",
+   "next_date": "2027-01-31",
+   "next_date_text": "31 Jan 2027",
+   "payload": {
+    "amount": 5000000,
+    "contra_account_id": "00000000-0000-0000-0000-000000000002",
+    "description": "Sewa",
+    "direction": "out"
+   },
+   "start_date": "2026-12-31",
+   "status": "active"
+  },
+  "success": true
+ },
+ "gaji_riwayat": {
+  "data": [
+   {
+    "aksi": "dibuat",
+    "aksi_text": "Dibuat",
+    "oleh_text": "Sinta",
+    "pada": "2026-12-01T02:00:00+00:00",
+    "pada_text": "1 Des 2026 09.00",
+    "ringkas": null
+   },
+   {
+    "aksi": "bayar_dibuat",
+    "aksi_text": "Pembayaran dibuat",
+    "oleh_text": "Sinta",
+    "pada": "2026-12-01T02:00:00+00:00",
+    "pada_text": "1 Des 2026 09.00",
+    "ringkas": "gaji Rp 1.500.000"
+   }
+  ],
+  "success": true
+ },
+ "gaji_salin": {
+  "data": {
+   "id": "00000000-0000-0000-0000-000000000002",
+   "payroll_number": "PAY-2027-01-001",
+   "period_end": "2027-01-31",
+   "period_start": "2027-01-01",
+   "status": "draft",
+   "tenant_id": "t-uji"
+  },
+  "message": "Draf PAY-2027-01-001 dibuat dari PAY-2026-12-001: 1 karyawan, 1 input variabel, 1 baris borongan. Periksa angka salinan sebelum menghitung.",
+  "salinan": {
+   "baris_borongan": 1,
+   "input_variabel": 1,
+   "karyawan": 1,
+   "karyawan_nonaktif": 0
+  },
+  "success": true
+ },
+ "karyawan_impor": {
+  "data": {
+   "jumlah": 1,
+   "karyawan": [
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "kode": "EMP0001",
+     "nama": "Budi",
+     "no": 1
+    }
+   ]
+  },
+  "message": "1 karyawan diimpor.",
+  "success": true
+ },
+ "karyawan_impor_pratinjau": {
+  "data": {
+   "baris": [
+    {
+     "blocks": [],
+     "no": 1,
+     "ok": true,
+     "rencana": {
+      "jenis": "tetap",
+      "kode": "EMP0001",
+      "nama": "Budi",
+      "ptkp": "TK0",
+      "rekening": "0012"
+     }
+    },
+    {
+     "blocks": [
+      {
+       "code": "NAMA_WAJIB",
+       "field": "nama",
+       "message": "Nama karyawan wajib diisi."
+      }
+     ],
+     "no": 2,
+     "ok": false,
+     "rencana": {
+      "jenis": "tetap",
+      "kode": null,
+      "nama": "",
+      "ptkp": "TK0",
+      "rekening": null
+     }
+    }
+   ],
+   "blocks": [],
+   "ok": false,
+   "payload": {
+    "baris": [
+     {
+      "bank": "BCA",
+      "nama": "Budi",
+      "rekening": "0012"
+     },
+     {
+      "nama": ""
+     }
+    ],
+    "pay_group_id": "00000000-0000-0000-0000-000000000002"
+   },
+   "ringkas": {
+    "bermasalah": 1,
+    "karyawan": 2,
+    "siap": 1
+   }
+  },
+  "success": true
+ },
+ "kode_galat": {
+  "kasbon_sumber": "KASBON_SOURCE_BUKAN_KAS"
+ },
+ "mutasi_calon": {
+  "data": [
+   {
+    "id": "b1",
+    "kalimat": "Nominal beda Rp 1.000 dari RCV-1 — periksa dulu.",
+    "keyakinan": "periksa",
+    "nama_cocok": true,
+    "nominal": "501000.00",
+    "nomor": "RCV-1",
+    "selisih_hari": 0,
+    "selisih_nominal": "1000.00",
+    "selisih_text": "Dokumen lebih besar Rp 1.000",
+    "tanggal": "2026-12-31"
+   }
+  ],
+  "jumlah": 1,
+  "success": true
+ },
+ "mutasi_pisah": {
+  "data": {
+   "anak_ids": [
+    "00000000-0000-0000-0000-00000000000a",
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "diputus_text": null,
+   "id": "00000000-0000-0000-0000-000000000002",
+   "kalimat": "Baris Rp 100.000 dipisah menjadi 2 bagian. Tidak ada jurnal dibuat.",
+   "status": "untuk_ditinjau",
+   "status_text": "Untuk ditinjau"
+  },
+  "message": "Baris Rp 100.000 dipisah menjadi 2 bagian. Tidak ada jurnal dibuat.",
+  "success": true
+ },
+ "mutasi_pisah_pratinjau": {
+  "data": {
+   "aksi": "pisah",
+   "bagian": [
+    {
+     "keterangan": "Bayar vendor",
+     "nominal": "97500.00",
+     "nominal_tampil": "Rp 97.500"
+    },
+    {
+     "keterangan": "TRSF GABUNGAN",
+     "nominal": "2500.00",
+     "nominal_tampil": "Rp 2.500"
+    }
+   ],
+   "blocks": [],
+   "jurnal": [],
+   "kalimat": "Baris Rp 100.000 dipisah menjadi 2 bagian. Tidak ada jurnal dibuat.",
+   "mutasi": {
+    "arah": "keluar",
+    "id": "00000000-0000-0000-0000-000000000002",
+    "keterangan_ringkas": "TRSF GABUNGAN",
+    "nominal": "100000.00",
+    "nominal_tampil": "Rp 100.000",
+    "status": "untuk_ditinjau",
+    "status_text": "Untuk ditinjau",
+    "tanggal": "2026-12-31"
+   },
+   "ok": true,
+   "payload": {
+    "bagian": [
+     {
+      "keterangan": "Bayar vendor",
+      "nominal": "97500"
+     },
+     {
+      "nominal": "2500"
+     }
+    ],
+    "versi": "47cf09fac97f928b3266fcb1a0594728"
+   }
+  },
+  "success": true
+ }
+}
