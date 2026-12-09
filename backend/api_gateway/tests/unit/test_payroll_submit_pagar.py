@@ -12,10 +12,14 @@ from app.services.galat_berkode import GalatBerkode
 
 def test_kabel_pagar_sesudah_cek_draf_dan_sebelum_ubah_status():
     src = inspect.getsource(PR.submit_payroll)
-    urut = ['run["status"] != "draft"', "RUN_BELUM_DIHITUNG", "THR.tolak_bila_basi(", "SET status = 'pending_approval'"]
+    urut = ['run["status"] != "draft"', "_wajib_sudah_dihitung(", "THR.tolak_bila_basi(", "SET status = 'pending_approval'"]
     pos = [src.index(x) for x in urut]
     assert pos == sorted(pos)
-    assert "payroll_slip_lines" in src and "total_net_salary IS NULL" in src and "tenant_id = $2" in src
+    ap = inspect.getsource(PR.approve_payroll)
+    pos = [ap.index(x) for x in ['!= "pending_approval"', "_wajib_sudah_dihitung(", "THR.tolak_bila_basi(", "SET status = 'approved'"]]
+    assert pos == sorted(pos)                                                   # setujui JUGA dipagari
+    q = PR.SQL_BELUM_DIHITUNG
+    assert "payroll_slip_lines" in q and "total_net_salary IS NULL" in q and "tenant_id = $2" in q
 
 
 class _C:
@@ -78,3 +82,23 @@ def test_belum_dihitung_ditolak_dan_status_tak_berubah(monkeypatch):
 def test_sudah_dihitung_lolos_dan_status_berubah(monkeypatch):
     c, r = _panggil(monkeypatch, False)
     assert r["success"] is True and c.ubah == 1
+
+
+def test_setujui_run_kosong_ditolak(monkeypatch):
+    c = _C(True)
+
+    async def pool():
+        return _P(c)
+
+    async def cakupan(*a, **k):
+        return True
+    monkeypatch.setattr(PR, "get_pool", pool)
+    monkeypatch.setattr(PR, "run_dalam_cakupan", cakupan)
+
+    async def fr(sql, *a):
+        return {"id": uuid4(), "status": "pending_approval"}
+    c.fetchrow = fr
+    req = types.SimpleNamespace(state=types.SimpleNamespace(user={"tenant_id": "t1", "user_id": str(uuid4())}))
+    with pytest.raises(GalatBerkode) as e:
+        asyncio.run(PR.approve_payroll(req, uuid4()))
+    assert e.value.code == "RUN_BELUM_DIHITUNG" and c.ubah == 0
