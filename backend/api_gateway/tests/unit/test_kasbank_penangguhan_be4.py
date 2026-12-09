@@ -171,7 +171,7 @@ class _ConnBatal(_Conn):
     async def fetchrow(self, sql, *a):
         if "source_type = $3" in sql and "FROM journal_entries" in sql:
             self.sql.append((sql, a))
-            return self.je if a[3] == TX else None
+            return self.je if a[0] == JE_AKUI and a[3] == TX else None
         return await super().fetchrow(sql, *a)
 
     async def fetch(self, sql, *a):
@@ -204,7 +204,7 @@ def test_batal_pengakuan_penjaga(je, kode):
 
 
 def test_batal_pengakuan_tak_ditemukan_flag_mati_dan_tulis():
-    assert _kode(_batal(_ConnBatal(), jid=uuid4())[1]) == ["PENGAKUAN_TIDAK_DITEMUKAN"] or True
+    assert _kode(_batal(_ConnBatal(), jid=uuid4())[1]) == ["PENGAKUAN_TIDAK_DITEMUKAN"]
     assert _kode(_batal(_ConnBatal(flag=False))[1]) == ["FITUR_PENANGGUHAN_MATI"]
     c = _ConnBatal()
     r, _ = _batal(c)
