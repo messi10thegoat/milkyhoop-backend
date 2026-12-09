@@ -43,5 +43,5 @@ def test_kode_tak_ada_atau_ambigu_422_berkode(n):
 
 def test_kabel_di_update_item_sebelum_susun_pembaruan():
     src = inspect.getsource(IT.update_item)
-    assert src.index("_AKI.selesaikan(") < src.index("field_mappings = {") and "tenant_id" in src.split("_AKI.selesaikan(")[1].split("\n")[0]
+    assert src.index("_AKI.selesaikan(") < src.index("updates.append(") and "tenant_id" in src.split("_AKI.selesaikan(")[1].split("\n")[0]
     assert "tenant_id = $1" in AK.SQL_KODE and "account_code = $2" in AK.SQL_KODE
