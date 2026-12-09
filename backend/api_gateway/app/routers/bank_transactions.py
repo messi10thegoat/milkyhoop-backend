@@ -13,6 +13,7 @@ from ..schemas.kasbank_v2 import VoidTransactionRequest
 from ..services import kasbank_daftar as KD
 from ..services import kasbank_riwayat as KRW
 from ..services import kasbank_penangguhan as KPG
+from ..services.galat_berkode import GalatBerkode
 from ..services import kasbank_tulis as KT
 from ..services import teks_galat as tg
 from ..services.bayar_keluar_rencana import Blok
@@ -212,3 +213,17 @@ async def batal_akui_penangguhan(request: Request, transaction_id: UUID, journal
             r = await KPG.rencana_batal_akui(conn, ctx["tenant_id"], transaction_id, journal_id, Blok(False), kunci=True)
             w = await KPG.tulis_batal_akui(conn, ctx, transaction_id, body.reason, r)
     return {"success": True, "message": "Pengakuan penangguhan dibatalkan", "data": {"reversal_journal_id": str(w["reversal_journal_id"]), "reversal_number": w["reversal_number"]}}
+
+
+@router.get("/{transaction_id}/akui-penangguhan")
+async def daftar_akui_penangguhan(request: Request, transaction_id: UUID):
+    """BUG-510: daftar pengakuan penangguhan satu mutasi (journal_id untuk Batal, tanggal, jumlah, akun, status POSTED|VOID). Izin baca kas_bank (pola GET /api/bank-transactions)."""
+    ctx = get_user_context(request)
+    tid = ctx["tenant_id"]
+    async with (await get_pool()).acquire() as conn:
+        if not await KPG.flag_aktif(conn, tid):
+            raise GalatBerkode(400, "FITUR_PENANGGUHAN_MATI", "Penangguhan belum aktif untuk usaha ini.")
+        d = await KPG.daftar_akui(conn, tid, transaction_id)
+    if d is None:
+        raise HTTPException(status_code=404, detail=TIDAK_ADA)
+    return {"success": True, "data": d}

@@ -195,3 +195,33 @@ async def tulis_batal_akui(conn, ctx: dict, tx_id, alasan: str, r: dict) -> dict
     await conn.execute("UPDATE journal_entries SET status = 'POSTED' WHERE id = $1", rid)    # Law 20
     await conn.execute("UPDATE journal_entries SET reversed_by_id = $2, reversed_at = NOW() WHERE id = $1 AND tenant_id = $3", je["id"], rid, tid)
     return {"reversal_journal_id": rid, "reversal_number": nomor}
+
+
+async def daftar_akui(conn, tid: str, tx_id) -> Optional[dict]:
+    """GET /api/bank-transactions/{id}/akui-penangguhan: pengakuan (bukan pembalik) per mutasi asal, tenant+source_type+source_id disaring.
+    status: POSTED = aktif, VOID = sudah dibalik (reversal_journal_id terisi). None = mutasi tak ada di tenant ini."""
+    tx = await conn.fetchrow("SELECT id, transaction_type FROM bank_transactions WHERE id = $1 AND tenant_id = $2", tx_id, tid)
+    if tx is None:
+        return None
+    keluar = tx["transaction_type"] != "deposit"
+    kop = await conn.fetch(
+        "SELECT e.id, e.journal_number, e.journal_date, e.reversed_by_id, e.created_at FROM journal_entries e "
+        "WHERE e.tenant_id = $1 AND e.source_type = $2 AND e.source_id = $3 AND e.status = 'POSTED' AND e.reversal_of_id IS NULL ORDER BY e.journal_date, e.created_at", tid, SUMBER, tx_id)
+    baris = await conn.fetch(
+        "SELECT jl.journal_id, jl.account_id, c.account_code, c.name, jl.debit, jl.credit FROM journal_lines jl JOIN journal_entries e ON e.id = jl.journal_id AND e.tenant_id = $1 "
+        "LEFT JOIN chart_of_accounts c ON c.id = jl.account_id AND c.tenant_id = $1 "
+        "WHERE e.source_type = $2 AND e.source_id = $3 AND e.reversal_of_id IS NULL ORDER BY jl.journal_id, jl.line_number", tid, SUMBER, tx_id)
+    per = {}
+    for b in baris:
+        per.setdefault(b["journal_id"], []).append(b)
+    items = []
+    for e in kop:
+        ls = per.get(e["id"], [])
+        sisi = [x for x in ls if _d(x["debit" if keluar else "credit"]) > 0]   # sisi pengakuan: keluar = akun beban (debit); masuk = akun pendapatan (kredit)
+        a = sisi[0] if sisi else None
+        items.append({"journal_id": str(e["id"]), "journal_number": e["journal_number"], "tanggal": e["journal_date"].isoformat() if e["journal_date"] else None,
+                      "jumlah": str(sum((_d(x["debit"]) for x in ls), Decimal(0))),
+                      "akun": ({"id": str(a["account_id"]), "kode": a["account_code"], "nama": a["name"]} if a else None),
+                      "status": "VOID" if e["reversed_by_id"] else "POSTED",
+                      "reversal_journal_id": str(e["reversed_by_id"]) if e["reversed_by_id"] else None})
+    return {"items": items, "total": len(items)}

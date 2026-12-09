@@ -230,3 +230,48 @@ def test_daftar_baris_manual_is_manual_dan_can_akui():
     assert KD.baris_manual({**r, "jenis": "adjustment"})["is_manual"] is False and KD.baris_manual({**r, "jenis": "adjustment"})["can_akui"] is False
     masuk = {**r, "net": D(500000), "jenis": "deposit", "lawan_tipe": "LIABILITY"}
     assert KD.baris_manual(masuk)["can_akui"] is True and KD.baris_manual({**masuk, "lawan_tipe": "ASSET"})["can_akui"] is False
+
+
+class _ConnDaftar:
+    def __init__(self, tipe="withdrawal", ada=True):
+        self.tipe, self.ada, self.sql = tipe, ada, []
+        self.j1, self.j2, self.rv = uuid4(), uuid4(), uuid4()
+
+    async def fetchrow(self, sql, *a):
+        self.sql.append((sql, a))
+        return {"id": TX, "transaction_type": self.tipe} if self.ada else None
+
+    async def fetch(self, sql, *a):
+        self.sql.append((sql, a))
+        if "FROM journal_entries e" in sql and "FROM journal_lines" not in sql:
+            return [{"id": self.j1, "journal_number": "AKUI-1", "journal_date": HARI, "reversed_by_id": None, "created_at": None},
+                    {"id": self.j2, "journal_number": "AKUI-2", "journal_date": HARI, "reversed_by_id": self.rv, "created_at": None}]
+        return [{"journal_id": self.j1, "account_id": BEBAN, "account_code": "6-1", "name": "Beban Sewa", "debit": D(100000), "credit": D(0)},
+                {"journal_id": self.j1, "account_id": DIMUKA, "account_code": "1-5", "name": "Dimuka", "debit": D(0), "credit": D(100000)},
+                {"journal_id": self.j2, "account_id": BEBAN, "account_code": "6-1", "name": "Beban Sewa", "debit": D(50000), "credit": D(0)},
+                {"journal_id": self.j2, "account_id": DIMUKA, "account_code": "1-5", "name": "Dimuka", "debit": D(0), "credit": D(50000)}]
+
+
+def test_daftar_akui_item_status_akun_jumlah_dan_saring_tenant():
+    c = _ConnDaftar()
+    d = asyncio.run(KPG.daftar_akui(c, T, TX))
+    a, b = d["items"]
+    assert d["total"] == 2 and a["status"] == "POSTED" and a["reversal_journal_id"] is None and a["jumlah"] == "100000" and a["akun"]["kode"] == "6-1"
+    assert b["status"] == "VOID" and b["reversal_journal_id"] == str(c.rv) and b["jumlah"] == "50000"
+    for sql, args in c.sql:
+        assert "tenant_id = $1" in sql and (args[0] == T)
+    kop = next(s for s, _ in c.sql if "FROM journal_entries e" in s and "journal_lines" not in s)
+    assert "e.source_type = $2" in kop and "e.source_id = $3" in kop and "reversal_of_id IS NULL" in kop and "status = 'POSTED'" in kop
+    assert asyncio.run(KPG.daftar_akui(_ConnDaftar(ada=False), T, TX)) is None
+
+
+def test_daftar_akui_masuk_akun_dari_sisi_kredit():
+    class _M(_ConnDaftar):
+        async def fetch(self, sql, *a):
+            r = await super().fetch(sql, *a)
+            if "journal_lines" in sql:
+                return [{"journal_id": self.j1, "account_id": DIMUKA, "account_code": "2-5", "name": "Diterima", "debit": D(70000), "credit": D(0)},
+                        {"journal_id": self.j1, "account_id": PEND, "account_code": "4-1", "name": "Pendapatan", "debit": D(0), "credit": D(70000)}]
+            return r
+    d = asyncio.run(KPG.daftar_akui(_M(tipe="deposit"), T, TX))
+    assert d["items"][0]["akun"]["kode"] == "4-1" and d["items"][0]["jumlah"] == "70000"
