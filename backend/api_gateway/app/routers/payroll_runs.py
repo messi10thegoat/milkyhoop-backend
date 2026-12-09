@@ -4,6 +4,7 @@ Payroll Router — CRUD + Workflow + Journal Posting
 Endpoints: list, create, get, update, calculate, submit, approve, reject, post, void, slips
 """
 
+from ..services.galat_berkode import GalatBerkode
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
@@ -1021,6 +1022,12 @@ async def submit_payroll(request: Request, run_id: UUID):
             raise HTTPException(404, detail="Penggajian tidak ditemukan.")
         if run["status"] != "draft":
             raise HTTPException(400, detail="Hanya penggajian berstatus draf yang bisa diajukan.")
+        # Penjaga alur (GO MASTER 9 Des): run yang belum dihitung (tanpa slip / total belum diisi) tak boleh diajukan. Aditif; tak mengubah angka gaji.
+        belum = await conn.fetchval(
+            "SELECT NOT EXISTS (SELECT 1 FROM payroll_slip_lines WHERE payroll_id = $1 AND tenant_id = $2) "
+            "OR (SELECT total_net_salary IS NULL FROM payroll_runs WHERE id = $1 AND tenant_id = $2)", run_id, ctx["tenant_id"])
+        if belum:
+            raise GalatBerkode(422, "RUN_BELUM_DIHITUNG", "Penggajian belum dihitung. Hitung gaji dulu sebelum mengajukan persetujuan.")
         from ..services import payroll_thr as THR
         await THR.tolak_bila_basi(conn, ctx["tenant_id"], run_id)
 
