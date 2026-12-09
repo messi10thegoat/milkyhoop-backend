@@ -132,3 +132,30 @@ def galat_pertama(r: dict) -> HTTPException:
     b = r["blocks"][0]
     status = 409 if b["code"] in ("STOK_AWAL_GUDANG_GANDA", "STOK_AWAL_AKUN_BELUM_DIATUR", "STOK_AWAL_PERIODE_TERTUTUP") else 422
     return GalatBerkode(status, b["code"], b["message"], b.get("field"))
+
+
+async def periksa_jalur_lama(conn, tid: str, body) -> None:
+    """Pagar stok awal jalur LAMA (opening_stock tunggal, tanpa stok_awal[]) di POST/pratinjau /items (tiket Persediaan 9 Des; pola Accurate):
+    jumlah > 0 WAJIB gudang (aktif, bukan gudang sistem) + biaya EKSPLISIT (opening_stock_rate, atau harga beli; 0 boleh bila diisi sendiri) + tanggal sah
+    (kosong -> tanggal mulai data, seperti jalur per gudang). Jumlah kosong/0 = tanpa stok awal (tak diperiksa). Jalur stok_awal[] punya penentu sendiri (rencana)."""
+    from .galat_berkode import GalatBerkode
+    if body.stok_awal or body.item_type != "goods" or not body.track_inventory or not (body.opening_stock or 0) > 0:
+        return
+    if not body.warehouse_id:
+        raise GalatBerkode(422, "STOK_AWAL_GUDANG_WAJIB", "Stok awal wajib memilih gudang.", field="warehouse_id")
+    try:
+        wid = UUID(str(body.warehouse_id))
+    except (ValueError, TypeError):
+        raise GalatBerkode(422, "STOK_AWAL_GUDANG_TAK_ADA", "Gudang stok awal tidak ditemukan di usaha ini.", field="warehouse_id")
+    g = await conn.fetchrow("SELECT is_active, is_system FROM warehouses WHERE tenant_id = $1 AND id = $2", tid, wid)
+    if not g or g["is_system"] or not g["is_active"]:
+        raise GalatBerkode(422, "STOK_AWAL_GUDANG_TAK_ADA", "Gudang stok awal tidak ditemukan atau tidak aktif.", field="warehouse_id")
+    if body.opening_stock_rate is None and not body.purchase_price:
+        raise GalatBerkode(422, "STOK_AWAL_BIAYA_WAJIB", "Isi biaya per satuan stok awal (isi 0 bila memang tanpa biaya).", field="opening_stock_rate")
+    if body.opening_stock_date:
+        try:
+            date.fromisoformat(str(body.opening_stock_date))
+        except (ValueError, TypeError):
+            raise GalatBerkode(422, "STOK_AWAL_TANGGAL_TAK_SAH", "Tanggal stok awal harus berbentuk TTTT-BB-HH.", field="opening_stock_date")
+    else:
+        body.opening_stock_date = (await tanggal_mulai_data(conn, tid)).isoformat()

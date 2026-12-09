@@ -706,6 +706,7 @@ async def _siapkan_buat_barang(conn, tenant_id: str, ctx: dict, body: CreateItem
         _bawaan = await KA.kategori_bawaan(conn, tenant_id)
         if _bawaan:
             body.kategori = _bawaan
+    await SAB.periksa_jalur_lama(conn, tenant_id, body)   # stok awal jalur lama: gudang + biaya eksplisit + tanggal (422 jelas)
     # Check for duplicate name (barang aktif saja: V402 indeks unik nama parsial WHERE deleted_at IS NULL)
     existing = await conn.fetchrow(
         f"SELECT {SQL_PEMEGANG} FROM products WHERE tenant_id = $1 AND nama_produk = $2 AND deleted_at IS NULL",
