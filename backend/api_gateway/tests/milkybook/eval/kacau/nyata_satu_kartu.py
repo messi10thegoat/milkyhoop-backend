@@ -147,7 +147,16 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
     p.gudang = LAMP.GudangMemori()
     s = Sesi(f"nyata-{kid}", TENANT, "u-nyata", konteks="Hari ini 2026-12-06. Usaha: Kaos Biru Konveksi.", hari_ini=date(2026, 12, 6))
     izin = izin_berfitur(_izin, set(F))
-    tok = _aliran.pasang(_aliran.Aliran())
+    stempel: dict = {}
+
+    class _AliranStempel(_aliran.Aliran):  # usul MASTER 9 Des: kapan kartu DIPANCARKAN (pengguna bisa melihat) vs giliran selesai
+        def pancar(self, e):
+            if e.get("jenis") == "kartu" and "kartu" not in stempel:
+                stempel["kartu"] = round(_t.monotonic() - t0, 1)
+            if e.get("jenis") == "teks" and "teks" not in stempel:
+                stempel["teks"] = round(_t.monotonic() - t0, 1)
+            super().pancar(e)
+    tok = _aliran.pasang(_AliranStempel())
     try:
         if berkas:
             mentah = [x if isinstance(x, tuple) else (x, open(os.path.join(DIR, x), "rb").read()) for x in berkas]
@@ -174,7 +183,7 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
             for j in (d.get("jurnal_rencana") or {}).get("baris") or []] for d in dk]
     pajak = [((d.get("dokumen") or {}).get("pajak") or {}).get("nilai") for d in dk]
     barang = [[((b.get("barang") or {}).get("teks"), (b.get("qty") or {}).get("teks")) for b in d.get("baris") or []] for d in dk]
-    return {"id": kid, "detik": detik, "n_model": n_model, "tools": tools, "barang": barang, "kartu_tool": [k.get("tool") for k in kartu], "klasifikasi": klas, "angka": angka, "jurnal": jur, "pajak": pajak,
+    return {"id": kid, "detik": detik, "kartu_detik": stempel.get("kartu"), "teks_detik": stempel.get("teks"), "n_model": n_model, "tools": tools, "barang": barang, "kartu_tool": [k.get("tool") for k in kartu], "klasifikasi": klas, "angka": angka, "jurnal": jur, "pajak": pajak,
             "blok": [[b.get("kode") for b in d.get("blok") or []] for d in dk], "blok_amplop": blokv, "pemasok": pem, "nota_terbaca": ntr,
             "galat": [e.get("pesan") for e in ev if e.get("jenis") == "galat"][:3],
             "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400]}
@@ -210,6 +219,9 @@ async def utama(keluar: str, mode: str = "baru"):
         ok = [r for r in hasil if "detik" in r]
         print(f"LATENSI n={len(ok)} median_detik={st.median([r['detik'] for r in ok]) if ok else None} "
               f"median_model={st.median([r['n_model'] for r in ok]) if ok else None} maks_model={max([r['n_model'] for r in ok], default=None)}", flush=True)
+        kd = [r["detik"] - r["kartu_detik"] for r in ok if r.get("kartu_detik") is not None]
+        print(f"KARTU-DINI n={len(kd)} median_kartu_detik={st.median([r['kartu_detik'] for r in ok if r.get('kartu_detik') is not None]) if kd else None} "
+              f"median_jeda_kartu_ke_selesai={st.median(kd) if kd else None}", flush=True)
     if mode == "teks":
         harap = {k: h for k, _, h in KASUS_TEKS}
         for r in hasil:
