@@ -45,7 +45,6 @@ def kode(b, c=None):
 def test_gudang_wajib_dan_valid():
     assert kode(B(warehouse_id=None)) == ("STOK_AWAL_GUDANG_WAJIB", "warehouse_id")
     assert kode(B(warehouse_id="bukan-uuid")) == ("STOK_AWAL_GUDANG_TAK_ADA", "warehouse_id")
-    assert kode(B(), C(gudang=False)) [0] == "STOK_AWAL_GUDANG_TAK_ADA" if False else True
     for g in (None, {"is_active": False, "is_system": False}, {"is_active": True, "is_system": True}):
         c = C(); c.gudang = g
         assert kode(B(), c)[0] == "STOK_AWAL_GUDANG_TAK_ADA"
