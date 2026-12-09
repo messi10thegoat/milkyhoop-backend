@@ -42,7 +42,7 @@ ORDER BY je.journal_date, je.created_at, je.journal_number, jl.line_number
 LIMIT $5"""
 
 # lawan: baris lain pada jurnal yang sama (akun beda dari baris kas/bank yang dirujuk)
-SQL_LAWAN = """SELECT jl.journal_id, jl.account_id, jl.debit, jl.credit, coa.account_code, coa.account_name,
+SQL_LAWAN = """SELECT jl.journal_id, jl.account_id, jl.debit, jl.credit, coa.account_code, coa.name AS account_name,
        EXISTS (SELECT 1 FROM bank_accounts b WHERE b.tenant_id = $1 AND b.coa_id = jl.account_id) AS akun_kas_bank
 FROM journal_lines jl JOIN chart_of_accounts coa ON coa.id = jl.account_id
 WHERE jl.journal_id = ANY($2::uuid[])
