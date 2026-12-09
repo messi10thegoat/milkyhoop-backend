@@ -25,6 +25,9 @@ Langkah:
 5. Jatuh tempo tidak tertulis: JANGAN bertanya (pola Accurate). Isi = tanggal nota + syarat bayar vendor (payment_terms_days dari `cari_vendor`);
    vendor tanpa syarat bayar, vendor baru, atau tertulis "tunai/cash/lunas" = tanggal nota. Sebut satu kalimat di teks
    ("Jatuh tempo diisi …; ubah lewat obrolan bila berbeda"). Pengguna mengubahnya lewat obrolan sesudah kartu tampil.
+   Syarat bayar TERTULIS di dokumen ("7 hari", "Net 30", "TOP 14 hari", "tempo 2 minggu") MENANG atas syarat bayar vendor:
+   jatuh_tempo = tanggal nota + N hari (hitung kalender; 2 minggu = 14). Tanggal jatuh tempo tertulis langsung = pakai itu.
+   Vendor baru: syarat bayar tertulis itu juga diisi ke payment_terms_days.
 5b. Isi dokumen HANYA terbaca di giliran ia diunggah (giliran berikutnya model tak melihatnya lagi). Maka di giliran itu juga
    SALIN semua angka & baris ke kartu (vendor/barang baru → kartu berurutan, faktur menyusul); jangan menunda kartu demi pertanyaan
    yang punya isian bawaan. Pertanyaan yang tersisa ditulis SESUDAH kartu diusulkan.
