@@ -98,3 +98,30 @@ def test_posting_pakai_akun_pilihan_bukan_peran():
     assert r["akun_biaya"] == BEBAN
     d = {b[0]: (b[1], b[2]) for b in r["baris"]}
     assert d[coa_t][0] == 993500 and d[BEBAN][0] == 6500 and d[coa_a][1] == 1000000
+
+
+def _rencana(body):
+    """Alur nyata create-preview: hitung_transfer -> rencana_posting_transfer; hasil jurnal + saldo."""
+    asal, tujuan, coa_a, coa_t = uuid4(), uuid4(), uuid4(), uuid4()
+
+    class _C(_Conn):
+        async def fetchval(self, sql, *a):
+            return True if "kasbank_biaya_transfer_v1" in str(a) else False
+
+    conn = _C()
+    h, bl = _hit(conn, body)
+    assert not bl.daftar
+    t = {"status": "draft", "amount": h["amount"], "fee_amount": h["fee_amount"], "total_amount": h["total_amount"], "fee_account_id": h["fee_account_id"],
+         "transfer_date": date(2026, 12, 9), "transfer_number": "TRF-1", "from_bank_id": asal, "from_name": "BCA", "from_type": "bank",
+         "from_balance": 5000000, "from_coa_id": coa_a, "to_bank_id": tujuan, "to_name": "Mandiri", "to_coa_id": coa_t, "to_balance": 100000, "notes": None}
+    return asyncio.run(KT.rencana_posting_transfer(conn, T, t, Blok(True))), (coa_a, coa_t)
+
+
+@pytest.mark.parametrize("dk,asal_keluar,tujuan_masuk", [("pengirim", 1006500, 1000000), ("tujuan", 1000000, 993500), (None, 1006500, 1000000)])
+def test_kontrak_jurnal_seimbang_dan_saldo_ikut_jurnal(dk, asal_keluar, tujuan_masuk):
+    r, (coa_a, coa_t) = _rencana(_body(dibebankan_ke=dk, fee_account_id=str(BEBAN)))
+    assert sum(b[1] for b in r["baris"]) == sum(b[2] for b in r["baris"])                      # Iron Law 1: debit = kredit
+    per = {b[0]: b[1] - b[2] for b in r["baris"]}
+    assert per[coa_a] == -asal_keluar and per[coa_t] == tujuan_masuk and per[BEBAN] == 6500    # bank asal keluar, tujuan masuk, beban = biaya
+    sa, st = r["saldo"]
+    assert sa["sesudah"] == 5000000 - asal_keluar and st["sesudah"] == 100000 + tujuan_masuk   # saldo diturunkan dari jurnal yang sama
