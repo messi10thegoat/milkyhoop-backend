@@ -1474,7 +1474,8 @@ async def _periksa_ubah(conn, ctx: dict, item_id, body):
                   sales_account_id, purchase_account_id, sales_tax_id, purchase_tax_id,
                   COALESCE(track_serial, false) AS track_serial, costing_method,
                   COALESCE(track_batches, false) AS track_batches, COALESCE(track_expiry, false) AS track_expiry,
-                  weight, weight_unit, length, width, height, dimension_unit, min_qty_jual, min_qty_beli
+                  weight, weight_unit, length, width, height, dimension_unit, min_qty_jual, min_qty_beli,
+                  for_sales, for_purchases, item_code, sku
            FROM products WHERE id = $1 AND tenant_id = $2""",
         str(item_id),
         tenant_id,
@@ -1813,6 +1814,13 @@ async def update_item(request: Request, item_id: UUID, body: UpdateItemRequest, 
                     activity_type = "updated"
                     activity_desc = "Item diperbarui"
 
+                # PONTE-b (10 Des): Riwayat barang juga mencatat bendera jual/beli, kode/SKU, dan akun bawaan (dulu hanya daftar field di atas)
+                from ..services import item_riwayat as _IR
+                tambahan = await _IR.perubahan_tambahan(conn, tenant_id, old_item, {**body_dict_for_log, **{k: body_dict.get(k) for k in _IR.AKUN if k in body_dict}})
+                if tambahan:
+                    change_parts.extend(tambahan)
+                    only_price = False
+                    activity_type, activity_desc = "updated", "Item diperbarui"
                 details = "\n".join(change_parts) if change_parts else None
                 user_id = request.state.user.get("user_id")
                 user_name = request.state.user.get(
