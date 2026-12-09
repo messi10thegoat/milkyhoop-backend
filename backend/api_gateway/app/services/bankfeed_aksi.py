@@ -213,7 +213,7 @@ async def rencana_cocokkan(conn, tid: str, rekening_id, mutasi_id, body: dict, b
     h["pasangan"], h["alokasi"] = pasangan, alokasi
     h["versi"] = _versi("cocokkan", str(m["id"]), str(m["nominal"]), m["status"], [(a["bank_transaction_id"], str(a["nominal"]), str(rows[a["bank_transaction_id"]]["sudah_alokasi"])) for a in alokasi])
     nomor = ", ".join(p["nomor"] for p in pasangan)
-    h["kalimat"] = f"Baris {_rp(m['nominal'])} ({m['tanggal'].day}/{m['tanggal'].month}) dicocokkan dengan {nomor}. Tidak ada jurnal baru."
+    h["kalimat"] = f"Baris {_rp(m['nominal'])} ({tg.tanggal_pendek(m['tanggal'])}) dicocokkan dengan {nomor}. Tidak ada jurnal baru."
     return h
 
 
@@ -376,7 +376,7 @@ async def rencana_catat(conn, tid: str, rekening_id, mutasi_id, body: dict, bl: 
         return h
     label = {"uang_masuk": "Uang masuk", "uang_keluar": "Uang keluar", "pribadi": "Pribadi (setoran pemilik)" if m["arah"] == "masuk" else "Pribadi (prive)"}[jenis]
     ke = f" ke {h['akun']['nama']} ({h['akun']['kode']})" if h["akun"] else ""
-    h["kalimat"] = f"{label} {_rp(m['nominal'])} ({m['tanggal'].day}/{m['tanggal'].month}) akan dicatat{ke}. Jurnal ada di bawah."
+    h["kalimat"] = f"{label} {_rp(m['nominal'])} ({tg.tanggal_pendek(m['tanggal'])}) akan dicatat{ke}. Jurnal ada di bawah."
     h["versi"] = _versi("catat", str(m["id"]), str(m["nominal"]), m["status"], jenis, str(lawan), bm.contact_name, bm.description, [(str(a), str(d), str(k)) for a, d, k, _ in r["baris"]])
     return h
 
@@ -434,7 +434,7 @@ async def _rencana_dokumen(conn, tid: str, rekening_id, h: dict, m, jenis: str, 
     isi = catatan or BD.ringkas_keterangan(m["keterangan"], 200)
     nominal, tgl = m["nominal"], m["tanggal"]
     harap = nominal if m["arah"] == "masuk" else -nominal
-    waktu = f"({tgl.day}/{tgl.month})"
+    waktu = f"({tg.tanggal_pendek(tgl)})"
     if jenis == "transfer":
         lawan = _uuid(body.get("rekening_lawan"))
         if lawan is None:
