@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 from . import kasbank_daftar as KD
 from . import kasbank_tulis as KT
+from . import kasbank_tautkan_akun as TK
 from . import teks_galat as tg
 from .bayar_keluar_rencana import Blok, periode_terbuka
 from .pagar_uang_muka import tolak_rekening_bank
@@ -81,6 +82,8 @@ async def _rencana_coa(conn, tid: str, body, bl: Blok) -> dict:
             bl.galat("COA_TIPE_SALAH", 400, "Credit card account must be linked to a LIABILITY type CoA")
         elif body.account_type != KARTU and coa["account_type"] != "ASSET":
             bl.galat("COA_TIPE_SALAH", 400, "Bank account must be linked to an ASSET type CoA (e.g., Kas or Bank)")
+        if await TK.aktif(conn, tid):  # B0c: pagar tambahan tautan akun yang sudah ada (flag gelap kasbank_tautkan_akun_v1)
+            await TK.periksa(conn, tid, coa, body, bl)
         return {"id": coa["id"], "account_code": coa["account_code"], "name": coa["name"], "account_type": coa["account_type"], "baru": False}
     kartu = body.account_type == KARTU
     induk, prefix, induk_kode = await induk_untuk_jenis(conn, tid, body.account_type, bl)
@@ -115,7 +118,7 @@ async def rencana_buat_rekening(conn, tid: str, body, pratinjau: bool) -> dict:
     if await conn.fetchval("SELECT id FROM bank_accounts WHERE tenant_id = $1 AND account_name = $2", tid, body.account_name):
         bl.galat("NAMA_REKENING_DIPAKAI", 400, f"Bank account with name '{body.account_name}' already exists")
     if body.coa_id and coa.get("id") and await conn.fetchval("SELECT id FROM bank_accounts WHERE tenant_id = $1 AND coa_id = $2", tid, coa["id"]):
-        bl.galat("COA_SUDAH_TERTAUT", 400, "This CoA is already linked to another bank account")
+        bl.galat("COA_SUDAH_TERTAUT", 400, await TK.pesan_tertaut(conn, tid, coa["id"]))
     kartu = body.account_type == KARTU
     n = Decimal(body.opening_balance or 0)
     if n > 0:
