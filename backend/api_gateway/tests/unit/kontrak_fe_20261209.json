@@ -387,6 +387,62 @@
   },
   "success": true
  },
+ "kasbank_daftar_kas": {
+  "baris": [
+   {
+    "aktif": true,
+    "bank": "BCA",
+    "id": "00000000-0000-0000-0000-000000000002",
+    "jenis": "bank",
+    "jenis_text": "Bank",
+    "kode_akun": "1-10200",
+    "mata_uang": "IDR",
+    "nama": "BCA",
+    "nomor": "001",
+    "saldo": {
+     "nilai": 500000,
+     "teks": "500.000"
+    }
+   }
+  ],
+  "kontrol": {
+   "akun_tanpa_rekening": [
+    {
+     "kode": "1-10300",
+     "nama": "Kas Toko Lama",
+     "saldo_text": "250.000"
+    }
+   ],
+   "dihitung": true,
+   "penjelas_text": "Total rekening lebih kecil Rp 250.000 dari buku besar karena 1 akun kas/bank di buku besar belum punya rekening Kas & Bank: 1-10300 Kas Toko Lama (250.000). Hubungkan akun itu ke rekening agar totalnya sama.",
+   "saldo_buku_besar": {
+    "nilai": 750000,
+    "teks": "750.000"
+   },
+   "selisih": {
+    "nilai": -250000,
+    "teks": "(250.000)"
+   },
+   "sumber": "akun kas di buku besar (chart_of_accounts.is_cash)"
+  },
+  "per_tanggal": "2026-12-31",
+  "per_tanggal_text": "31 Desember 2026",
+  "satuan_text": "Rupiah",
+  "subtotal": [
+   {
+    "jenis": "bank",
+    "jenis_text": "Bank",
+    "saldo": {
+     "nilai": 500000,
+     "teks": "500.000"
+    }
+   }
+  ],
+  "total": {
+   "nilai": 500000,
+   "teks": "500.000"
+  }
+ },
  "kode_galat": {
   "kasbon_sumber": "KASBON_SOURCE_BUKAN_KAS"
  },
