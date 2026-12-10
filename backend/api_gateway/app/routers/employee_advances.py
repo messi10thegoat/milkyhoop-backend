@@ -935,3 +935,75 @@ async def preview_void_advance(request: Request, advance_id: UUID, body: VoidAdv
         "bank_reversal": ({"bank_account_id": str(bt["bank_account_id"]), "bank_account_name": bt["account_name"],
                            "amount": _f(-bt["amount"])} if bt else None),
     }}
+
+
+# =============================================================================
+# B1 (A10 BE4, 10 Des): KASBON DIKEMBALIKAN + HAPUS BUKU — flag gelap kasbon_kembali_v1 (aturan: services/kasbon_kembali.py)
+# =============================================================================
+from ..services import kasbon_kembali as KK  # noqa: E402
+
+
+async def _aksi_kasbon(request: Request, advance_id: UUID, body, rencana, tulis, kunci_lock: str, pratinjau: bool):
+    ctx = get_user_context(request)
+    if not ctx["user_id"]:
+        raise HTTPException(status_code=401, detail="ID pengguna wajib ada.")
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        tr = conn.transaction()
+        await tr.start()
+        try:
+            emp = await conn.fetchval("SELECT employee_id FROM employee_advances WHERE id = $1 AND tenant_id = $2", advance_id, ctx["tenant_id"])
+            if emp is not None and not pratinjau:   # kunci PER KARYAWAN (sisa gabungan seluruh kasbon karyawan; sama dgn lock grant)
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"{kunci_lock}:{ctx['tenant_id']}:{emp}")
+            r = await rencana(conn, ctx, advance_id, body, pratinjau)
+            if r is None:
+                raise HTTPException(status_code=404, detail="Kasbon tidak ditemukan")
+            hasil = None
+            if not pratinjau:
+                if r["blocks"]:
+                    b = r["blocks"][0]
+                    raise HTTPException(status_code=b["status"], detail=b["detail"])
+                hasil = await tulis(conn, ctx, advance_id, body, r)
+            elif not r["blocks"]:
+                async with conn.transaction():  # savepoint; pratinjau SELALU di-rollback
+                    hasil = await tulis(conn, ctx, advance_id, body, r)
+                    hasil["journal_lines"] = [
+                        {"account_code": x["account_code"], "account_name": x["account_name"], "debit": _f(x["debit"]), "credit": _f(x["credit"])}
+                        for x in await conn.fetch(
+                            """SELECT coa.account_code, coa.name AS account_name, jl.debit, jl.credit FROM journal_lines jl
+                               JOIN chart_of_accounts coa ON coa.id = jl.account_id WHERE jl.journal_id = $1 ORDER BY jl.line_number""",
+                            UUID(hasil["journal_id"]))]
+        except BaseException:
+            await tr.rollback()
+            raise
+        if pratinjau:
+            await tr.rollback()   # pratinjau tak pernah menulis
+            ok = not r["blocks"]
+            return {"success": True, "data": {"advance_number": r["adv"]["advance_number"], "can_submit": ok, "blocks": _publik(r["blocks"]),
+                                              "remaining_before": _f(r["sisa"]),
+                                              "remaining_after": _f(r["sisa"] - r["jumlah"]) if ok else _f(r["sisa"]),
+                                              "journal_lines": (hasil or {}).get("journal_lines", [])}}
+        await tr.commit()
+        return hasil
+
+
+@router.post("/{advance_id}/repay", status_code=201)
+async def repay_advance(request: Request, advance_id: UUID, body: KK.KembaliRequest):
+    """Karyawan MENGEMBALIKAN kasbon (Dr Kas/Bank / Cr Piutang Karyawan). Flag kasbon_kembali_v1; jumlah <= sisa; dikunci per karyawan."""
+    return await _aksi_kasbon(request, advance_id, body, KK.rencana_kembali, KK.tulis_kembali, "EMP_ADV_GRANT", False)
+
+
+@router.post("/{advance_id}/repay/preview")
+async def preview_repay_advance(request: Request, advance_id: UUID, body: KK.KembaliRequest):
+    return await _aksi_kasbon(request, advance_id, body, KK.rencana_kembali, KK.tulis_kembali, "EMP_ADV_GRANT", True)
+
+
+@router.post("/{advance_id}/write-off", status_code=201)
+async def write_off_advance(request: Request, advance_id: UUID, body: KK.HapusBukuRequest):
+    """HAPUS BUKU sisa kasbon (Dr Beban / Cr Piutang Karyawan). Flag kasbon_kembali_v1; izin SETUJU (pemetaan menunggu putusan MASTER/pemilik)."""
+    return await _aksi_kasbon(request, advance_id, body, KK.rencana_hapus_buku, KK.tulis_hapus_buku, "EMP_ADV_GRANT", False)
+
+
+@router.post("/{advance_id}/write-off/preview")
+async def preview_write_off_advance(request: Request, advance_id: UUID, body: KK.HapusBukuRequest):
+    return await _aksi_kasbon(request, advance_id, body, KK.rencana_hapus_buku, KK.tulis_hapus_buku, "EMP_ADV_GRANT", True)

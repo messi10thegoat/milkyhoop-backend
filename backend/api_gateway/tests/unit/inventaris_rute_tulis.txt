@@ -427,6 +427,8 @@ POST /api/efaktur/export
 POST /api/efaktur/validate
 POST /api/employee-advances
 POST /api/employee-advances/{advance_id}/void
+POST /api/employee-advances/{advance_id}/repay
+POST /api/employee-advances/{advance_id}/write-off
 POST /api/employees
 POST /api/employees/impor
 POST /api/employees/impor/baca
@@ -824,6 +826,8 @@ POST /api/credit-notes/preview
 POST /api/dashboard/tasks/{key:path}/dismiss
 POST /api/employee-advances/preview
 POST /api/employee-advances/{advance_id}/void/preview
+POST /api/employee-advances/{advance_id}/repay/preview
+POST /api/employee-advances/{advance_id}/write-off/preview
 POST /api/sales-invoices/{invoice_id}/link-order
 POST /api/sales-invoices/{invoice_id}/receive-payment/preview
 POST /api/sales-invoices/{invoice_id}/recognize-non-stock-revenue

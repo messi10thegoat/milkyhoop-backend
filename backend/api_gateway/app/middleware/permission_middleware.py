@@ -429,6 +429,9 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/sales-orders/[^/]+/kode-order(/preview)?$", ["POST"], "sales_order", "U"),
     (r"^/api/employee-advances/preview$", ["POST"], "payroll", "C"),
     (r"^/api/employee-advances/[^/]+/void/preview$", ["POST"], "payroll", "V"),
+    # B1 (A10 BE4): kembali = salinan izin POST kasbon (payroll C; putusan MASTER 10 Des); hapus buku = SEMENTARA payroll V (PENDING putusan MASTER/pemilik: izin setuju)
+    (r"^/api/employee-advances/[^/]+/repay/preview$", ["POST"], "payroll", "C"),
+    (r"^/api/employee-advances/[^/]+/write-off/preview$", ["POST"], "payroll", "V"),
     # P3 SO-dokumen (1 Okt 2026): render dokumen = izin BACA modul dokumennya (sama dengan rute /pdf lama). DI ATAS
     # READ_DEFAULT_OPEN_ALLOWLIST ^/api/documents (multi-doctype) -- tanpa pola ini render terbuka bagi semua anggota.
     # Kwitansi uang muka: handler menambah customer_deposit R (satu rute, dua sumber kwitansi).
@@ -1440,6 +1443,8 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/employee-advances$", ["GET"], "payroll", "R"),
     (r"^/api/employee-advances/balances$", ["GET"], "payroll", "R"),
     (r"^/api/employee-advances/[^/]+/void$", ["POST"], "payroll", "V"),
+    (r"^/api/employee-advances/[^/]+/repay$", ["POST"], "payroll", "C"),
+    (r"^/api/employee-advances/[^/]+/write-off$", ["POST"], "payroll", "V"),
     (r"^/api/employee-advances/summary$", ["GET"], "payroll", "R"),
     (r"^/api/employee-advances/[^/]+$", ["GET"], "payroll", "R"),
     (r"^/api/employee-advances/[^/]+/history$", ["GET"], "payroll", "R"),
