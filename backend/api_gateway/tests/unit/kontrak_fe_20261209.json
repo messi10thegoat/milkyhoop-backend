@@ -69,8 +69,133 @@
    "Keterangan"
   ]
  },
+ "berulang_daftar": {
+  "data": [
+   {
+    "aksi_tersedia": {
+     "generate": {
+      "alasan": null,
+      "tersedia": true
+     },
+     "pause": {
+      "alasan": null,
+      "tersedia": true
+     },
+     "resume": {
+      "alasan": "Templat sudah aktif.",
+      "tersedia": false
+     },
+     "skip": {
+      "alasan": null,
+      "tersedia": true
+     },
+     "stop": {
+      "alasan": null,
+      "tersedia": true
+     }
+    },
+    "amount": 5000000,
+    "amount_text": "5.000.000",
+    "bank_account_id": "00000000-0000-0000-0000-000000000003",
+    "bank_account_name": "BCA",
+    "contra_account_name": "Beban Sewa",
+    "end_date": null,
+    "frekuensi_text": "Setiap bulan",
+    "frequency": "monthly",
+    "id": "00000000-0000-0000-0000-000000000002",
+    "interval_count": 1,
+    "jumlah_dibuat": 0,
+    "last_bank_transaction_id": null,
+    "last_date": null,
+    "nama": "Sewa ruko",
+    "next_date": "2026-12-31",
+    "next_date_text": "31 Des 2026",
+    "payload": {
+     "amount": 5000000,
+     "contra_account_id": "00000000-0000-0000-0000-000000000002",
+     "description": "Sewa",
+     "direction": "out"
+    },
+    "start_date": "2026-12-31",
+    "status": "active",
+    "status_text": "Aktif"
+   },
+   {
+    "aksi_tersedia": {
+     "generate": {
+      "alasan": "Templat sedang dijeda; lanjutkan dulu.",
+      "tersedia": false
+     },
+     "pause": {
+      "alasan": "Templat sudah dijeda.",
+      "tersedia": false
+     },
+     "resume": {
+      "alasan": null,
+      "tersedia": true
+     },
+     "skip": {
+      "alasan": "Templat sedang dijeda; lanjutkan dulu.",
+      "tersedia": false
+     },
+     "stop": {
+      "alasan": null,
+      "tersedia": true
+     }
+    },
+    "amount": 5000000,
+    "amount_text": "5.000.000",
+    "bank_account_id": "00000000-0000-0000-0000-000000000003",
+    "bank_account_name": "BCA",
+    "contra_account_name": "Beban Sewa",
+    "end_date": null,
+    "frekuensi_text": "Setiap bulan",
+    "frequency": "monthly",
+    "id": "00000000-0000-0000-0000-000000000002",
+    "interval_count": 1,
+    "jumlah_dibuat": 0,
+    "last_bank_transaction_id": null,
+    "last_date": null,
+    "nama": "Sewa ruko",
+    "next_date": "2026-12-31",
+    "next_date_text": "31 Des 2026",
+    "payload": {
+     "amount": 5000000,
+     "contra_account_id": "00000000-0000-0000-0000-000000000002",
+     "description": "Sewa",
+     "direction": "out"
+    },
+    "start_date": "2026-12-31",
+    "status": "paused",
+    "status_text": "Dijeda"
+   }
+  ],
+  "success": true
+ },
  "berulang_hentikan": {
   "data": {
+   "aksi_tersedia": {
+    "generate": {
+     "alasan": "Templat sudah dihentikan.",
+     "tersedia": false
+    },
+    "pause": {
+     "alasan": "Templat sudah dihentikan.",
+     "tersedia": false
+    },
+    "resume": {
+     "alasan": "Templat sudah dihentikan.",
+     "tersedia": false
+    },
+    "skip": {
+     "alasan": "Templat sudah dihentikan.",
+     "tersedia": false
+    },
+    "stop": {
+     "alasan": "Templat sudah dihentikan.",
+     "tersedia": false
+    }
+   },
    "amount": 5000000,
    "amount_text": "5.000.000",
    "bank_account_id": "00000000-0000-0000-0000-000000000003",
@@ -94,12 +219,35 @@
     "direction": "out"
    },
    "start_date": "2026-12-31",
-   "status": "ended"
+   "status": "ended",
+   "status_text": "Dihentikan"
   },
   "success": true
  },
  "berulang_lewati": {
   "data": {
+   "aksi_tersedia": {
+    "generate": {
+     "alasan": null,
+     "tersedia": true
+    },
+    "pause": {
+     "alasan": null,
+     "tersedia": true
+    },
+    "resume": {
+     "alasan": "Templat sudah aktif.",
+     "tersedia": false
+    },
+    "skip": {
+     "alasan": null,
+     "tersedia": true
+    },
+    "stop": {
+     "alasan": null,
+     "tersedia": true
+    }
+   },
    "amount": 5000000,
    "amount_text": "5.000.000",
    "bank_account_id": "00000000-0000-0000-0000-000000000003",
@@ -123,7 +271,8 @@
     "direction": "out"
    },
    "start_date": "2026-12-31",
-   "status": "active"
+   "status": "active",
+   "status_text": "Aktif"
   },
   "success": true
  },
