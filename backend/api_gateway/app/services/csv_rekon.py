@@ -37,12 +37,15 @@ def deteksi_pemisah(teks: str, skip_rows: int = 0) -> str:
 
 
 def periksa_bentuk(teks: str, pemisah: str, skip_rows: int, kolom_wajib: list) -> Optional[dict]:
-    """-> {judul, pendek: {indeks_baris_data(0-based): kolom_hilang}, panjang: [(indeks, n_kolom)]} atau None bila skip_rows bukan bilangan bulat.
+    """-> {judul, pendek: {indeks_baris_data(0-based): kolom_hilang}, panjang: [(indeks, n_kolom)]} atau None bila skip_rows bukan bilangan bulat / berkas tak terbaca sebagai csv.
     Baris data = rekaman csv tak kosong sesudah judul (kosong penuh dilewati pandas juga). 'pendek' HANYA bila kolom WAJIB (tanggal/jumlah/debit/kredit) tak ada."""
     if not isinstance(skip_rows, int) or isinstance(skip_rows, bool):
         return None
     garis = teks.splitlines(keepends=True)[skip_rows:]
-    rek = [r for r in csv.reader(io.StringIO("".join(garis)), delimiter=pemisah) if r]
+    try:
+        rek = [r for r in csv.reader(io.StringIO("".join(garis)), delimiter=pemisah) if r]
+    except (csv.Error, ValueError):   # berkas biner/rusak (mis. xlsx berlabel csv): serahkan ke pandas -> galat 400 lama, BUKAN 500
+        return None
     if not rek:
         return {"judul": [], "pendek": {}, "panjang": []}
     judul = [c.strip() for c in rek[0]]

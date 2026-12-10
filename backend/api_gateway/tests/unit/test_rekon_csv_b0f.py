@@ -87,3 +87,11 @@ def test_syarat_master_100000_negatif_baris_biasa_tak_berubah_dan_nol_jurnal():
         assert AK.normalisasi(biasa, ",") == hasil
     blok = inspect.getsource(BR).split('elif file_format == "csv":')[1].split('elif file_format == "xlsx":')[0]
     assert "journal_entries" not in blok and "journal_lines" not in blok and "INSERT INTO bank_statement_lines_v2" in blok     # impor hanya menulis baris mutasi
+
+
+def test_berkas_biner_tak_melempar_dan_diserahkan_ke_pandas():
+    """Regresi gerbang: xlsx berlabel csv membuat csv.reader melempar -> 500; harus None (pandas lalu memberi 400 'Failed to parse CSV' seperti dulu)."""
+    biner = CR.baca_teks(b"PK\x03\x04\x00\r\x00\x00\x08\x00\x00bi\rner\x00data\r\n")
+    assert CR.deteksi_pemisah(biner) in CR.PEMISAH
+    assert CR.periksa_bentuk(biner, ",", 0, ["Jumlah"]) is None
+    assert CR.periksa_bentuk("a,b\rc,d\n", ",", 0, ["b"]) is None
