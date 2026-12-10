@@ -11,7 +11,7 @@ from skenario_so_penuh import so_body
 from skenario_pdf_status import BCA_BA
 
 DIKENAL = {}
-N = 24
+N = 8   # BE3: di bawah pembatas laju lengan B (24 -> 429 di percobaan 13)
 LEBAR = (200, 201, 400, 409, 422, 500)
 
 

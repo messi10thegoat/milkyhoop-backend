@@ -69,3 +69,14 @@ def test_penentu_meneruskan_kunci_hanya_saat_tulis():
     assert "kunci=not pratinjau" in p and p.count("kunci=not pratinjau") == 2   # periksa_bisa_dinotakan + hitung_untuk_nk
     assert "kunci=not pratinjau" in b and '("" if pratinjau else " FOR UPDATE")' in b
     assert "_rencana_restock_nk(conn, ctx, cn, bl, items=baris_nk, semua=maya is not None) if pratinjau else []" in p  # AS-G7b: + maya   # restock tulis tetap di loop penulis
+
+
+def test_apply_nk_kunci_faktur_sebelum_pemeriksaan_batas():
+    """BE3 10 Des (uji balapan salinan DB: dua NK serentak -> sisa -100.000). Sabotase: hapus/pindah kunci -> MERAH."""
+    import inspect
+    from app.routers import credit_notes as CN
+    src = inspect.getsource(CN.apply_nota_kredit_core)
+    assert "kunci_faktur_apply_nk(conn" in src
+    assert src.index("kunci_faktur_apply_nk(conn") < src.index("rencana_terapkan_nk(")
+    k = inspect.getsource(CN.kunci_faktur_apply_nk)
+    assert "FROM sales_invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE" in k
