@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import aliran, harga_sasaran, penjaga_angka, penjaga_tanggal, ringkas, ubah_kartu as _uk
+from . import aliran, harga_sasaran, penjaga_angka, penjaga_narasi, penjaga_tanggal, ringkas, ubah_kartu as _uk
 from .audit import HASIL_PRA_TULIS, BarisAudit, PenulisAudit
 
 HASIL_DIBLOK_PAGAR = "diblok_pagar"  # audit kartu_setuju: pagar paket menolak SEBELUM tulis (hasil = teks bebas; tanpa migrasi)
@@ -1075,8 +1075,16 @@ class Putaran:
                 continue
 
             sesi.messages.append({"role": "assistant", "content": hasil.konten})
+            narasi_dipangkas = False
+            if teks and not calls and any(e.get("jenis") == "kartu" for e in peristiwa):
+                # MB2-G: narasi sesudah kartu ≤3 kalimat (aturan prompt tak ditaati: median 6 kalimat) — pagar deterministik, kartu tak tersentuh
+                teks, narasi_dipangkas = penjaga_narasi.pangkas(teks)
+                if narasi_dipangkas:
+                    await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "penjaga_angka", hasil="narasi_dipangkas"))
             if teks and not calls:
                 ev = {"jenis": "teks", "teks": teks}
+                if narasi_dipangkas:
+                    ev["narasi_dipangkas"] = True
                 if klaim_kartu:  # sesudah satu koreksi masih mengklaim kartu: catatan jujur, bukan klaim palsu
                     ev["teks"] = f"{teks}\n\n{CATATAN_TANPA_KARTU}"
                     ev["kartu_tak_ada"] = True
