@@ -79,3 +79,11 @@ def test_rute_memakai_pemisah_otomatis_dan_melaporkan_baris_pendek():
     csv_blok = src.split('elif file_format == "csv":')[1].split('elif file_format == "xlsx":')[0]
     assert "_cr.deteksi_pemisah(" in csv_blok and "sep=_sep" in csv_blok and "_cr.periksa_bentuk(" in csv_blok
     assert 'reason="short_row"' in csv_blok and "idx in _pendek" in csv_blok and "status_code=422" in csv_blok.split("_bentuk[\"panjang\"]")[1][:400]
+
+
+def test_syarat_master_100000_negatif_baris_biasa_tak_berubah_dan_nol_jurnal():
+    assert AK.normalisasi("(100.000)", ",") == "-100000"
+    for biasa, hasil in {"100.000": "100000", "-100.000": "-100000", "1.500.000,50": "1500000.50", "250000": "250000", "1,5": "1.5"}.items():   # regresi: tanpa kurung = hasil lama
+        assert AK.normalisasi(biasa, ",") == hasil
+    blok = inspect.getsource(BR).split('elif file_format == "csv":')[1].split('elif file_format == "xlsx":')[0]
+    assert "journal_entries" not in blok and "journal_lines" not in blok and "INSERT INTO bank_statement_lines_v2" in blok     # impor hanya menulis baris mutasi
