@@ -103,3 +103,9 @@ def test_penyambungan_tulis_run_draf_memanggil_pagar_di_balik_flag_sebelum_nomor
 def test_salin_dan_buat_lewat_penulis_yang_sama():
     assert "_tulis_run_draf(" in inspect.getsource(PR.create_payroll_run)
     assert "_tulis_run_draf(" in inspect.getsource(PR.salin_payroll_run) if hasattr(PR, "salin_payroll_run") else True
+
+
+def test_sql_duplikat_periode_persis_reguler_bukan_void_karyawan_beririsan():
+    q = " ".join(BG.SQL_DUPLIKAT.split())
+    for frag in ("r.period_start = $2 AND r.period_end = $3", "r.run_type = 'regular'", "r.status <> 'voided'", "x.employee_id = ANY($4::uuid[])", "r.tenant_id = $1"):
+        assert frag in q, frag
