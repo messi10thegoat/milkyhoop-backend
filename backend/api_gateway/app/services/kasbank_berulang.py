@@ -76,6 +76,12 @@ def status_sesudah(t, berikut: date) -> str:
     return "ended" if t["end_date"] is not None and berikut > t["end_date"] else "active"
 
 
+def lewat_akhir(b) -> bool:
+    """Jadwal berikut SUDAH melewati tanggal akhir (templat tak boleh diproses lagi). Terima date (baris DB) maupun teks ISO (baris perkaya)."""
+    akhir, berikut = b.get("end_date"), b.get("next_date")
+    return akhir is not None and berikut is not None and str(berikut)[:10] > str(akhir)[:10]
+
+
 def periksa_jadwal(frekuensi: str, interval: int, mulai: date, akhir) -> None:
     if frekuensi not in FREKUENSI:
         raise galat("BERULANG_FREKUENSI_TIDAK_SAH", 422)
@@ -109,7 +115,7 @@ async def eksekusi(conn, ctx: dict, templat_id, tanggal_jadwal: date, model, KT)
     t = await conn.fetchrow(SQL_BACA_KUNCI, templat_id, tid)
     if not t:
         raise galat("BERULANG_TIDAK_DITEMUKAN", 404)
-    if t["status"] != "active":
+    if t["status"] != "active" or lewat_akhir(t):  # B0e: baris lama yang next_date-nya melewati end_date tak boleh menulis transaksi
         raise galat("BERULANG_TIDAK_AKTIF", 409)
     if t["next_date"] != tanggal_jadwal:
         raise galat("BERULANG_SUDAH_DIBUAT", 409)
@@ -174,10 +180,12 @@ STATUS_TEKS = {"active": "Aktif", "paused": "Dijeda"}
 
 
 def status_text(b: dict) -> str:
-    """Teks status tampil: 'ended' = Berakhir (jadwal lewat tanggal akhir) atau Dihentikan (stop manual; next_date tak melewati end_date)."""
+    """Teks status tampil: 'ended' = Berakhir (jadwal lewat tanggal akhir) atau Dihentikan (stop manual; next_date tak melewati end_date).
+    Baris aktif yang next_date-nya melewati end_date (data lama) tampil Berakhir; dijeda tetap Dijeda."""
     if b["status"] == "ended":
-        lewat = b.get("end_date") and b.get("next_date") and b["next_date"] > b["end_date"]
-        return "Berakhir" if lewat else "Dihentikan"
+        return "Berakhir" if lewat_akhir(b) else "Dihentikan"
+    if b["status"] == "active" and lewat_akhir(b):
+        return "Berakhir"
     return STATUS_TEKS.get(b["status"], b["status"])
 
 
@@ -186,18 +194,22 @@ def _aksi(ok: bool, alasan: str) -> dict:
 
 
 def aksi_tersedia(b: dict) -> dict:
-    """Penentu aksi per baris = predikat status YANG SAMA dengan rute (_status/lewati/hentikan/eksekusi: BERULANG_TIDAK_AKTIF); keadaan saat
-    eksekusi (saldo, periode, kunci rekon) tetap dievaluasi rute generate. Murni dari baris, tanpa kueri."""
+    """Penentu aksi per baris = predikat YANG SAMA dengan rute (_status/lewati/hentikan/eksekusi: BERULANG_TIDAK_AKTIF, termasuk jadwal yang
+    melewati tanggal akhir); keadaan saat eksekusi (saldo, periode, kunci rekon) tetap dievaluasi rute generate. Murni dari baris, tanpa kueri."""
     st = b["status"]
-    aktif = st == "active"
-    selesai = st == "ended"
-    tak_aktif = "Templat sudah dihentikan." if selesai else "Templat sedang dijeda; lanjutkan dulu."
+    lewat = lewat_akhir(b)
+    berakhir = status_text(b) == "Berakhir" or (st == "paused" and lewat)
+    aktif = st == "active" and not lewat
+    ada_jadwal = b.get("next_date") is not None
+    habis = "Templat sudah berakhir (melewati tanggal akhir)." if berakhir else "Templat sudah dihentikan."
+    tak_aktif = habis if (st == "ended" or lewat) else "Templat sedang dijeda; lanjutkan dulu."
+    tanpa_jadwal = "Tidak ada jadwal berikutnya."
     return {
-        "pause": _aksi(aktif, tak_aktif if selesai else "Templat sudah dijeda."),
-        "resume": _aksi(st == "paused", "Templat sudah dihentikan." if selesai else "Templat sudah aktif."),
-        "stop": _aksi(st in ("active", "paused"), "Templat sudah dihentikan."),
-        "skip": _aksi(aktif and b.get("next_date") is not None, tak_aktif),
-        "generate": _aksi(aktif and b.get("next_date") is not None, tak_aktif),
+        "pause": _aksi(aktif, "Templat sudah dijeda." if st == "paused" and not lewat else habis),
+        "resume": _aksi(st == "paused" and not lewat, habis if (st == "ended" or lewat) else "Templat sudah aktif."),
+        "stop": _aksi(st in ("active", "paused"), habis),
+        "skip": _aksi(aktif and ada_jadwal, tanpa_jadwal if aktif else tak_aktif),
+        "generate": _aksi(aktif and ada_jadwal, tanpa_jadwal if aktif else tak_aktif),
     }
 
 

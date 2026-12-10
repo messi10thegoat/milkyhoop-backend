@@ -359,3 +359,65 @@ def test_izin_lewati_hentikan_sama_dengan_jeda():
     from app.middleware.permission_middleware import izin_untuk_jalur
     for aksi in ("pause", "skip", "stop"):
         assert izin_untuk_jalur(f"/api/bank-recurring/{uuid4()}/{aksi}", "POST") == ("kas_bank", "U")
+
+
+# ---------------------------------------------------------------- B0e (BE5, 10 Des): end_date di depan jadwal berikut = Berakhir + guard eksekusi
+def test_b0e_ubah_end_date_sebelum_next_date_mengakhiri_bukan_menolak(monkeypatch):
+    for awal in ("active", "paused"):
+        R, c, req = _rute(monkeypatch, status=awal, next_date=date(2026, 3, 31))
+        h = run(R.ubah(req, c.t["id"], R.TemplatUbah(end_date=date(2026, 3, 1))))["data"]
+        assert (h["status"], h["end_date"], h["next_date"]) == ("ended", date(2026, 3, 1), date(2026, 3, 31))
+        assert KB.status_text({**h, "next_date": h["next_date"].isoformat(), "end_date": h["end_date"].isoformat()}) == "Berakhir"
+
+
+def test_b0e_end_date_sama_atau_sesudah_next_date_tetap_aktif_dan_kontrol_lama_utuh(monkeypatch):
+    R, c, req = _rute(monkeypatch, next_date=date(2026, 3, 31))
+    assert run(R.ubah(req, c.t["id"], R.TemplatUbah(end_date=date(2026, 3, 31))))["data"]["status"] == "active"
+    assert run(R.ubah(req, c.t["id"], R.TemplatUbah(end_date=date(2026, 12, 31))))["data"]["status"] == "active"
+    assert run(R.ubah(req, c.t["id"], R.TemplatUbah(nama="Baru")))["data"]["status"] == "active"    # tanpa end_date: status tak disentuh
+    with pytest.raises(GalatBerkode) as e:                                                          # end_date < start_date tetap ditolak
+        run(R.ubah(req, c.t["id"], R.TemplatUbah(end_date=date(2025, 12, 31))))
+    assert e.value.code == "BERULANG_JADWAL_TIDAK_SAH"
+
+
+def test_b0e_diperpanjang_lagi_menghidupkan_yang_berakhir(monkeypatch):
+    R, c, req = _rute(monkeypatch, next_date=date(2026, 3, 31))
+    assert run(R.ubah(req, c.t["id"], R.TemplatUbah(end_date=date(2026, 3, 1))))["data"]["status"] == "ended"
+    assert run(R.ubah(req, c.t["id"], R.TemplatUbah(end_date=date(2026, 6, 30))))["data"]["status"] == "active"
+
+
+def test_b0e_eksekusi_baris_lama_lewat_end_date_409_tanpa_transaksi():
+    a = _akun("bank", 10 ** 6)
+    t = _templat(a, end_date=date(2026, 1, 15), next_date=TGL)          # status active tetapi next_date (31 Jan) > end_date (15 Jan)
+    c = _CB([a], templat=t)
+    with pytest.raises(GalatBerkode) as e:
+        run(KB.eksekusi(c, CTX, t["id"], TGL, M, KT))
+    assert (e.value.status_code, e.value.code) == (409, "BERULANG_TIDAK_AKTIF")
+    assert _txn(c) == [] and c.t["jumlah_dibuat"] == 0 and c.t["next_date"] == TGL
+
+
+def test_b0e_eksekusi_tepat_di_end_date_masih_boleh():
+    a = _akun("bank", 10 ** 6)
+    t = _templat(a, end_date=TGL)
+    c = _CB([a], templat=t)
+    assert run(KB.eksekusi(c, CTX, t["id"], TGL, M, KT))["status"] == "ended" and len(_txn(c)) == 1
+
+
+def test_b0e_lewati_baris_lama_lewat_end_date_ditolak(monkeypatch):
+    R, c, req = _rute(monkeypatch, end_date=date(2026, 1, 15))
+    with pytest.raises(GalatBerkode) as e:
+        run(R.lewati(req, c.t["id"], R.Jalankan(tanggal_jadwal=TGL)))
+    assert e.value.code == "BERULANG_TIDAK_AKTIF" and c.tulis == []
+
+
+def test_b0e_aksi_tersedia_sejalan_dengan_guard_dan_alasan_c2_c3():
+    lama = {"status": "active", "next_date": "2026-01-31", "end_date": "2026-01-15"}
+    a = KB.aksi_tersedia(lama)
+    assert KB.status_text(lama) == "Berakhir"
+    assert {k for k, v in a.items() if v["tersedia"]} == {"stop"}
+    assert "berakhir" in a["generate"]["alasan"] and "berakhir" in a["skip"]["alasan"]
+    assert "berakhir" in KB.aksi_tersedia({**lama, "status": "ended"})["stop"]["alasan"]                  # C3
+    assert KB.aksi_tersedia({"status": "ended", "next_date": "2026-01-31", "end_date": None})["stop"]["alasan"] == "Templat sudah dihentikan."
+    tanpa = KB.aksi_tersedia({"status": "active", "next_date": None, "end_date": None})                   # C2: aktif tanpa jadwal bukan "dijeda"
+    assert tanpa["generate"]["alasan"] == "Tidak ada jadwal berikutnya." and "dijeda" not in tanpa["skip"]["alasan"]
+    assert KB.aksi_tersedia({**lama, "status": "paused"})["resume"]["tersedia"] is False

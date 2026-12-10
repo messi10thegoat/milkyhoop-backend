@@ -188,7 +188,9 @@ async def ubah(request: Request, templat_id: UUID, body: TemplatUbah):
             akhir = body.end_date if body.end_date is not None else t["end_date"]
             KB.periksa_jadwal(frekuensi, interval, mulai, akhir)
             status = t["status"]
-            if status == "ended" and body.end_date is not None and berikut <= body.end_date:
+            if body.end_date is not None and berikut is not None and berikut > body.end_date and status in ("active", "paused"):
+                status = "ended"  # B0e: tanggal akhir di depan jadwal berikut = Berakhir (pola QBO/Accurate), bukan ditolak; tak ada transaksi baru
+            elif status == "ended" and body.end_date is not None and berikut <= body.end_date:
                 status = "active"  # tanggal akhir diperpanjang (ubah nama saja TIDAK menghidupkan templat yang dihentikan)
             r = await conn.fetchrow(
                 f"UPDATE {KB.TABEL} SET nama = COALESCE($3, nama), payload = COALESCE($4::jsonb, payload), end_date = $5, status = $6, "
@@ -248,7 +250,7 @@ async def lewati(request: Request, templat_id: UUID, body: Jalankan):
             t = await conn.fetchrow(KB.SQL_BACA_KUNCI, templat_id, tid)
             if not t:
                 raise KB.galat("BERULANG_TIDAK_DITEMUKAN", 404)
-            if t["status"] != "active":
+            if t["status"] != "active" or KB.lewat_akhir(t):
                 raise KB.galat("BERULANG_TIDAK_AKTIF", 409)
             if t["next_date"] != body.tanggal_jadwal:
                 raise KB.galat("BERULANG_SUDAH_DIBUAT", 409)
