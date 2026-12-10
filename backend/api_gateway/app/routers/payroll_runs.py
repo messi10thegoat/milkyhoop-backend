@@ -1482,12 +1482,15 @@ async def post_payroll(request: Request, run_id: UUID):
                     """SELECT employee_id, SUM(amount) AS kasbon
                        FROM payroll_slip_lines
                        WHERE payroll_id = $1 AND component_category = 'kasbon' AND amount > 0
-                       GROUP BY employee_id""",
+                       GROUP BY employee_id ORDER BY employee_id""",
                     run_id,
                 )
                 for kr in kasbon_rows:
                     emp_id = kr["employee_id"]
                     left = float(kr["kasbon"])
+                    # A10 BE4 (GO MASTER 10 Des, izin 5): kunci SAMA dgn grant/kembali/hapus-buku kasbon (EMP_ADV_GRANT:{tenant}:{karyawan}) SEBELUM membaca
+                    # sisa -> kembali x posting gaji serentak tak bisa memotong kasbon yang sama dua kali. ORDER BY employee_id = urutan kunci tetap (tanpa deadlock).
+                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"EMP_ADV_GRANT:{ctx['tenant_id']}:{emp_id}")
                     advs = await conn.fetch(
                         """SELECT id, employee_advance_balance(id) AS remaining
                            FROM employee_advances
