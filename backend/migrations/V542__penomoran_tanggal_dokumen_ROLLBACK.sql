@@ -1,5 +1,4 @@
--- V542 ROLLBACK: pulihkan 13 fungsi penomoran ke definisi lama (diambil HIDUP dari milkydb 10 Des 2026, pg_get_functiondef). Data/dokumen tak disentuh.
-BEGIN;
+-- V542 ROLLBACK: pulihkan 13 fungsi ke definisi lama (pg_get_functiondef HIDUP 10 Des 2026). Dokumen/data tak disentuh.
 
 DROP FUNCTION IF EXISTS public.generate_sales_invoice_number(p_tenant_id text, p_prefix character varying, date);
 CREATE OR REPLACE FUNCTION public.generate_sales_invoice_number(p_tenant_id text, p_prefix character varying DEFAULT 'INV'::character varying)
@@ -195,28 +194,28 @@ BEGIN
 END;
 $function$;
 
-DROP FUNCTION IF EXISTS public.generate_proforma_number(p_tenant_id text, p_prefix character varying, date);
-CREATE OR REPLACE FUNCTION public.generate_proforma_number(p_tenant_id text, p_prefix character varying DEFAULT 'PRO'::character varying)
+DROP FUNCTION IF EXISTS public.generate_bank_transfer_number(p_tenant_id text, p_prefix character varying, date);
+CREATE OR REPLACE FUNCTION public.generate_bank_transfer_number(p_tenant_id text, p_prefix character varying DEFAULT 'TRF'::character varying)
  RETURNS character varying
  LANGUAGE plpgsql
 AS $function$
 DECLARE
     v_year_month VARCHAR(7);
     v_next_number INT;
-    v_proforma_number VARCHAR(50);
+    v_transfer_number VARCHAR(50);
 BEGIN
     v_year_month := TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYYY-MM');
 
-    INSERT INTO proforma_sequences (tenant_id, year_month, last_number, prefix)
+    INSERT INTO bank_transfer_sequences (tenant_id, year_month, last_number, prefix)
     VALUES (p_tenant_id, v_year_month, 1, p_prefix)
     ON CONFLICT (tenant_id, year_month)
-    DO UPDATE SET last_number = proforma_sequences.last_number + 1, updated_at = NOW()
+    DO UPDATE SET last_number = bank_transfer_sequences.last_number + 1, updated_at = NOW()
     RETURNING last_number INTO v_next_number;
 
-    -- Format: PRO-YYMM-0001
-    v_proforma_number := p_prefix || '-' || TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYMM') || '-' || LPAD(v_next_number::TEXT, 4, '0');
+    -- Format: TRF-YYMM-0001
+    v_transfer_number := p_prefix || '-' || TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYMM') || '-' || LPAD(v_next_number::TEXT, 4, '0');
 
-    RETURN v_proforma_number;
+    RETURN v_transfer_number;
 END;
 $function$;
 
@@ -241,30 +240,6 @@ BEGIN
     v_cn_number := p_prefix || '-' || TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYMM') || '-' || LPAD(v_next_number::TEXT, 4, '0');
 
     RETURN v_cn_number;
-END;
-$function$;
-
-DROP FUNCTION IF EXISTS public.generate_vendor_credit_number(p_tenant_id text, p_prefix character varying, date);
-CREATE OR REPLACE FUNCTION public.generate_vendor_credit_number(p_tenant_id text, p_prefix character varying DEFAULT 'VC'::character varying)
- RETURNS character varying
- LANGUAGE plpgsql
-AS $function$
-DECLARE
-    v_year_month VARCHAR(7);
-    v_next_number INT;
-    v_vc_number VARCHAR(50);
-BEGIN
-    v_year_month := TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYYY-MM');
-
-    INSERT INTO vendor_credit_sequences (tenant_id, year_month, last_number, prefix)
-    VALUES (p_tenant_id, v_year_month, 1, p_prefix)
-    ON CONFLICT (tenant_id, year_month)
-    DO UPDATE SET last_number = vendor_credit_sequences.last_number + 1, updated_at = NOW()
-    RETURNING last_number INTO v_next_number;
-
-    v_vc_number := p_prefix || '-' || TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYMM') || '-' || LPAD(v_next_number::TEXT, 4, '0');
-
-    RETURN v_vc_number;
 END;
 $function$;
 
@@ -293,6 +268,55 @@ BEGIN
 END;
 $function$;
 
+DROP FUNCTION IF EXISTS public.generate_proforma_number(p_tenant_id text, p_prefix character varying, date);
+CREATE OR REPLACE FUNCTION public.generate_proforma_number(p_tenant_id text, p_prefix character varying DEFAULT 'PRO'::character varying)
+ RETURNS character varying
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_year_month VARCHAR(7);
+    v_next_number INT;
+    v_proforma_number VARCHAR(50);
+BEGIN
+    v_year_month := TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYYY-MM');
+
+    INSERT INTO proforma_sequences (tenant_id, year_month, last_number, prefix)
+    VALUES (p_tenant_id, v_year_month, 1, p_prefix)
+    ON CONFLICT (tenant_id, year_month)
+    DO UPDATE SET last_number = proforma_sequences.last_number + 1, updated_at = NOW()
+    RETURNING last_number INTO v_next_number;
+
+    -- Format: PRO-YYMM-0001
+    v_proforma_number := p_prefix || '-' || TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYMM') || '-' || LPAD(v_next_number::TEXT, 4, '0');
+
+    RETURN v_proforma_number;
+END;
+$function$;
+
+DROP FUNCTION IF EXISTS public.generate_vendor_credit_number(p_tenant_id text, p_prefix character varying, date);
+CREATE OR REPLACE FUNCTION public.generate_vendor_credit_number(p_tenant_id text, p_prefix character varying DEFAULT 'VC'::character varying)
+ RETURNS character varying
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_year_month VARCHAR(7);
+    v_next_number INT;
+    v_vc_number VARCHAR(50);
+BEGIN
+    v_year_month := TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYYY-MM');
+
+    INSERT INTO vendor_credit_sequences (tenant_id, year_month, last_number, prefix)
+    VALUES (p_tenant_id, v_year_month, 1, p_prefix)
+    ON CONFLICT (tenant_id, year_month)
+    DO UPDATE SET last_number = vendor_credit_sequences.last_number + 1, updated_at = NOW()
+    RETURNING last_number INTO v_next_number;
+
+    v_vc_number := p_prefix || '-' || TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYMM') || '-' || LPAD(v_next_number::TEXT, 4, '0');
+
+    RETURN v_vc_number;
+END;
+$function$;
+
 DROP FUNCTION IF EXISTS public.generate_vendor_deposit_number(p_tenant_id text, date);
 CREATE OR REPLACE FUNCTION public.generate_vendor_deposit_number(p_tenant_id text)
  RETURNS character varying
@@ -311,31 +335,6 @@ BEGIN
     RETURNING last_number INTO v_number;
 
     RETURN 'VD-' || v_year || '-' || LPAD(v_number::TEXT, 5, '0');
-END;
-$function$;
-
-DROP FUNCTION IF EXISTS public.generate_bank_transfer_number(p_tenant_id text, p_prefix character varying, date);
-CREATE OR REPLACE FUNCTION public.generate_bank_transfer_number(p_tenant_id text, p_prefix character varying DEFAULT 'TRF'::character varying)
- RETURNS character varying
- LANGUAGE plpgsql
-AS $function$
-DECLARE
-    v_year_month VARCHAR(7);
-    v_next_number INT;
-    v_transfer_number VARCHAR(50);
-BEGIN
-    v_year_month := TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYYY-MM');
-
-    INSERT INTO bank_transfer_sequences (tenant_id, year_month, last_number, prefix)
-    VALUES (p_tenant_id, v_year_month, 1, p_prefix)
-    ON CONFLICT (tenant_id, year_month)
-    DO UPDATE SET last_number = bank_transfer_sequences.last_number + 1, updated_at = NOW()
-    RETURNING last_number INTO v_next_number;
-
-    -- Format: TRF-YYMM-0001
-    v_transfer_number := p_prefix || '-' || TO_CHAR(tanggal_bisnis(p_tenant_id), 'YYMM') || '-' || LPAD(v_next_number::TEXT, 4, '0');
-
-    RETURN v_transfer_number;
 END;
 $function$;
 
@@ -358,4 +357,3 @@ BEGIN
 END;
 $function$;
 
-COMMIT;
