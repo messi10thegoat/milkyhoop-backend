@@ -366,8 +366,8 @@ def test_b0e_ubah_end_date_sebelum_next_date_mengakhiri_bukan_menolak(monkeypatc
     for awal in ("active", "paused"):
         R, c, req = _rute(monkeypatch, status=awal, next_date=date(2026, 3, 31))
         h = run(R.ubah(req, c.t["id"], R.TemplatUbah(end_date=date(2026, 3, 1))))["data"]
-        assert (h["status"], h["end_date"], h["next_date"]) == ("ended", date(2026, 3, 1), date(2026, 3, 31))
-        assert KB.status_text({**h, "next_date": h["next_date"].isoformat(), "end_date": h["end_date"].isoformat()}) == "Berakhir"
+        assert (h["status"], h["end_date"], h["next_date"]) == ("ended", "2026-03-01", "2026-03-31")      # _baris menyerialkan tanggal ke ISO
+        assert KB.status_text(h) == "Berakhir"
 
 
 def test_b0e_end_date_sama_atau_sesudah_next_date_tetap_aktif_dan_kontrol_lama_utuh(monkeypatch):
