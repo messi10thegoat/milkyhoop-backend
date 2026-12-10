@@ -35,11 +35,32 @@ PANJANG_JUDUL = 60
 MAKS_DAFTAR = 50
 
 
+def _pangkas(t: str) -> str:
+    return t if len(t) <= PANJANG_JUDUL else t[:PANJANG_JUDUL - 1].rstrip() + "…"
+
+
+def _judul_kartu(e: dict) -> Optional[str]:
+    """AUDIT-UX-MB-R2 #3 (Riwayat kembar "catat faktur pembelian ini"): judul dari kartu PERTAMA di giliran yang sama.
+    Faktur v5 → "Faktur <no nota> · <pemasok>"; kartu lain → "<judul kartu> · <nama>". Tanpa isi berarti → None (pakai ucapan)."""
+    dk = e.get("dokumen_kartu") or {}
+    if dk.get("jenis") == "faktur_pembelian":
+        d = dk.get("dokumen") or {}
+        bag = [(d.get(k) or {}).get("teks") for k in ("no_nota", "pemasok")]
+        bag = [b for b in bag if b and b != "—"]
+        return f"Faktur {' · '.join(bag)}" if bag else None
+    nama = (e.get("payload") or {}).get("nama") or (e.get("payload") or {}).get("name")
+    return f"{e['judul']} · {nama}" if e.get("judul") and nama else None
+
+
 def judul_otomatis(s: Sesi) -> Optional[str]:
-    """Judul = ucapan pertama pengguna, dipangkas (seperti Claude Code). None bila belum ada ucapan."""
+    """Judul = kartu pertama (bila ada) atau ucapan pertama pengguna, dipangkas (seperti Claude Code). None bila belum ada ucapan.
+    Ditulis SEKALI (hsetnx / COALESCE / bila kosong) -> percakapan yang sudah berjudul tak pernah berubah."""
+    for e in s.tampilan:
+        if e.get("jenis") == "kartu" and (j := _judul_kartu(e)):
+            return _pangkas(j)
     for e in s.tampilan:
         if e.get("jenis") == "pengguna" and (t := " ".join(str(e.get("teks", "")).split())):
-            return t if len(t) <= PANJANG_JUDUL else t[:PANJANG_JUDUL - 1].rstrip() + "…"
+            return _pangkas(t)
     return None
 
 
