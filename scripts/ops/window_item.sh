@@ -41,7 +41,8 @@ fi
 NEW=$(git rev-parse HEAD)
 git merge-base --is-ancestor "$LIVE" "$NEW" || { log "REFUSE: rebased head not a descendant of live"; exit 4; }
 # Pagar MASTER 8 Des: daftar komit LIVE..calon + tolak (rc=11) migrasi belum applied. KODE_DULU="<V..sql>" = sengaja sesudah window (dicatat).
-bash ${CEK_KOMIT:-/root/window_cek_komit.sh} "$W" "$LIVE" "$NEW" "$N" || { log "REFUSE: cek komit/migrasi"; exit 11; }
+CK=${CEK_KOMIT:-$MAIN/scripts/ops/window_cek_komit.sh}; [ -f "$CK" ] || CK=/root/window_cek_komit.sh   # versi repo; /root = cadangan sampai 1 window sukses memakai versi repo
+bash "$CK" "$W" "$LIVE" "$NEW" "$N" || { log "REFUSE: cek komit/migrasi"; exit 11; }
 git push -q --force-with-lease="$B:$OLD" deploy "$B" 2>/tmp/push_$N.log || { log "REFUSE: push branch"; cat /tmp/push_$N.log; exit 5; }
 bash $MAIN/scripts/ops/mh-gerbang-merge.sh "$B" > /tmp/gate_$N.log 2>&1; grc=$?
 tail -1 /tmp/gate_$N.log
