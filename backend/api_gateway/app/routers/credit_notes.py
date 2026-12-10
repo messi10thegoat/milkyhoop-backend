@@ -2496,6 +2496,16 @@ async def post_credit_note(request: Request, credit_note_id: UUID, response: _Re
 # =============================================================================
 
 
+async def kunci_faktur_apply_nk(conn, tenant_id: str, body) -> None:
+    """FOR UPDATE faktur tujuan (kunci SAMA dgn receive_payments). Id tak valid/tak ada -> lewat; penentu menolak dgn galat lama."""
+    for app in (getattr(body, "applications", None) or [])[:1]:
+        try:
+            fid = app.invoice_id if isinstance(app.invoice_id, UUID) else UUID(str(app.invoice_id).strip())
+        except (ValueError, AttributeError):
+            return
+        await conn.fetchval("SELECT id FROM sales_invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE", fid, tenant_id)
+
+
 async def apply_nota_kredit_core(conn, ctx: dict, credit_note_id: UUID, body) -> dict:
     """Inti POST /credit-notes/{id}/apply, di transaksi PEMANGGIL (kunci CREDIT_NOTE_APPLY + semua pemeriksaan di sini).
     Isi = isi transaksi rute lama tanpa perubahan (hanya dipindah dari handler)."""
@@ -2511,6 +2521,9 @@ async def apply_nota_kredit_core(conn, ctx: dict, credit_note_id: UUID, body) ->
     # piutang sudah dikredit saat CN dibukukan; apply hanya MENGATRIBUSI. Cache dihitung ulang dari
     # compute_ar_outstanding. Lihat backend/docs/TIKET-nota-kredit-apply-mati-20260913.md.
     # NK-RENCANA-A (23 Okt 2026): pemeriksaan = penentu bersama pratinjau (services/nota_kredit_rencana); blok pertama = galat lama.
+    # BE3 10 Des 2026 (GO MASTER, uji balapan salinan DB: dua NK serentak -> sisa faktur -100.000): kunci per FAKTUR
+    # SAMA dgn terima pembayaran (FOR UPDATE baris sales_invoices) SEBELUM pemeriksaan batas -> NK×NK dan NK×bayar berurutan.
+    await kunci_faktur_apply_nk(conn, ctx["tenant_id"], body)
     _r = await NKR.rencana_terapkan_nk(conn, ctx["tenant_id"], credit_note_id, body)
     invoice, total_cn = _r["faktur"], _r["total"]
 

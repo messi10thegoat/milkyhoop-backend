@@ -8,10 +8,19 @@ import asyncio
 
 from skenario_balapan_nk_bayar import LEBAR, _faktur, _nk, _sisa
 
-N = 24
+N = 8   # di bawah pembatas laju lengan B (24 -> 429 di percobaan 11)
 
 
 async def jalankan(J):
+    # KONTROL berurutan: NK kedua TANPA balapan harus ditolak (bila lolos, masalahnya logika, bukan konkurensi)
+    inv = await _faktur(J, 90)
+    a, b = await _nk(J, 91), await _nk(J, 92)
+    body = {"applications": [{"invoice_id": inv, "amount": "300000"}]}
+    s1, _ = await J.langkah("90h_kontrol_a", "POST", f"/api/credit-notes/{a}/apply", body, harap=LEBAR)
+    s2, _ = await J.langkah("90i_kontrol_b", "POST", f"/api/credit-notes/{b}/apply", body, harap=LEBAR)
+    print(f"KONTROL berurutan: apply_a={s1} apply_b={s2} sisa={await _sisa(J, inv)}", flush=True)
+    if not (200 <= s1 < 300 and s2 == 400):
+        J.gagal("90_kontrol", f"berurutan harus 2xx lalu 400; dapat {s1}/{s2}")
     tembus, tertahan, aneh = [], 0, []
     for i in range(1, N + 1):
         inv = await _faktur(J, i)
