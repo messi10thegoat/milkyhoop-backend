@@ -196,6 +196,9 @@ async def _tulis_run_draf(conn, ctx, body):
         from ..services import payroll_thr as THR
         if (await conn.fetchval(THR.SQL_FLAG, ctx["tenant_id"], THR.FLAG)) is not True:
             raise HTTPException(403, detail={"code": "THR_NONAKTIF", "message": "Penggajian THR/bonus belum diaktifkan untuk usaha ini."})
+    from ..services import payroll_pagar_periode as _B1  # B1: satu run per periode per karyawan (flag gaji_pagar_periode_v1)
+    if await _B1.aktif(conn, ctx["tenant_id"]):
+        await _B1.tolak_bila_duplikat_buat(conn, ctx["tenant_id"], body)
     # Generate payroll number
     year = body.period_start.year
     month = body.period_start.month
