@@ -78,7 +78,7 @@ def test_rute_memakai_pemisah_otomatis_dan_melaporkan_baris_pendek():
     src = inspect.getsource(BR)
     csv_blok = src.split('elif file_format == "csv":')[1].split('elif file_format == "xlsx":')[0]
     assert "_cr.deteksi_pemisah(" in csv_blok and "sep=_sep" in csv_blok and "_cr.periksa_bentuk(" in csv_blok
-    assert 'reason="short_row"' in csv_blok and "idx in _pendek" in csv_blok and "status_code=422" in csv_blok.split("_bentuk[\"panjang\"]")[1][:400]
+    assert 'reason="short_row"' in csv_blok and "idx in _pendek" in csv_blok and 'if _bentuk and _bentuk["panjang"]:' in csv_blok and "status_code=422" in csv_blok.split('if _bentuk and _bentuk["panjang"]:')[1][:600]
 
 
 def test_syarat_master_100000_negatif_baris_biasa_tak_berubah_dan_nol_jurnal():
