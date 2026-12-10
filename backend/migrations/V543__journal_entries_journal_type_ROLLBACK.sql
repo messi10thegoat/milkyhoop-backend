@@ -6,3 +6,14 @@ DO $$ BEGIN
 END $$;
 ALTER TABLE journal_entries DROP CONSTRAINT IF EXISTS chk_journal_entries_journal_type;
 ALTER TABLE journal_entries DROP COLUMN IF EXISTS journal_type;
+
+-- ============================================================================
+-- ROLLBACK DARURAT (hanya bila DIPUTUSKAN sadar; label 'adjustment' HILANG, jurnal/angka tak berubah). Jalankan MANUAL, satu blok, di luar ROLLBACK biasa di atas:
+--   BEGIN;
+--   UPDATE journal_entries SET journal_type = 'manual' WHERE journal_type <> 'manual';
+--   ALTER TABLE journal_entries DROP CONSTRAINT IF EXISTS chk_journal_entries_journal_type;
+--   ALTER TABLE journal_entries DROP COLUMN IF EXISTS journal_type;
+--   COMMIT;
+-- Catatan: UPDATE hanya menyentuh kolom label; trigger jurnal (periode/immutability) bisa menolak UPDATE pada jurnal POSTED -> bila ditolak, lanjutkan tanpa UPDATE:
+--   DROP COLUMN langsung (label ikut hilang) — keduanya tak mengubah total debit/kredit.
+-- ============================================================================
