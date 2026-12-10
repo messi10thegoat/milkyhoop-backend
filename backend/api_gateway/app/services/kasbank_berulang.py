@@ -170,6 +170,37 @@ def nama_lawan_text(payload: dict, nama: dict) -> str:
     return f"{len(ids)} akun"
 
 
+STATUS_TEKS = {"active": "Aktif", "paused": "Dijeda"}
+
+
+def status_text(b: dict) -> str:
+    """Teks status tampil: 'ended' = Berakhir (jadwal lewat tanggal akhir) atau Dihentikan (stop manual; next_date tak melewati end_date)."""
+    if b["status"] == "ended":
+        lewat = b.get("end_date") and b.get("next_date") and b["next_date"] > b["end_date"]
+        return "Berakhir" if lewat else "Dihentikan"
+    return STATUS_TEKS.get(b["status"], b["status"])
+
+
+def _aksi(ok: bool, alasan: str) -> dict:
+    return {"tersedia": bool(ok), "alasan": None if ok else alasan}
+
+
+def aksi_tersedia(b: dict) -> dict:
+    """Penentu aksi per baris = predikat status YANG SAMA dengan rute (_status/lewati/hentikan/eksekusi: BERULANG_TIDAK_AKTIF); keadaan saat
+    eksekusi (saldo, periode, kunci rekon) tetap dievaluasi rute generate. Murni dari baris, tanpa kueri."""
+    st = b["status"]
+    aktif = st == "active"
+    selesai = st == "ended"
+    tak_aktif = "Templat sudah dihentikan." if selesai else "Templat sedang dijeda; lanjutkan dulu."
+    return {
+        "pause": _aksi(aktif, tak_aktif if selesai else "Templat sudah dijeda."),
+        "resume": _aksi(st == "paused", "Templat sudah dihentikan." if selesai else "Templat sudah aktif."),
+        "stop": _aksi(st in ("active", "paused"), "Templat sudah dihentikan."),
+        "skip": _aksi(aktif and b.get("next_date") is not None, tak_aktif),
+        "generate": _aksi(aktif and b.get("next_date") is not None, tak_aktif),
+    }
+
+
 async def perkaya(conn, tid: str, baris: list) -> list:
     """Tambah medan tampil ke daftar dict _baris: bank_account_name, contra_account_name, amount(+_text), frekuensi_text, next_date_text. Kueri per halaman, bukan per baris."""
     from .teks_giro_anggaran import uang_text
@@ -187,7 +218,8 @@ async def perkaya(conn, tid: str, baris: list) -> list:
         amt = jumlah_payload(b["payload"], pajak)
         out.append({**b, "bank_account_name": bank.get(b["bank_account_id"]), "contra_account_name": nama_lawan_text(b["payload"], akun), "amount": amt,
                     "amount_text": uang_text(amt), "frekuensi_text": frekuensi_text(b["frequency"], b["interval_count"]),
-                    "next_date_text": tanggal_pendek(b["next_date"]) if b.get("next_date") else None})
+                    "next_date_text": tanggal_pendek(b["next_date"]) if b.get("next_date") else None,
+                    "status_text": status_text(b), "aksi_tersedia": aksi_tersedia(b)})
     return out
 
 

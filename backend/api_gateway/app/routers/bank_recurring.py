@@ -55,6 +55,34 @@ class Jalankan(BaseModel):
     tanggal_jadwal: date = Field(..., description="next_date yang terlihat pemanggil; tak sama dengan sekarang = sudah diproses (klik ganda)")
 
 
+class AksiBerulang(BaseModel):
+    tersedia: bool
+    alasan: Optional[str] = None
+
+
+class AksiTersediaBerulang(BaseModel):
+    pause: AksiBerulang
+    resume: AksiBerulang
+    stop: AksiBerulang
+    skip: AksiBerulang
+    generate: AksiBerulang
+
+
+class BarisBerulang(BaseModel):
+    """Baris daftar; extra=allow supaya medan lama (payload, tanggal, dst.) tak terbuang. Medan B0 dideklarasikan eksplisit."""
+    model_config = {"extra": "allow"}
+    id: str
+    nama: str
+    status: str
+    status_text: str
+    aksi_tersedia: AksiTersediaBerulang
+
+
+class DaftarBerulang(BaseModel):
+    success: bool = True
+    data: list[BarisBerulang]
+
+
 def _baris(r) -> dict:
     p = r["payload"] if isinstance(r["payload"], dict) else json.loads(r["payload"])
     return {"id": str(r["id"]), "nama": r["nama"], "bank_account_id": str(r["bank_account_id"]), "payload": p, "frequency": r["frequency"],
@@ -68,7 +96,7 @@ def _bersih(payload: dict) -> dict:
     return {k: v for k, v in payload.items() if k != "transaction_date"}
 
 
-@router.get("")
+@router.get("", response_model=DaftarBerulang)
 async def daftar(request: Request):
     ctx = get_user_context(request)
     async with (await get_pool()).acquire() as conn:

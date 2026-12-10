@@ -94,6 +94,23 @@ async def berulang_lewati_hentikan():
         return {"berulang_lewati": await BR.lewati(REQ, ID, BR.Jalankan(tanggal_jadwal=TGL)), "berulang_hentikan": await BR.hentikan(REQ, ID)}
 
 
+async def berulang_daftar():
+    """B0 (BE5 10 Des): GET /api/bank-recurring dengan status_text + aksi_tersedia per baris (satu aktif, satu dijeda)."""
+    def t(status):
+        return {"id": ID, "nama": "Sewa ruko", "bank_account_id": ID2, "payload": {"direction": "out", "amount": 5000000, "contra_account_id": str(ID), "description": "Sewa"},
+                "frequency": "monthly", "interval_count": 1, "start_date": TGL, "end_date": None, "next_date": TGL, "last_date": None,
+                "last_bank_transaction_id": None, "status": status, "jumlah_dibuat": 0, "created_at": JAM}
+
+    def banyak(sql, a):
+        if sql == KB.SQL_NAMA_BANK:
+            return [{"id": ID2, "account_name": "BCA"}]
+        if sql == KB.SQL_NAMA_AKUN:
+            return [{"id": ID, "name": "Beban Sewa"}]
+        return [t("active"), t("paused")] if sql.startswith("SELECT " + BR.KOLOM) else []
+    async with _ganti((BR, "get_pool", _pool(_Conn(fetchrow=lambda s, a: None, fetch=banyak)))):
+        return {"berulang_daftar": BR.DaftarBerulang(**await BR.daftar(REQ)).model_dump()}
+
+
 async def mutasi_pisah_calon():
     m = {"id": ID, "bank_account_id": ID2, "tanggal": TGL, "keterangan": "TRSF GABUNGAN", "arah": "keluar", "nominal": D("100000.00"), "status": "untuk_ditinjau",
          "cara": None, "alasan": None, "diputus_oleh": None, "diputus_pada": None, "duplikat_dari": None, "rekonsiliasi_id": None}
@@ -163,7 +180,7 @@ def berkas():
 def semua() -> dict:
     async def f():
         out = {}
-        for g in (berulang_lewati_hentikan, mutasi_pisah_calon, gaji, karyawan):
+        for g in (berulang_lewati_hentikan, berulang_daftar, mutasi_pisah_calon, gaji, karyawan):
             out.update(await g())
         return out
     return jsonable_encoder({**asyncio.run(f()), **berkas()})
