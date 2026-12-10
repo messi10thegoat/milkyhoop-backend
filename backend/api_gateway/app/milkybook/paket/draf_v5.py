@@ -209,6 +209,25 @@ def peringatan_selisih(selisih: Optional[dict], perlu: list) -> list:
              "pesan": f"Total faktur {selisih['teks']} {arah} total nota. Periksa jumlah dan harga sebelum Setuju."}]
 
 
+def tambah_peringatan_jatuh_tempo(amplop: Any, hari_ini) -> None:
+    """AUDIT-UX-MB-R2 #4 (MILKYBOOK 10 Des): jatuh tempo nota < tanggal bisnis tenant -> peringatan INFO di Tinjau (teks server).
+    Tidak memblok Setuju (bukan aturan uang). Idempoten; amplop lain / tanggal tak terbaca / hari_ini None = tak disentuh."""
+    from datetime import date
+    if not isinstance(amplop, dict) or amplop.get("jenis") != "faktur_pembelian" or hari_ini is None:
+        return
+    nilai = ((amplop.get("dokumen") or {}).get("jatuh_tempo") or {}).get("nilai")
+    try:
+        jt = nilai if isinstance(nilai, date) else date.fromisoformat(str(nilai)[:10])
+    except (TypeError, ValueError):
+        return
+    lewat = (hari_ini - jt).days
+    daftar = amplop.setdefault("peringatan", [])
+    if lewat <= 0 or any(p.get("kode") == "JATUH_TEMPO_LEWAT" for p in daftar):
+        return
+    daftar.append({"kode": "JATUH_TEMPO_LEWAT", "tingkat": "sedang", "medan": "dokumen.jatuh_tempo",
+                   "pesan": f"Jatuh tempo {F.tanggal(jt.isoformat())} sudah lewat {lewat} hari."})
+
+
 def bentuk_amplop(draf: dict, hitung: dict, akun: dict, kartu_id: str) -> dict:
     """draf: {versi, dokumen{pemasok{id,nama,baru}, no_nota, tanggal, jatuh_tempo, pajak}, baris[{barang{id,nama,baru}, pendek, qty, satuan,
     harga|None, dicatat_sebagai, alasan, diubah[]}], total_nota, pajak_nota}. hitung: hasil /bills/calculate SERVER {items[{total}], subtotal,

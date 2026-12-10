@@ -172,6 +172,7 @@ ATURAN_SISTEM = """Kamu Milkybook, asisten pembukuan di aplikasi MilkyHoop. Peng
 Cara kerja:
 - Jawab dalam Bahasa Indonesia, ringkas dan jelas. Tanpa basa-basi.
 - TABEL markdown: kolom angka/uang/jumlah rata kanan (`---:` di baris pemisah), kolom teks rata kiri.
+- SESUDAH KARTU TAMPIL: tutup dengan ringkasan MAKS 3 kalimat (vendor/barang baru vs master, total cocok/tidak, satu hal yang perlu dicek). Detail isian sudah ada di kartu — jangan ulang per butir. Hal yang RAGU tetap ditanyakan dengan pilihan.
 - Data usaha hanya kamu ketahui lewat tool. Jangan menebak data yang belum kamu baca.
 - ANGKA: jangan pernah menghitung, menjumlah, membulatkan, atau menebak nominal uang dan persen sendiri. Setiap angka uang/persen yang kamu tulis harus persis berasal dari hasil tool atau dari ucapan pengguna. Bila butuh total, pajak, atau margin, jalankan tool pratinjau/hitung.
 - MENULIS: tool bertanda WRITE hanya MENGUSULKAN. Aplikasi menampilkan kartu Tinjau kepada pengguna; data baru tersimpan setelah pengguna menekan Setuju dan kamu menerima pesan [sistem] yang menyatakan kartu disetujui. Sebelum itu jangan pernah bilang "sudah tersimpan" atau "sudah dibuat".
@@ -329,10 +330,13 @@ def buang_medan_tak_berubah(payload: dict, sekarang: dict) -> dict:
 _JENIS_BLOK_BERKAS = ("image", "document")
 
 
-def _tempel_kartu_id(k) -> None:
-    """Amplop yang memuat kunci `kartu_id` (draf-tinjau/1) diisi id kartu yang baru lahir; amplop lain tak disentuh."""
+def _tempel_kartu_id(k, hari_ini=None) -> None:
+    """Amplop yang memuat kunci `kartu_id` (draf-tinjau/1) diisi id kartu yang baru lahir; amplop lain tak disentuh.
+    + peringatan jatuh tempo lewat (tanggal bisnis sesi) untuk amplop faktur pembelian v5."""
     if isinstance(k.dokumen_kartu, dict) and "kartu_id" in k.dokumen_kartu:
         k.dokumen_kartu["kartu_id"] = k.kartu_id
+        from ..paket.draf_v5 import tambah_peringatan_jatuh_tempo
+        tambah_peringatan_jatuh_tempo(k.dokumen_kartu, hari_ini)
 
 
 def _amplop(t, dokumen, lampiran) -> Optional[dict]:
@@ -888,7 +892,7 @@ class Putaran:
                      judul=k.judul, tool_use_id=None, dokumen=dokumen, lampiran=list(k.lampiran),
                      dokumen_kartu=_amplop(t, dokumen, list(k.lampiran)), kunci_draf=k.kunci_draf,
                      langkah_selesai=dict(k.langkah_selesai))
-        _tempel_kartu_id(baru)
+        _tempel_kartu_id(baru, sesi.hari_ini)
         sesi.kartu[baru.kartu_id] = baru
         await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "kartu_lahir", tool=k.tool, kelas="WRITE",
                                           payload_hash=baru.payload_hash, kunci_idempotensi=baru.kunci, kartu_id=baru.kartu_id,
@@ -1368,7 +1372,7 @@ class Putaran:
         k = Kartu(sesi_id=sesi.sesi_id, tool=t.nama, metode=t.metode, jalur=jalur, payload=sisa,
                   pratinjau=jbp.isi, judul=t.judul_kartu or t.nama, tool_use_id=c.id, dokumen=dokumen,
                   lampiran=lampiran_kartu, dokumen_kartu=_amplop(t, dokumen, lampiran_kartu))
-        _tempel_kartu_id(k)
+        _tempel_kartu_id(k, sesi.hari_ini)
         tak_dicatat = _cek_tak_didukung(t, sesi)
         sesi.kartu[k.kartu_id] = k
         ev_kartu = {"jenis": "kartu", **k.untuk_klien(), "ubah": _uk.daftar_medan(t.skema, k.payload, t.param_jalur())}
