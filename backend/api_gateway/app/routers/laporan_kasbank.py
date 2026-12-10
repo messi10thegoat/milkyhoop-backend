@@ -4,11 +4,30 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel
 
 from ..services import laporan_kasbank as LK
 from ..services.galat_berkode import GalatBerkode
 
 router = APIRouter()
+
+
+class AkunTanpaRekening(BaseModel):
+    kode: str
+    nama: str
+    saldo_text: str
+
+
+class KontrolDaftarKas(BaseModel):
+    model_config = {"extra": "allow"}
+    penjelas_text: str
+    akun_tanpa_rekening: list[AkunTanpaRekening]
+
+
+class DaftarKasOut(BaseModel):
+    """B0b: medan baru kontrol.penjelas_text + kontrol.akun_tanpa_rekening; sisanya lewat (extra=allow) agar bentuk lama tak berubah."""
+    model_config = {"extra": "allow"}
+    kontrol: KontrolDaftarKas
 
 
 async def get_pool():
@@ -53,7 +72,7 @@ async def _siap(request: Request, dari, sampai):
     return tid, pool
 
 
-@router.get("/kasbank/daftar-kas")
+@router.get("/kasbank/daftar-kas", response_model=DaftarKasOut)
 async def daftar_kas(request: Request, per_tanggal: Optional[date] = Query(None), jenis: Optional[str] = Query(None), termasuk_nonaktif: bool = Query(False)):
     tid, pool = await _siap(request, None, None)
     async with pool.acquire() as conn:
@@ -61,7 +80,8 @@ async def daftar_kas(request: Request, per_tanggal: Optional[date] = Query(None)
         hari = await conn.fetchval(LK.SQL_HARI_INI, tid)
         tgl = per_tanggal or hari
         rek = await _rekening(conn, tid, None, jenis, True)
-        return LK.daftar_kas(rek, await _saldo(conn, tid, rek, tgl), tgl, await conn.fetchval(LK.SQL_SALDO_COA_KAS, tid, tgl))
+        return LK.daftar_kas(rek, await _saldo(conn, tid, rek, tgl), tgl, await conn.fetchval(LK.SQL_SALDO_COA_KAS, tid, tgl),
+                             await conn.fetch(LK.SQL_AKUN_TANPA_REKENING, tid, tgl))
 
 
 @router.get("/kasbank/histori-bank")

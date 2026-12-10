@@ -13,6 +13,8 @@ from fastapi.encoders import jsonable_encoder
 
 from app.routers import payroll_runs as PR
 from app.routers import bank_recurring as BR
+from app.routers import laporan_kasbank as LKR
+from app.services import laporan_kasbank as LK
 from app.services import bankfeed_aksi as BA
 from app.services import bankfeed_tebak as TB
 from app.services import biaya_ekspor as BE
@@ -111,6 +113,14 @@ async def berulang_daftar():
         return {"berulang_daftar": BR.DaftarBerulang(**await BR.daftar(REQ)).model_dump()}
 
 
+async def kasbank_daftar_kas():
+    """B0b (10 Des): Daftar Kas dengan selisih kontrol + akun kas tanpa rekening (lewat penyusun asli + response_model router)."""
+    rek = [{"id": ID, "account_name": "BCA", "account_number": "001", "bank_name": "BCA", "account_type": "bank", "currency": "IDR", "is_active": True,
+            "coa_id": ID2, "account_code": "1-10200"}]
+    d = LK.daftar_kas(rek, {ID2: D(500000)}, TGL, D(750000), [{"kode": "1-10300", "nama": "Kas Toko Lama", "saldo": D(250000)}])
+    return {"kasbank_daftar_kas": LKR.DaftarKasOut(**d).model_dump()}
+
+
 async def mutasi_pisah_calon():
     m = {"id": ID, "bank_account_id": ID2, "tanggal": TGL, "keterangan": "TRSF GABUNGAN", "arah": "keluar", "nominal": D("100000.00"), "status": "untuk_ditinjau",
          "cara": None, "alasan": None, "diputus_oleh": None, "diputus_pada": None, "duplikat_dari": None, "rekonsiliasi_id": None}
@@ -180,7 +190,7 @@ def berkas():
 def semua() -> dict:
     async def f():
         out = {}
-        for g in (berulang_lewati_hentikan, berulang_daftar, mutasi_pisah_calon, gaji, karyawan):
+        for g in (berulang_lewati_hentikan, berulang_daftar, kasbank_daftar_kas, mutasi_pisah_calon, gaji, karyawan):
             out.update(await g())
         return out
     return jsonable_encoder({**asyncio.run(f()), **berkas()})

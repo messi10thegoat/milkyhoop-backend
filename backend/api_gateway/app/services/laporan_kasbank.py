@@ -36,6 +36,16 @@ FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id JOIN char
 WHERE je.tenant_id = $1 AND coa.tenant_id = $1 AND coa.is_cash = true AND is_effective_journal(je.id)
   AND ($2::date IS NULL OR je.journal_date <= $2::date)"""
 
+# B0b: akun CoA kas/bank BERSALDO pada tanggal $2 yang tak ditautkan ke satu pun rekening Kas & Bank (penyebab selisih kontrol Daftar Kas). BACA saja.
+SQL_AKUN_TANPA_REKENING = """SELECT coa.account_code AS kode, coa.name AS nama, SUM(jl.debit - jl.credit) AS saldo
+FROM chart_of_accounts coa JOIN journal_lines jl ON jl.account_id = coa.id JOIN journal_entries je ON je.id = jl.journal_id
+WHERE coa.tenant_id = $1 AND je.tenant_id = $1 AND coa.is_cash = true AND is_effective_journal(je.id)
+  AND ($2::date IS NULL OR je.journal_date <= $2::date)
+  AND NOT EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.tenant_id = $1 AND ba.coa_id = coa.id)
+GROUP BY coa.id, coa.account_code, coa.name
+HAVING SUM(jl.debit - jl.credit) <> 0
+ORDER BY coa.account_code"""
+
 # saldo SEBELUM tanggal $3 (eksklusif)
 SQL_SALDO_SEBELUM = SQL_SALDO.replace("je.journal_date <= $3::date", "je.journal_date < $3::date")
 
@@ -90,7 +100,28 @@ def rek_dict(r) -> dict:
             "kode_akun": r["account_code"]}
 
 
-def daftar_kas(rekening: list, saldo: dict, per_tanggal: date, saldo_gl_coa_kas=None) -> dict:
+def akun_tanpa_rekening_teks(baris: list) -> list:
+    """baris SQL_AKUN_TANPA_REKENING -> [{kode, nama, saldo_text}] (urut kode)."""
+    return [{"kode": r["kode"], "nama": r["nama"], "saldo_text": tg.angka_laporan(Decimal(str(r["saldo"] or 0)), 0)} for r in baris]
+
+
+def penjelas_kontrol(dihitung: bool, selisih: Decimal, akun: list) -> str:
+    """Kalimat layar penjelas kontrol Daftar Kas (satu sumber untuk FE & ekspor)."""
+    if not dihitung:
+        return "Kontrol terhadap buku besar tidak dihitung."
+    if selisih == 0:
+        return "Total sama dengan saldo akun kas dan bank di buku besar."
+    jumlah = tg.angka_laporan(abs(selisih), 0)
+    arah = "lebih besar" if selisih > 0 else "lebih kecil"
+    if akun:
+        daftar = ", ".join(f"{a['kode']} {a['nama']} ({a['saldo_text']})" for a in akun[:5]) + (f" dan {len(akun) - 5} akun lain" if len(akun) > 5 else "")
+        return (f"Total rekening {arah} Rp {jumlah} dari buku besar karena {len(akun)} akun kas/bank di buku besar belum punya rekening Kas & Bank: {daftar}. "
+                "Hubungkan akun itu ke rekening agar totalnya sama.")
+    return (f"Total rekening {arah} Rp {jumlah} dari buku besar. Penyebabnya bisa filter jenis rekening atau rekening yang tertaut ke akun non-kas; "
+            "periksa tautan akun tiap rekening.")
+
+
+def daftar_kas(rekening: list, saldo: dict, per_tanggal: date, saldo_gl_coa_kas=None, akun_tanpa_rekening=None) -> dict:
     """rekening = baris SQL_REKENING; saldo = {coa_id: Decimal}. Rekening NONAKTIF ikut hanya bila bersaldo != 0 (supaya total tetap == buku besar).
     Kontrol = saldo semua akun CoA kas (sumber INDEPENDEN, SQL_SALDO_COA_KAS) vs total rekening; saldo_gl_coa_kas None -> kontrol tak dihitung."""
     baris, per_jenis = [], {}
@@ -103,10 +134,12 @@ def daftar_kas(rekening: list, saldo: dict, per_tanggal: date, saldo_gl_coa_kas=
     total = sum(per_jenis.values(), Decimal(0))
     dihitung = saldo_gl_coa_kas is not None
     gl = Decimal(str(saldo_gl_coa_kas)) if dihitung else total
+    akun = akun_tanpa_rekening_teks(akun_tanpa_rekening or [])
     return {"per_tanggal": str(per_tanggal), "per_tanggal_text": tg.tanggal_panjang(per_tanggal),
             "baris": baris, "subtotal": [{"jenis": j, "jenis_text": JENIS_TEKS.get(j, j), "saldo": U(v)} for j, v in per_jenis.items()],
             "total": U(total), "satuan_text": "Rupiah",
-            "kontrol": {"saldo_buku_besar": U(gl), "selisih": U(total - gl if dihitung else 0), "dihitung": dihitung, "sumber": "akun kas di buku besar (chart_of_accounts.is_cash)"}}
+            "kontrol": {"saldo_buku_besar": U(gl), "selisih": U(total - gl if dihitung else 0), "dihitung": dihitung, "sumber": "akun kas di buku besar (chart_of_accounts.is_cash)",
+                       "penjelas_text": penjelas_kontrol(dihitung, total - gl if dihitung else Decimal(0), akun), "akun_tanpa_rekening": akun}}
 
 
 def histori(rek: dict, saldo_awal: Decimal, baris_sql: list, saldo_gl_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:

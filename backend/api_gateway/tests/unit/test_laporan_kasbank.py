@@ -171,3 +171,59 @@ def test_router_meneruskan_terpotong_dan_kontrol_gl():
     src = inspect.getsource(R.ringkasan_penerimaan) + inspect.getsource(R.ringkasan_pembayaran)
     assert src.count("potong") >= 4 and "_, _, _" not in src
     assert "SQL_SALDO_COA_KAS" in inspect.getsource(R.daftar_kas)
+
+
+# ---------------------------------------------------------------- B0b (BE5, 10 Des): kontrol.penjelas_text + kontrol.akun_tanpa_rekening
+AKUN = [{"kode": "1-10300", "nama": "Kas Toko Lama", "saldo": D(250000)}, {"kode": "1-10400", "nama": "Kas Kecil Gudang", "saldo": D("-5000")}]
+
+
+def test_b0b_selisih_dijelaskan_dengan_akun_tanpa_rekening():
+    d = LK.daftar_kas(REK, {BCA: D(500000), KAS: D(1000)}, date(2026, 12, 9), D(746000), AKUN)
+    k = d["kontrol"]
+    assert k["selisih"]["nilai"] == -245000
+    assert k["akun_tanpa_rekening"] == [{"kode": "1-10300", "nama": "Kas Toko Lama", "saldo_text": "250.000"},
+                                        {"kode": "1-10400", "nama": "Kas Kecil Gudang", "saldo_text": "(5.000)"}]
+    assert "245.000" in k["penjelas_text"] and "1-10300 Kas Toko Lama" in k["penjelas_text"] and "2 akun" in k["penjelas_text"] and "lebih kecil" in k["penjelas_text"]
+
+
+def test_b0b_penjelas_cocok_tak_dihitung_dan_selisih_tanpa_sebab_akun():
+    ok = LK.daftar_kas(REK, {BCA: D(500000), KAS: D(1000)}, date(2026, 12, 9), D(501000), [])["kontrol"]
+    assert ok["akun_tanpa_rekening"] == [] and ok["penjelas_text"].startswith("Total sama")
+    td = LK.daftar_kas(REK, {BCA: D(1)}, date(2026, 12, 9))["kontrol"]
+    assert td["dihitung"] is False and "tidak dihitung" in td["penjelas_text"] and td["akun_tanpa_rekening"] == []
+    lain = LK.daftar_kas(REK, {BCA: D(500000)}, date(2026, 12, 9), D(400000), [])["kontrol"]
+    assert "lebih besar" in lain["penjelas_text"] and "filter" in lain["penjelas_text"]
+
+
+def test_b0b_banyak_akun_diringkas_di_kalimat_tapi_daftar_penuh():
+    banyak = [{"kode": f"1-{i}", "nama": f"A{i}", "saldo": D(1000)} for i in range(8)]
+    k = LK.daftar_kas(REK, {BCA: D(0)}, date(2026, 12, 9), D(8000), banyak)["kontrol"]
+    assert len(k["akun_tanpa_rekening"]) == 8 and "dan 3 akun lain" in k["penjelas_text"]
+
+
+def test_b0b_sql_baca_saja_per_tenant_efektif_dan_tanpa_rekening():
+    q = LK.SQL_AKUN_TANPA_REKENING
+    assert q.lstrip().upper().startswith("SELECT") and "coa.tenant_id = $1" in q and "je.tenant_id = $1" in q
+    assert "is_effective_journal(je.id)" in q and "is_cash = true" in q
+    assert "NOT EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.tenant_id = $1 AND ba.coa_id = coa.id)" in q
+    assert "HAVING SUM(jl.debit - jl.credit) <> 0" in q
+    for kata in ("INSERT", "UPDATE", "DELETE"):
+        assert kata not in q.upper()
+
+
+def test_b0b_response_model_menahan_bentuk_dan_tak_membuang_medan_lama():
+    d = LK.daftar_kas(REK, {BCA: D(500000), KAS: D(1000)}, date(2026, 12, 9), D(746000), AKUN)
+    m = R.DaftarKasOut(**d).model_dump()
+    assert set(m["kontrol"]) >= {"saldo_buku_besar", "selisih", "dihitung", "sumber", "penjelas_text", "akun_tanpa_rekening"}
+    assert set(m) >= {"per_tanggal", "baris", "subtotal", "total", "satuan_text"} and m["baris"][0]["nama"] == "BCA"
+    assert set(m["kontrol"]["akun_tanpa_rekening"][0]) == {"kode", "nama", "saldo_text"}
+    # kontrol merah: model MENOLAK respons tanpa medan baru (alat ukur bisa gagal)
+    buruk = {**d, "kontrol": {k: v for k, v in d["kontrol"].items() if k != "penjelas_text"}}
+    with pytest.raises(Exception):
+        R.DaftarKasOut(**buruk)
+    assert 'response_model=DaftarKasOut' in inspect.getsource(R).split("async def daftar_kas")[0].rsplit("@router", 1)[1]
+
+
+def test_b0b_rute_membaca_akun_tanpa_rekening_sesudah_cek_flag():
+    src = inspect.getsource(R.daftar_kas)
+    assert "LK.SQL_AKUN_TANPA_REKENING" in src and src.index("LK.wajib_aktif(") < src.index("LK.SQL_AKUN_TANPA_REKENING")
