@@ -172,7 +172,7 @@ def test_kabel_rute_dan_izin_struktural():
     from app.routers import bank_recurring as R
     app = Path(__file__).resolve().parents[2] / "app"
     src = (app / "routers" / "bank_recurring.py").read_text()
-    assert src.count("await KB.siap(") == 10 and "KT.rencana_tx_manual" not in src      # setiap rute (10 termasuk E3 ekspor + Lewati; Hentikan lewat _status): pagar flag/tabel dulu; penulis hanya di service
+    assert src.count("await KB.siap(") == 11 and "KT.rencana_tx_manual" not in src      # setiap rute (11 termasuk E3 ekspor + Lewati + B0d pratinjau; Hentikan lewat _status): pagar flag/tabel dulu; penulis hanya di service
     assert "KB.eksekusi(conn, ctx, templat_id, body.tanggal_jadwal" in src
     pm = (app / "middleware" / "permission_middleware.py").read_text()
     assert pm.count('"/api/bank-recurring') + len(re.findall(r'\^/api/bank-recurring', pm)) >= 7

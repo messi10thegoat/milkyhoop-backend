@@ -150,6 +150,18 @@ async def rincian(request: Request, templat_id: UUID):
         return {"success": True, "data": (await KB.perkaya(conn, ctx["tenant_id"], [_baris(r)]))[0]}
 
 
+@router.post("/preview")
+async def pratinjau(request: Request, body: TemplatBaru):
+    """B0d pratinjau BUAT templat berulang: badan SAMA dengan POST buat, READ ONLY (transaksi readonly, nol tulisan), penentu SAMA (KB.pratinjau).
+    Blok jadwal/frekuensi/templat sebelum simpan + jurnal/saldo kemunculan pertama + teks jadwal dari server. Izin = izin POST buat (kas_bank C)."""
+    ctx = get_user_context(request)
+    tid = ctx["tenant_id"]
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction(readonly=True):
+            await KB.siap(conn, tid)
+            return {"success": True, "data": await KB.pratinjau(conn, tid, body, _bersih(body.payload), CreateManualTransactionRequest, KT)}
+
+
 @router.post("", status_code=201)
 async def buat(request: Request, body: TemplatBaru):
     ctx = get_user_context(request)
