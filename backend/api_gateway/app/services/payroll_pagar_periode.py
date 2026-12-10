@@ -82,5 +82,5 @@ async def tolak_bila_duplikat_buat(conn, tid: str, body) -> None:
     r = await conn.fetchrow(SQL_DUPLIKAT, tid, body.period_start, body.period_end, [str(e) for e in body.employee_ids])
     if r:
         raise GalatBerkode(409, "RUN_GAJI_SUDAH_ADA", (
-            f"Payroll {r['payroll_number']} ({r['status']}) untuk periode {body.period_start} - {body.period_end} sudah memuat karyawan {r['name']}. "
+            f"Payroll {r['payroll_number']} untuk periode {body.period_start} - {body.period_end} sudah memuat karyawan {r['name']}. "
             "Buka payroll itu, atau batalkan (void) dulu bila memang mau dibuat ulang."))
