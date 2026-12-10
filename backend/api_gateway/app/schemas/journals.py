@@ -5,7 +5,7 @@ Request and response models for /api/journals endpoints.
 """
 
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, List
+from typing import Optional, List, Literal
 
 from .aksi_tersedia import AksiTersediaPeta
 from datetime import date, datetime
@@ -60,6 +60,8 @@ class CreateJournalRequest(BaseModel):
     save_as_draft: bool = Field(
         default=False, description="If true, save as draft instead of posting"
     )
+    # PONTE-013 (V543): tipe jurnal manual; source_type tetap 'MANUAL'. None/kosong = 'manual'.
+    journal_type: Optional[Literal["manual", "adjustment"]] = Field(default=None, description="manual | adjustment (label saja)")
 
     @field_validator("lines")
     @classmethod
@@ -135,6 +137,7 @@ class JournalResponse(BaseModel):
     period_name: Optional[str] = None
 
     source_type: str
+    journal_type: str = "manual"   # V543: 'manual' | 'adjustment' (label; source_type tetap MANUAL)
     source_id: Optional[str] = None
     source_number: Optional[str] = None
 
@@ -170,6 +173,7 @@ class JournalListItem(BaseModel):
     entry_date: date
     description: str
     source_type: str
+    journal_type: str = "manual"   # V543
     source_number: Optional[str] = None
     total_debit: Decimal
     total_credit: Decimal
