@@ -117,11 +117,34 @@ def _kasus_jasa() -> list:
         out.append((kid, [(kid + ".png", buf.getvalue())], None))
     return out + [("J5-struk-bbm", ["k04-struk-bensin.png"], None)]
 
+
+def _kasus_termin() -> list:
+    """Uji nyata termin dokumen (pengetahuan pembelian.md: syarat bayar TERTULIS menang atas master vendor; MASTER 9 Des).
+    Harapan jatuh_tempo: tanggal nota 05-12-2026 + N hari."""
+    import io
+    from tests.milkybook.eval.kacau.buat_fixture import R1, nota
+    dok = {"T1-tempo-7-hari": ("UJI CV Termin Tujuh", "Tempo: 7 hari"), "T2-net-30": ("UJI PT Net Tigapuluh", "Syarat bayar: Net 30"),
+           "T3-top-14": ("UJI Toko TOP Empatbelas", "TOP 14 hari"), "T4-tunai": ("UJI Toko Tunai Jaya", "Pembayaran: TUNAI / LUNAS")}
+    out = []
+    for kid, (v, tempo) in dok.items():
+        buf = io.BytesIO()
+        nota(v, "Jl. Uji Termin, Manado", "UJI-TM-" + kid[:2], "05-12-2026", R1, tempo=tempo).save(buf, format="PNG")
+        out.append((kid, [(kid + ".png", buf.getvalue())], None))
+    return out
+
+
+HARAP_TERMIN = {"T1-tempo-7-hari": "2026-12-12", "T2-net-30": "2027-01-04", "T3-top-14": "2026-12-19", "T4-tunai": "2026-12-05"}
+
 KASUS_LATENSI = [("A1-k01-bersih", ["k01-nota-bersih.png"], None), ("A2-k02-buram", ["k02-nota-buram-miring.png"], None),
                  ("A3-k03-terpotong", ["k03-nota-terpotong.png"], None), ("A4-k11-salah-hitung", ["k11-total-salah-hitung.png"], None),
                  ("A5-k13-vendor-baru", ["k13-nota-vendor-baru.png"], None)]
 
 # MASTER 6 Des: teks tanpa dokumen -> AGEN; BUG-499 dijaga BE (faktur hanya dari nota). (id, teks, harapan) harapan: 'tanpa_kartu'|'kartu_vendor'
+KASUS_TABEL = [
+    ("TB1-daftar-barang-tabel", "tampilkan 5 barang di daftar barang dalam bentuk tabel: nama, satuan, harga jual"),
+    ("TB2-vendor-tabel", "buat tabel vendor yang ada: nama dan syarat bayar (hari)"),
+]
+
 KASUS_TEKS = [
     ("T01-sapaan", "halo", "tanpa_kartu"),
     ("T02-beli-tanpa-nota", "catat pembelian benang 10 kg dari toko UJI Benang Jaya", "tanpa_kartu"),
@@ -174,10 +197,12 @@ async def satu(kid, berkas, teks, pemanggil, pel) -> dict:
             for j in (d.get("jurnal_rencana") or {}).get("baris") or []] for d in dk]
     pajak = [((d.get("dokumen") or {}).get("pajak") or {}).get("nilai") for d in dk]
     barang = [[((b.get("barang") or {}).get("teks"), (b.get("qty") or {}).get("teks")) for b in d.get("baris") or []] for d in dk]
-    return {"id": kid, "detik": detik, "n_model": n_model, "tools": tools, "barang": barang, "kartu_tool": [k.get("tool") for k in kartu], "klasifikasi": klas, "angka": angka, "jurnal": jur, "pajak": pajak,
+    jt = [((d.get("dokumen") or {}).get("jatuh_tempo") or {}).get("nilai") for d in dk]
+    return {"id": kid, "jatuh_tempo": jt, "detik": detik, "n_model": n_model, "tools": tools, "barang": barang, "kartu_tool": [k.get("tool") for k in kartu], "klasifikasi": klas, "angka": angka, "jurnal": jur, "pajak": pajak,
             "blok": [[b.get("kode") for b in d.get("blok") or []] for d in dk], "blok_amplop": blokv, "pemasok": pem, "nota_terbaca": ntr,
             "galat": [e.get("pesan") for e in ev if e.get("jenis") == "galat"][:3],
-            "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400]}
+            "teks": " ".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")[:400],
+            "teks_penuh": "\n".join(e.get("teks", "") for e in ev if e.get("jenis") == "teks")}
 
 
 async def utama(keluar: str, mode: str = "baru"):
@@ -191,13 +216,13 @@ async def utama(keluar: str, mode: str = "baru"):
             F[:] = [r["feature"] for r in await c.fetch(
                 "SELECT feature FROM tenant_features WHERE tenant_id = $1 AND enabled AND feature LIKE 'milkybook%'", TENANT)]
         print("FITUR", F, flush=True)
-    if mode == "latensi":  # unit cari-sekaligus (MASTER 9 Des): >=10 nota, flag milkybook NYATA kaos dibaca DB
+    if mode in ("latensi", "termin"):  # unit cari-sekaligus / termin (MASTER 9 Des): >=10 nota, flag milkybook NYATA kaos dibaca DB
         from app.services.db_pool import get_db_pool
         async with (await get_db_pool()).acquire() as c:
             F[:] = [r["feature"] for r in await c.fetch(
                 "SELECT feature FROM tenant_features WHERE tenant_id = $1 AND enabled AND feature LIKE 'milkybook%'", TENANT)]
         print("FITUR", F, flush=True)
-    kasus = (KASUS_LATENSI + await _kasus_lama() + _kasus_jasa()[:4]) if mode == "latensi" else _kasus_jasa() if mode == "jasa" else await _kasus_lama() if mode == "lama" else [(k, [], t) for k, t, _ in KASUS_TEKS] if mode == "teks" else KASUS
+    kasus = [(k, [], t) for k, t in KASUS_TABEL] if mode == "tabel" else _kasus_termin() if mode == "termin" else (KASUS_LATENSI + await _kasus_lama() + _kasus_jasa()[:4]) if mode == "latensi" else _kasus_jasa() if mode == "jasa" else await _kasus_lama() if mode == "lama" else [(k, [], t) for k, t, _ in KASUS_TEKS] if mode == "teks" else KASUS
     for kid, berkas, teks in kasus:
         try:
             r = await satu(kid, berkas, teks, _pemanggil_langganan(), pel)
@@ -210,6 +235,15 @@ async def utama(keluar: str, mode: str = "baru"):
         ok = [r for r in hasil if "detik" in r]
         print(f"LATENSI n={len(ok)} median_detik={st.median([r['detik'] for r in ok]) if ok else None} "
               f"median_model={st.median([r['n_model'] for r in ok]) if ok else None} maks_model={max([r['n_model'] for r in ok], default=None)}", flush=True)
+    if mode == "tabel":
+        import re as _re
+        for r in hasil:
+            r["pemisah"] = [l.strip() for l in (r.get("teks_penuh") or "").splitlines() if _re.match(r"^\s*\|?\s*:?-{3,}", l)]
+        print("VONIS-TABEL " + "; ".join(f"{r['id']} pemisah={r.get('pemisah')}" for r in hasil), flush=True)
+    if mode == "termin":
+        for r in hasil:
+            r["termin_lulus"] = HARAP_TERMIN.get(r["id"]) in (r.get("jatuh_tempo") or [])
+        print(f"VONIS-TERMIN {sum(1 for r in hasil if r.get('termin_lulus'))}/{len(hasil)}: " + "; ".join(f"{r['id']}={r.get('jatuh_tempo')} harap {HARAP_TERMIN.get(r['id'])}" for r in hasil), flush=True)
     if mode == "teks":
         harap = {k: h for k, _, h in KASUS_TEKS}
         for r in hasil:
