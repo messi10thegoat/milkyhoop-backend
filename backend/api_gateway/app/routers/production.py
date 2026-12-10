@@ -208,9 +208,10 @@ async def list_material_issues_aggregate(
 
 SQL_RINGKASAN_FG_RECEIPTS = """
 SELECT COUNT(*) AS total_baris,
-       COALESCE(SUM(pc.good_quantity), 0) AS sum_good,
-       COALESCE(SUM(pc.scrap_quantity), 0) AS sum_scrap,
-       COALESCE(SUM(pc.total_cost), 0) AS sum_cost
+       COUNT(*) FILTER (WHERE po.status = 'cancelled') AS baris_batal,
+       COALESCE(SUM(pc.good_quantity) FILTER (WHERE po.status <> 'cancelled'), 0) AS sum_good,
+       COALESCE(SUM(pc.scrap_quantity) FILTER (WHERE po.status <> 'cancelled'), 0) AS sum_scrap,
+       COALESCE(SUM(pc.total_cost) FILTER (WHERE po.status <> 'cancelled'), 0) AS sum_cost
 FROM production_completions pc
 JOIN production_orders po ON po.id = pc.production_order_id
 JOIN products p ON p.id = po.product_id
@@ -287,6 +288,7 @@ async def list_fg_receipts_aggregate(
                     "sum_good": float(_rk["sum_good"] or 0),
                     "sum_scrap": float(_rk["sum_scrap"] or 0),
                     "sum_cost": float(_rk["sum_cost"] or 0),
+                    "baris_batal": int(_rk["baris_batal"] or 0),  # WO batal: barisnya tetap tampil di daftar, tapi TIDAK ikut jumlah
                 },
             }
     except HTTPException:
