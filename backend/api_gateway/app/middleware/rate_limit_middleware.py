@@ -330,6 +330,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             # No limiter available, allow request
             return False, max_requests, 0
 
+    async def _cek_kunci(self, key: str, max_requests: int, window_seconds: int) -> Tuple[bool, int, int]:
+        """Satu pemeriksaan ember bernama (dipakai ember laju auth); backend sama dengan _check_rate_limit."""
+        if self._redis_limiter and self._redis_limiter._connected:
+            return await self._redis_limiter.is_rate_limited(key, max_requests, window_seconds)
+        if self._memory_limiter:
+            return self._memory_limiter.is_rate_limited(key, max_requests, window_seconds)
+        return False, max_requests, 0
+
     async def dispatch(self, request: Request, call_next):
         # Skip if rate limiting disabled
         if not settings.RATE_LIMIT_ENABLED:
@@ -377,6 +385,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     "X-RateLimit-Remaining": "0",
                 },
             )
+
+        # B4 (flag gelap AUTH_LAJU_V1): ember laju per-IP untuk signup/google/undangan; MATI = tak ada kode jalan di sini
+        if settings.AUTH_LAJU_V1:
+            from ..services import auth_laju as AL
+            from ..utils.client_ip import get_client_ip
+
+            for nama, mx, win in AL.aturan_untuk(path, request.method):
+                lim, _, ra = await self._cek_kunci(AL.kunci_ip(get_client_ip(request), nama, win), mx, win)
+                if lim:
+                    logger.warning(f"Auth laju exceeded: {nama} {path}", extra={"path": path, "retry_after": ra, "event_type": "AUTH_LAJU"})
+                    return JSONResponse(status_code=429, content=AL.badan_429(nama, ra),
+                                        headers={"Retry-After": str(ra), "X-RateLimit-Remaining": "0"})
 
         # Add rate limit headers to response
         response = await call_next(request)
