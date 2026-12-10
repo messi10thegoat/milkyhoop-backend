@@ -18,6 +18,8 @@ ENAM = ("Kartu Tinjau sudah tampil. Datanya belum tersimpan sampai Anda menekan 
     ("Halo", 1), ("", 0),
     ("Barang baru UJI Kain Combed 24s. Cocok dengan master. Total sama.", 3),   # '24s.' menempel angka = akhir kalimat, bukan inisial
     ("Atas nama Budi A. Santoso sudah tampil. Cek vendor.", 2),                 # inisial berdiri sendiri bukan akhir kalimat
+    ("**Satu.** **Dua.** Tiga.", 3),                                           # MB2-J: penutup markdown tebal sesudah titik tetap akhir kalimat
+    ("Ya (selesai.) Lalu cek.", 2), ('Dia bilang "ok." Lalu pergi.', 2),       # penutup kurung/kutip
 ])
 def test_hitung_kalimat(t, n):
     assert PN.hitung(t) == n
@@ -28,6 +30,16 @@ def test_pangkas_enam_jadi_tiga_urutan_asli():
     assert dipangkas and PN.hitung(baru) == 3
     # status kartu (kalimat 1) + kalimat penting ("perlu dicek") + isi sisa dari awal; urutan asli
     assert baru == "Kartu Tinjau sudah tampil. Datanya belum tersimpan sampai Anda menekan Setuju. Satu hal perlu dicek: sewa dicatat sebagai jasa."
+
+
+A4 = ("Kartu Tinjau faktur pembelian draf sudah tampil, tetapi belum ada yang tersimpan sampai Anda menekan Setuju. **Totalnya tidak cocok dengan nota.** "
+      "Hitungan server Rp 1.450.000, dari Rp 850.000 untuk benang dan Rp 600.000 untuk kain. TOTAL yang tertulis di nota lebih besar, jadi sepertinya vendor salah menjumlah.")
+
+
+def test_mb2j_kalimat_berpenutup_markdown_tebal_terhitung_dan_dipangkas_selisih_tetap():
+    assert PN.hitung(A4) == 4                                  # sebelum MB2-J: 3 (kalimat 2 menempel ke kalimat 3)
+    baru, dipangkas = PN.pangkas(A4)
+    assert dipangkas and PN.hitung(baru) == 3 and "tidak cocok dengan nota" in baru
 
 
 def test_kalimat_selisih_di_ekor_tidak_terbuang_k11():
