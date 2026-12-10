@@ -262,7 +262,7 @@ async def list_journals(
                     source_type=row["source_type"].lower()
                     if row["source_type"]
                     else "manual",
-                    journal_type=row["journal_type"] or "manual",
+                    journal_type=(row["journal_type"] if "journal_type" in row.keys() else None) or "manual",
                     total_debit=row["total_debit"] or Decimal("0"),
                     total_credit=row["total_credit"] or Decimal("0"),
                     status=row["status"].lower() if row["status"] else "draft",
