@@ -20,7 +20,8 @@ _PISAH = re.compile(r"(?<=[.!?])(\s+)")
 
 
 def _akhir_singkatan(s: str) -> bool:
-    m = re.search(r"([A-Za-z]+)\.$", s.strip())
+    """Kata terakhir (berdiri sendiri, bukan menempel pada angka: '24s.' = akhir kalimat) adalah singkatan atau inisial satu huruf."""
+    m = re.search(r"(?:^|\s)([A-Za-z]+)\.$", s.strip())
     return bool(m) and (m.group(1).lower() in _SINGKATAN or len(m.group(1)) == 1)
 
 
@@ -43,8 +44,13 @@ def hitung(teks: str) -> int:
     return len(pecah(teks)) if teks and teks.strip() else 0
 
 
+# Kalimat yang memuat peringatan/selisih TIDAK boleh terbuang oleh pemangkasan (eval kacau K11 'total salah hitung': kalimat selisih ada di ekor).
+_PENTING = re.compile(r"selisih|berbeda|tidak\s+(?:sama|cocok|sesuai)|peringatan|perlu\s+(?:dicek|diperiksa)|duplikat|ganda|ragu|keliru|salah", re.I)
+
+
 def pangkas(teks: str, maks: int = MAKS) -> Tuple[str, bool]:
-    """-> (teks_baru, dipangkas). Kalimat ke-1..maks dipertahankan beserta pemisah aslinya."""
+    """-> (teks_baru, dipangkas). Pertahankan kalimat pertama (status kartu), lalu kalimat PENTING (peringatan/selisih), lalu isi sisa
+    dari kalimat paling awal; urutan asli dijaga, pemisah asli dipakai."""
     if not teks or not teks.strip() or "?" in teks:
         return teks, False
     if re.search(r"^\s*\|.*\|\s*$", teks, re.M):   # tabel markdown: struktur, bukan narasi
@@ -52,5 +58,10 @@ def pangkas(teks: str, maks: int = MAKS) -> Tuple[str, bool]:
     kal = pecah(teks)
     if len(kal) <= maks:
         return teks, False
-    baru = "".join(s + sep for s, sep in kal[:maks - 1]) + kal[maks - 1][0]
-    return baru, True
+    pilih = [0]
+    pilih += [i for i in range(1, len(kal)) if _PENTING.search(kal[i][0])][:maks - 1]
+    pilih += [i for i in range(1, len(kal)) if i not in pilih][:maks - len(pilih)]
+    pilih = sorted(pilih[:maks])
+    bagian = [kal[i][0] + (kal[i][1] if j < len(pilih) - 1 else "") for j, i in enumerate(pilih)]
+    # pemisah antar kalimat terpilih: pakai pemisah sesudah kalimat itu (spasi/baris baru asli)
+    return "".join(bagian), True

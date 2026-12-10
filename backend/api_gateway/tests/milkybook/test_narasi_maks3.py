@@ -16,6 +16,8 @@ ENAM = ("Kartu Tinjau sudah tampil. Datanya belum tersimpan sampai Anda menekan 
     ("Total Rp 1.103.747, sama dengan nota. Cek PPN.", 2),            # titik dalam angka bukan akhir kalimat
     ("Nota No. OH031226189 tgl. 3 Des sudah tampil. Cek vendor.", 2),  # singkatan No./tgl. bukan akhir kalimat
     ("Halo", 1), ("", 0),
+    ("Barang baru UJI Kain Combed 24s. Cocok dengan master. Total sama.", 3),   # '24s.' menempel angka = akhir kalimat, bukan inisial
+    ("Atas nama Budi A. Santoso sudah tampil. Cek vendor.", 2),                 # inisial berdiri sendiri bukan akhir kalimat
 ])
 def test_hitung_kalimat(t, n):
     assert PN.hitung(t) == n
@@ -24,7 +26,16 @@ def test_hitung_kalimat(t, n):
 def test_pangkas_enam_jadi_tiga_urutan_asli():
     baru, dipangkas = PN.pangkas(ENAM)
     assert dipangkas and PN.hitung(baru) == 3
-    assert baru == "Kartu Tinjau sudah tampil. Datanya belum tersimpan sampai Anda menekan Setuju. Vendor UJI CV Sewa dicatat baru."
+    # status kartu (kalimat 1) + kalimat penting ("perlu dicek") + isi sisa dari awal; urutan asli
+    assert baru == "Kartu Tinjau sudah tampil. Datanya belum tersimpan sampai Anda menekan Setuju. Satu hal perlu dicek: sewa dicatat sebagai jasa."
+
+
+def test_kalimat_selisih_di_ekor_tidak_terbuang_k11():
+    t = ("Kartu Tinjau sudah tampil. Vendor dicatat baru. Barang cocok dengan master. Satu barang baru. "
+         "Ada selisih: total nota berbeda dari hitungan baris, mohon dicek. Silakan setuju bila benar.")
+    baru, dipangkas = PN.pangkas(t)
+    assert dipangkas and PN.hitung(baru) == 3 and "selisih" in baru and baru.startswith("Kartu Tinjau sudah tampil.")
+    assert baru.index("Kartu") < baru.index("selisih")   # urutan asli
 
 
 @pytest.mark.parametrize("t", [
