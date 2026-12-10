@@ -367,6 +367,7 @@ async def get_bank_transfer(request: Request, transfer_id: UUID):
                         "account_number": row["from_account_number"],
                         "bank_name": row["from_bank_name"],
                         "current_balance": row["from_balance"] or 0,
+                        "current_balance_text": tg.rp(row["from_balance"] or 0),
                     },
                     "to_bank": {
                         "id": str(row["to_bank_id"]),
@@ -374,6 +375,7 @@ async def get_bank_transfer(request: Request, transfer_id: UUID):
                         "account_number": row["to_account_number"],
                         "bank_name": row["to_bank_name"],
                         "current_balance": row["to_balance"] or 0,
+                        "current_balance_text": tg.rp(row["to_balance"] or 0),
                     },
                     "amount": row["amount"],
                     "fee_amount": row["fee_amount"] or 0,
@@ -409,6 +411,13 @@ async def get_bank_transfer(request: Request, transfer_id: UUID):
                     "created_by": str(row["created_by"]) if row["created_by"] else None,
                     "position_text": KD.position_text_transfer(row["status"], row["from_account_name"], row["to_account_name"]),
                     "aksi_tersedia": await KD.aksi_tersedia_transfer(conn, ctx["tenant_id"], row),
+                    # A11 BE4: teks uang/label dari SERVER (angka PERSIS kolom yang sama dgn medan numerik; biaya 0/null = "Rp 0")
+                    "amount_text": tg.rp(row["amount"] or 0),
+                    "fee_amount_text": tg.rp(row["fee_amount"] or 0),
+                    "total_amount_text": tg.rp(row["total_amount"] or 0),
+                    "status_text": KD.STATUS_TEKS_TRANSFER.get(row["status"], row["status"]),
+                    "dibebankan_teks": KD.teks_dibebankan(row.get("dibebankan_ke"))["dibebankan_teks"],
+                    "rute_text": f"{row['from_account_name'] or '—'} → {row['to_account_name'] or '—'}",
                 },
             }
 

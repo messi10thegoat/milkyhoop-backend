@@ -79,6 +79,7 @@ class BankInfo(BaseModel):
     account_number: Optional[str] = None
     bank_name: Optional[str] = None
     current_balance: int
+    current_balance_text: Optional[str] = None  # A11 BE4: teks uang dari server (detail transfer)
 
 
 class BankTransferListItem(BaseModel):
@@ -163,6 +164,14 @@ class BankTransferDetail(BaseModel):
     # Kas&Bank standar SO (9 Nov 2026): teks + aksi dari penentu tulis (services/kasbank_daftar)
     position_text: Optional[str] = None
     aksi_tersedia: Optional[AksiTersediaPeta] = None
+
+    # A11 BE4 (10 Des; kontrak FE6 KONTRAK-transfer-detail-20261210): teks uang/label dari SERVER — tanpa medan ini response_model MEMBUANGnya
+    amount_text: Optional[str] = None
+    fee_amount_text: Optional[str] = None
+    total_amount_text: Optional[str] = None
+    status_text: Optional[str] = None
+    dibebankan_teks: Optional[str] = None
+    rute_text: Optional[str] = None
 
 
 # =============================================================================
