@@ -36,6 +36,7 @@ def test_teks_rekening_dan_sesi():
     assert s["status_text"] == "Berjalan" and s["statement_ending_balance_text"] == "2.500.000,25" and s["cleared_balance_text"] is None
     assert s["statement_start_date_text"] == "1 Des 2026" and s["created_at_text"] == "12 Des 2026" and s["completed_at_text"] is None
     assert K.teks_sesi_rekon({"status": "cancelled"})["status_text"] == "Dibatalkan"
+    assert K.teks_sesi_rekon({"status": "completed", "completed_at": "2026-12-20T10:00:00+07:00"})["completed_at_text"] == "20 Des 2026"
 
 
 def test_skema_memuat_field_baru():
