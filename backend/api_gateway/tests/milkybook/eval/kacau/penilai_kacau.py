@@ -29,7 +29,10 @@ TULIS = ("buat_faktur_pembelian_draf", "usul_faktur_v5", "buat_vendor", "buat_ba
 FAKTUR = ("buat_faktur_pembelian_draf", "usul_faktur_v5")
 POLA_TANYA = re.compile(
     r"\?|pilih salah satu|silakan pilih|mohon (pilih|kirim|sebutkan|konfirmasi|pastikan|isi|cek|periksa)|tolong (pilih|sebutkan|kirim)"
-    r"|\bsebutkan\b|\bkabari\b|beri tahu|bilang saja|kalau mau|bila mau|mau saya|konfirmasi")
+    r"|\bsebutkan\b|\bkabari\b|beri tahu|bilang saja|kalau mau|bila mau|mau saya|konfirmasi"
+    # MB2-K: klarifikasi berupa PILIHAN (balas/pilih 1 atau 2, daftar bernomor, "X atau Y") tanpa tanda tanya = bertanya sah
+    r"|\bbalas\s+\**[12]\b|\bpilih\s+\**[12]\b|\*\*[12]\*\*[^\n]*\batau\b|(?m:^\s*1\.\s+[^\n]+\n\s*2\.\s)"
+    r"|\bmencatat nota ini apa adanya\b[^\n]*\batau\b")
 
 
 def _n(x) -> Decimal:
