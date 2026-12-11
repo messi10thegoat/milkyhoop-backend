@@ -15,6 +15,8 @@ class _K:
         self.panggilan.append((sql, a))
         if "tenant_features" in sql:
             return self.flag
+        if "_sequences" in sql:
+            return None
         return "NOMOR"
 
     async def fetchrow(self, sql, *a):
