@@ -711,7 +711,7 @@ async def get_cheque(request: Request, cheque_id: UUID):
                 "success": True,
                 "data": {
                     "amount_text": uang_text(row["amount"]),
-                    **_GT.teks_giro(row),       # #3 (detail: tempo_text hanya bila baris memuat days_until_due)
+                    **_GT.teks_giro({**dict(row), "days_until_due": _GT.hari_tempo(row["cheque_date"], await tanggal_dokumen(conn, ctx["tenant_id"]))}),  # #3 detail: tempo dari tanggal bisnis tenant
                     "bounce_charges_text": uang_text(row["bounce_charges"]) if row["bounce_charges"] else None,
                     "aksi_tersedia": _aksi,
                     "penerimaan": _pen,

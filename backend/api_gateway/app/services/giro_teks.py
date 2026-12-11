@@ -26,6 +26,11 @@ def tempo_text(hari: Optional[int], status) -> str:
     return f"{hari} hari lagi" if hari > 0 else f"Lewat {-hari} hari"
 
 
+def hari_tempo(cheque_date, hari_ini) -> Optional[int]:
+    """Sisa hari ke jatuh tempo dari TANGGAL BISNIS tenant (detail). None bila tanpa tanggal."""
+    return (cheque_date - hari_ini).days if cheque_date and hari_ini else None
+
+
 def teks_giro(row) -> dict:
     """row = baris cheques (dict-like; days_until_due opsional) -> {status_text, tipe_text, cheque_date_text, tempo_text}."""
     tgl = row["cheque_date"]
