@@ -227,3 +227,37 @@ def test_b0b_response_model_menahan_bentuk_dan_tak_membuang_medan_lama():
 def test_b0b_rute_membaca_akun_tanpa_rekening_sesudah_cek_flag():
     src = inspect.getsource(R.daftar_kas)
     assert "LK.SQL_AKUN_TANPA_REKENING" in src and src.index("LK.wajib_aktif(") < src.index("LK.SQL_AKUN_TANPA_REKENING")
+
+
+# --- UKUR-L1-vs-T1 12 Des: jurnal SALDO AWAL rekening bukan penerimaan (sama dgn L1 KLA.ARGS_SALDO_AWAL), dilipat ke saldo awal periode ---
+def _ob(jid, akun, d):
+    b = baris(jid, date(2026, 12, 1), akun, d, 0, "OB-BA-1")
+    b["source_type"] = "BANK_OPENING_BALANCE"
+    return b
+
+
+def test_pisah_saldo_awal_keluar_dari_mutasi_dan_masuk_saldo_awal():
+    JOB = uuid4()
+    sisa, awal = LK.pisah_saldo_awal(BARIS + [_ob(JOB, BCA, 500000)], {BCA: D(1000000)})
+    assert len(sisa) == len(BARIS) and all(b["source_type"] == "MANUAL" for b in sisa)
+    assert awal[BCA] == D(1500000)
+    sisa2, awal2 = LK.pisah_saldo_awal([_ob(JOB, KAS, 299000)], {})
+    assert sisa2 == [] and awal2[KAS] == D(299000)
+
+
+def test_pisah_saldo_awal_satu_sumber_dengan_L1():
+    from app.services import kasbank_laporan_arus as KLA
+    for st in KLA.ARGS_SALDO_AWAL:
+        b = _ob(uuid4(), BCA, 1); b["source_type"] = st
+        assert LK.pisah_saldo_awal([b], {})[0] == []
+
+
+def test_ringkasan_penerimaan_tanpa_saldo_awal_dan_arus_kas_akun_tetap_seimbang():
+    JOB = uuid4()
+    sisa, awal = LK.pisah_saldo_awal(BARIS + [_ob(JOB, BCA, 500000)], {BCA: D(1000000)})
+    pec = LK.pecah_lawan(sisa, LAWAN + [lawan(JOB, LAWAN_JUAL, 0, 500000, "3-9", "Ekuitas saldo awal")])
+    r = LK.ringkasan("masuk", "akun", REK, pec, date(2026, 12, 1), date(2026, 12, 31))
+    assert r["total"]["nilai"] == 1200000 and not [b for b in r["baris"] if b["nama"] == "Ekuitas saldo awal"]
+    # akhir GL = 1.000.000 + 500.000 (OB) + 650.000 (bersih mutasi) ; awal dilipat 1.500.000 → kontrol 0
+    a = LK.arus_kas_akun(pec, sum(awal.values(), D(0)), D(2150000), date(2026, 12, 1), date(2026, 12, 31), False)
+    assert a["kontrol"]["selisih"]["nilai"] == 0
