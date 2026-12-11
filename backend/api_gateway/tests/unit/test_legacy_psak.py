@@ -42,7 +42,7 @@ def test_neraca_kontrak_bentuk_dan_total_psak():
 
 
 M = {"revenue": Decimal("1820400"), "cogs_raw": Decimal("1638055.78"), "other_inc": Decimal("1000"), "other_exp_raw": Decimal("0"),
-     "opex_raw": Decimal("-100540"), "net": Decimal("-1"),
+     "opex_raw": Decimal("-100540"), "net": Decimal("283884.22"),
      "opex_detail": [{"account_code": "6-1", "account_name": "Beban Gaji", "balance": Decimal("-150540")},
                      {"account_code": "6-2", "account_name": "Beban Sewa", "balance": Decimal("50000")}]}
 
@@ -97,3 +97,18 @@ def test_flag_mati_atau_tak_aktif_berarti_sumber_lama():
     assert asyncio.run(R._legacy_psak_nyala(Conn(False), "t")) is False
     c = Conn(True)
     assert asyncio.run(R._legacy_psak_nyala(c, "t")) is True and "AND enabled" in c.sql
+
+
+def test_laba_bersih_dibulatkan_dari_psak_dan_footing_tetap():
+    m = {"revenue": Decimal("10710631.72"), "cogs_raw": Decimal("0"), "other_inc": Decimal("0"), "other_exp_raw": Decimal("0"),
+         "opex_raw": Decimal("0.40"), "net": Decimal("10710631.32"),
+         "opex_detail": [{"account_code": "6-9", "account_name": "Beban ATK", "balance": Decimal("0.40")}]}
+    r = LP.laba_rugi(m, "2026-11")
+    assert r["laba_bersih"] == 10710631   # _r(10710631,32)
+    m2 = dict(M, net=Decimal("10710631.72"), revenue=Decimal("10710631.72"), cogs_raw=Decimal("0"), other_inc=Decimal("0"),
+              opex_raw=Decimal("0"), opex_detail=[])
+    r2 = LP.laba_rugi(m2, "2026-11")
+    assert r2["laba_bersih"] == 10710632   # kasus nyawit: bukan 10710631
+    for x in (r, r2, LP.laba_rugi(M, "2026-12")):
+        assert x["laba_kotor"] - x["total_beban"] + x["pendapatan_lainnya"] - x["beban_bunga"] == x["laba_bersih"]
+        assert x["total_beban"] == sum(x[k] for k in ("beban_gaji", "beban_sewa", "beban_listrik", "beban_transportasi", "beban_penyusutan", "beban_lainnya"))

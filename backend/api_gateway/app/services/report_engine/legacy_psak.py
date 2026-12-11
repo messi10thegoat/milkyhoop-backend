@@ -100,7 +100,12 @@ def laba_rugi(m: dict, periode: str) -> dict:
     laba_kotor = penj - hpp
     laba_op = laba_kotor - total_beban
     total_pendapatan = penj + lain
-    laba_bersih = laba_op + lain - beban_lain
+    laba_bersih = _r(m["net"])   # laba bersih = PSAK dibulatkan; selisih pembulatan komponen diserap beban_lainnya (footing tetap)
+    selisih = laba_op + lain - beban_lain - laba_bersih
+    if selisih:
+        beban["beban_lainnya"] = beban.get("beban_lainnya", 0) + selisih
+        total_beban += selisih
+        laba_op -= selisih
     r = {"periode": periode, "pendapatan_penjualan": penj, "diskon_penjualan": 0, "pendapatan_lainnya": lain,
          "total_pendapatan": total_pendapatan, "hpp": hpp, "laba_kotor": laba_kotor}
     for k, _ in _KATA:
