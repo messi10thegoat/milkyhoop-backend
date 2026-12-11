@@ -52,6 +52,8 @@ class DB:
 
     async def fetchval(self, sql, *a):
         s = " ".join(sql.split())
+        if "FROM tenant_features" in s:  # A8: flag penomoran_tanggal_dokumen_v1 mati = nomor lama
+            return False
         if s.startswith('SELECT is_pkp FROM "Tenant"'):
             return self.is_pkp
         if s.startswith("SELECT 1 FROM customers WHERE id = $1 AND tenant_id = $2"):  # pelanggan satu tenant (30 Sep)

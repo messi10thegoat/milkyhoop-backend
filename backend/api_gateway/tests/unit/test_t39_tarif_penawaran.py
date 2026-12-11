@@ -29,6 +29,8 @@ class DBQ(DB):
 
     async def fetchval(self, sql, *a):
         s = " ".join(sql.split())
+        if "FROM tenant_features" in s:  # A8: flag penomoran_tanggal_dokumen_v1 mati = nomor lama
+            return False
         if "generate_quote_number" in s:
             return "QUO-UJI-0001"
         if s.startswith("SELECT 1 FROM quotes"):
