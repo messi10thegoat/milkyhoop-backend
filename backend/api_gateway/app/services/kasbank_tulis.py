@@ -558,6 +558,17 @@ async def kunci_tx_manual(conn, ba_id) -> None:
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"BANK_TX_MANUAL:{ba_id}")
 
 
+FLAG_NOMOR_BUKTI = "kasbank_nomor_bukti_v1"   # B8 (flag gelap): nomor bukti BKM/BKK-YYMM-NNNN berurut per bulan TANGGAL DOKUMEN
+
+
+async def nomor_bukti(conn, tid: str, direction: str, tanggal):
+    """B8: flag nyala -> 'BKM-YYMM-NNNN' (masuk) / 'BKK-YYMM-NNNN' (keluar) dari get_next_journal_number (penghitung per tenant+prefiks+bulan,
+    UPSERT atomik di DB; bulan = tanggal transaksi). Flag mati -> None (pemanggil memakai MT-acak lama)."""
+    if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tid, FLAG_NOMOR_BUKTI):
+        return None
+    return await conn.fetchval("SELECT get_next_journal_number($1, $2, $3)", tid, "BKM" if direction == "in" else "BKK", tanggal)
+
+
 async def tulis_tx_manual(conn, ctx: dict, ba_id, body, r: dict, lewat_persetujuan: bool = False) -> dict:
     """Tulis Uang Masuk/Keluar dari rencana `r` (KT.rencana_tx_manual pratinjau=False): jurnal DRAFT -> baris dari penentu -> POSTED (Law 20), bank_transaction MANUAL,
     source_id jurnal = id bank_transaction (Law 6). Tanpa pemeriksaan: penentu sudah melemparnya. -> {bank_txn_id, journal_id, journal_number}."""
@@ -568,7 +579,8 @@ async def tulis_tx_manual(conn, ctx: dict, ba_id, body, r: dict, lewat_persetuju
     txn_amount = amount if body.direction == "in" else -amount
     running_balance = int(r["akun"]["saldo"]) + txn_amount
     journal_id = uuid_module.uuid4()
-    journal_number = f"MT-{uuid_module.uuid4().hex[:8].upper()}"
+    nomor = await nomor_bukti(conn, ctx["tenant_id"], body.direction, body.transaction_date)
+    journal_number = nomor or f"MT-{uuid_module.uuid4().hex[:8].upper()}"
     direction_label = "Uang Masuk" if body.direction == "in" else "Uang Keluar"
     await conn.execute(
         """
@@ -595,11 +607,11 @@ async def tulis_tx_manual(conn, ctx: dict, ba_id, body, r: dict, lewat_persetuju
         INSERT INTO bank_transactions (
             id, tenant_id, bank_account_id, transaction_date, transaction_type,
             amount, running_balance, description, payee_payer,
-            origin_type, status, journal_id, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'MANUAL','POSTED',$10,$11)
+            origin_type, status, journal_id, created_by, transaction_number
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'MANUAL','POSTED',$10,$11,$12)
         """,
         bank_txn_id, ctx["tenant_id"], ba_id, body.transaction_date, txn_type, txn_amount, running_balance, body.description, body.contact_name,
-        journal_id, ctx.get("user_id"),
+        journal_id, ctx.get("user_id"), nomor,       # B8: nomor bukti juga di transaction_number (flag mati = NULL seperti dulu)
     )
     await conn.execute("UPDATE journal_entries SET source_id = $1 WHERE id = $2", str(bank_txn_id), journal_id)   # Law 6
     for urut, b in enumerate(r.get("baris_rinci") or [], 1):     # C1: simpan baris akun lawan (jurnal tetap sumber angka; Law 1)
