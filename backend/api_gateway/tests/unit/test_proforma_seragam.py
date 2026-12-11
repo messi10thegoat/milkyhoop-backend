@@ -21,14 +21,15 @@ def test_kisi_jatuh_tempo_setara_aksi():
     for st, so, lunas, due in itertools.product(["draft", "issued", "cancelled", "expired"], ["confirmed", "cancelled", None], (True, False), TGL):
         f = PD.jatuh_tempo_fakta(st, so, lunas, due, HARI)
         aksi = PA.aksi_proforma(st, so, lunas, due, HARI)
-        assert f["jatuh_tempo_keadaan"] in ("telat", "hari_ini", "akan", "selesai", "tanpa")
+        assert f["jatuh_tempo_keadaan"] in ("telat", "hari_ini", "akan", "selesai", "draf", "tanpa")
         assert (f["jatuh_tempo_keadaan"] == "telat") == (aksi == "lewat_tempo"), (st, so, lunas, due)       # telat == pill lewat_tempo
         if f["jatuh_tempo_terbuka"]:
             assert st == "issued" and so != "cancelled" and not lunas and due is not None and f["jatuh_tempo_hari"] == (due - HARI).days
             assert aksi in ("lewat_tempo", "segera_tempo", "menunggu_bayar")
         else:
             assert f["jatuh_tempo_hari"] is None
-            assert f["jatuh_tempo_keadaan"] == ("selesai" if st == "issued" and lunas and due is not None else "tanpa")
+            assert f["jatuh_tempo_keadaan"] == ("selesai" if st == "issued" and lunas and due is not None
+                                                else "draf" if st == "draft" and due is not None else "tanpa")   # 11 Des: draf bertanggal
         if f["jatuh_tempo_keadaan"] == "tanpa":
             assert f["jatuh_tempo_teks"] == "—"
 
