@@ -636,9 +636,10 @@ async def get_cheque_summary(request: Request):
                 """
                 SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total
                 FROM cheques
-                WHERE tenant_id = $1 AND status = 'pending' AND cheque_date <= CURRENT_DATE
+                WHERE tenant_id = $1 AND status = 'pending' AND cheque_date <= $2::date
             """,
                 ctx["tenant_id"],
+                await tanggal_dokumen(conn, ctx["tenant_id"]),      # 12 Des: tanggal bisnis tenant (bukan CURRENT_DATE UTC) = konsisten dgn daftar
             )
 
             if due_today:

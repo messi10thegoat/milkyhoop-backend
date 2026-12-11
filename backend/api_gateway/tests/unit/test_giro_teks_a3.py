@@ -143,3 +143,29 @@ def test_daftar_pending_hari_dari_tanggal_bisnis(monkeypatch):
 def test_detail_dan_daftar_tempo_text_sama():
     assert GT.teks_giro({"cheque_date": date(2026, 12, 20), "status": "pending", "cheque_type": "received",
                          "days_until_due": GT.hari_tempo(date(2026, 12, 20), date(2026, 12, 12))})["tempo_text"] == "8 hari lagi"
+
+
+def test_summary_due_today_pakai_tanggal_bisnis_tenant(monkeypatch):
+    """/cheques/summary due_today (kartu ringkasan) konsisten dgn daftar: pakai tanggal bisnis, bukan CURRENT_DATE UTC."""
+    class _S:
+        def __init__(self):
+            self.q = []
+
+        async def fetch(self, sql, *a):
+            self.q.append((sql, a))
+            return [{"count": 3, "total": 4500}] if "due_today" in sql or "cheque_date <=" in sql else []
+
+    conn = _S()
+
+    async def gp():
+        return _Pl(conn)
+
+    async def td(c, tid):
+        return date(2026, 12, 12)
+    monkeypatch.setattr(CH, "get_pool", gp)
+    monkeypatch.setattr(CH, "tanggal_dokumen", td)
+    monkeypatch.setattr(CH, "get_user_context", lambda r: {"tenant_id": "t1", "user_id": None})
+    out = asyncio.run(CH.get_cheque_summary(object()))["data"]
+    sql, args = [x for x in conn.q if "cheque_date <=" in x[0]][0]
+    assert "CURRENT_DATE" not in sql and "$2::date" in sql and args == ("t1", date(2026, 12, 12))
+    assert (out["due_today_count"], out["due_today_amount"]) == (3, 4500)
