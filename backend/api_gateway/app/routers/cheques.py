@@ -370,10 +370,15 @@ async def list_cheques(
             count_query = f"SELECT COUNT(*) FROM cheques WHERE {where_clause}"
             total = await conn.fetchval(count_query, *params)
 
+            # 12 Des (MASTER): sisa hari dari TANGGAL BISNIS tenant (bukan CURRENT_DATE UTC) -> tempo_text daftar == detail
+            params.append(await tanggal_dokumen(conn, ctx["tenant_id"]))
+            idx_hari = param_idx
+            param_idx += 1
+
             query = f"""
                 SELECT id, cheque_number, cheque_date, bank_name, cheque_type, received_date, issued_date,
                        amount, party_name, status, reference_number,
-                       (cheque_date - CURRENT_DATE) as days_until_due
+                       (cheque_date - ${idx_hari}::date) as days_until_due
                 FROM cheques
                 WHERE {where_clause}
                 ORDER BY cheque_date ASC
@@ -431,12 +436,14 @@ async def list_pending_cheques(
                 params.append(cheque_type)
 
             where_clause = " AND ".join(conditions)
+            params.append(await tanggal_dokumen(conn, ctx["tenant_id"]))      # tanggal bisnis tenant (bukan CURRENT_DATE UTC)
+            idx_hari = len(params)
 
             rows = await conn.fetch(
                 f"""
                 SELECT id, cheque_number, cheque_date, bank_name, cheque_type,
                        amount, party_name, status, reference_number,
-                       (cheque_date - CURRENT_DATE) as days_until_due
+                       (cheque_date - ${idx_hari}::date) as days_until_due
                 FROM cheques
                 WHERE {where_clause}
                 ORDER BY cheque_date ASC
