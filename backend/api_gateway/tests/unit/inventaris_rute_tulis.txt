@@ -301,6 +301,7 @@ POST /api/bank-deposits/{setoran_id}/void
 POST /api/bank-recurring
 POST /api/bank-recurring/preview
 POST /api/bank-recurring/{templat_id}/generate
+POST /api/bank-recurring/{templat_id}/generate/preview
 POST /api/bank-recurring/{templat_id}/pause
 POST /api/bank-recurring/{templat_id}/resume
 POST /api/bank-recurring/{templat_id}/skip

@@ -108,6 +108,38 @@ async def periksa_templat(conn, tid: str, ba_id, payload: dict, tanggal: date, m
         raise galat("BERULANG_TEMPLAT_TIDAK_SAH", 422, rinci="; ".join(f'{x["code"]}: {x["message"]}' for x in struktural)[:300])
 
 
+def periksa_jalan(t, tanggal_jadwal: date) -> None:
+    """Predikat SATU-SATUNYA untuk 'boleh diproses sekarang' (dipakai eksekusi DAN pratinjau_jalan)."""
+    if t["status"] != "active" or lewat_akhir(t):  # B0e: baris lama yang next_date-nya melewati end_date tak boleh menulis transaksi
+        raise galat("BERULANG_TIDAK_AKTIF", 409)
+    if t["next_date"] != tanggal_jadwal:
+        raise galat("BERULANG_SUDAH_DIBUAT", 409)
+
+
+async def pratinjau_jalan(conn, tid: str, templat_id, tanggal_jadwal: date, model, KT) -> dict:
+    """FE2 #17: POST /{id}/generate/preview, READ ONLY (pemanggil membuka transaksi readonly; tanpa kunci, nol tulisan). Penentu SAMA dengan eksekusi:
+    periksa_jalan + badan + KT.rencana_tx_manual (pratinjau=True) + KT.keluaran -> jurnal + saldo kemunculan tanggal_jadwal. Tak ditemukan = 404 (sama)."""
+    t = await conn.fetchrow(SQL_BACA, templat_id, tid)
+    if not t:
+        raise galat("BERULANG_TIDAK_DITEMUKAN", 404)
+    from .teks_galat import tanggal_pendek
+    out = {"ok": True, "blocks": [], "jurnal": [], "saldo": [], "peringatan": [], "tanggal": tanggal_jadwal.isoformat(),
+           "tanggal_text": tanggal_pendek(tanggal_jadwal)}
+    try:
+        periksa_jalan(t, tanggal_jadwal)
+    except GalatBerkode as e:
+        out["blocks"].append(_blok(e))
+        out["ok"] = False
+        return out
+    payload = t["payload"] if isinstance(t["payload"], dict) else __import__("json").loads(t["payload"])
+    body = badan(payload, t["next_date"], model)
+    r = await KT.rencana_tx_manual(conn, tid, t["bank_account_id"], body, True)
+    k = await KT.keluaran(conn, tid, r, payload)
+    out.update({"blocks": k["blocks"], "jurnal": k["jurnal"], "saldo": k["saldo"], "peringatan": k["peringatan"]})
+    out["ok"] = not out["blocks"]
+    return out
+
+
 async def eksekusi(conn, ctx: dict, templat_id, tanggal_jadwal: date, model, KT) -> dict:
     """Satu pemrosesan (di dalam transaksi pemanggil). Urutan kunci: templat -> rekening (KT.kunci_tx_manual) -> kas per CoA (di penentu)."""
     tid = ctx["tenant_id"]
@@ -115,10 +147,7 @@ async def eksekusi(conn, ctx: dict, templat_id, tanggal_jadwal: date, model, KT)
     t = await conn.fetchrow(SQL_BACA_KUNCI, templat_id, tid)
     if not t:
         raise galat("BERULANG_TIDAK_DITEMUKAN", 404)
-    if t["status"] != "active" or lewat_akhir(t):  # B0e: baris lama yang next_date-nya melewati end_date tak boleh menulis transaksi
-        raise galat("BERULANG_TIDAK_AKTIF", 409)
-    if t["next_date"] != tanggal_jadwal:
-        raise galat("BERULANG_SUDAH_DIBUAT", 409)
+    periksa_jalan(t, tanggal_jadwal)
     payload = t["payload"] if isinstance(t["payload"], dict) else __import__("json").loads(t["payload"])
     body = badan(payload, t["next_date"], model)
     await KT.kunci_tx_manual(conn, t["bank_account_id"])
@@ -271,7 +300,15 @@ def aksi_tersedia(b: dict) -> dict:
         "stop": _aksi(st in ("active", "paused"), habis),
         "skip": _aksi(aktif and ada_jadwal, tanpa_jadwal if aktif else tak_aktif),
         "generate": _aksi(aktif and ada_jadwal, tanpa_jadwal if aktif else tak_aktif),
+        "hapus": _aksi(True, None),   # FE2 #17: penentu SAMA dengan DELETE (hanya 404 bila tak ada; transaksi yang sudah dibuat tetap ada)
     }
+
+
+ARAH_TEKS = {"in": "Uang Masuk", "out": "Uang Keluar"}
+
+
+def arah_text(payload: dict):
+    return ARAH_TEKS.get((payload or {}).get("direction"))
 
 
 async def perkaya(conn, tid: str, baris: list) -> list:
@@ -293,7 +330,29 @@ async def perkaya(conn, tid: str, baris: list) -> list:
                     "amount_text": uang_text(amt), "frekuensi_text": frekuensi_text(b["frequency"], b["interval_count"]),
                     **(teks_jadwal(b["frequency"], b["interval_count"], b["start_date"], b.get("end_date")) if b.get("start_date") else {}),  # B0d: jadwal_text/mulai_text/berakhir_text
                     "next_date_text": tanggal_pendek(b["next_date"]) if b.get("next_date") else None,
+                    "last_date_text": tanggal_pendek(b["last_date"]) if b.get("last_date") else None, "arah_text": arah_text(b["payload"]),  # FE2 #17
                     "status_text": status_text(b), "aksi_tersedia": aksi_tersedia(b)})
+    return out
+
+
+SQL_TX_TERAKHIR = ("SELECT bt.id, bt.transaction_date, bt.amount, bt.description, bt.status, je.journal_number FROM bank_transactions bt "
+                   "LEFT JOIN journal_entries je ON je.id = bt.journal_id AND je.tenant_id = bt.tenant_id WHERE bt.tenant_id = $1 AND bt.id = $2")
+
+
+async def riwayat(conn, tid: str, b: dict) -> dict:
+    """FE2 #17 butir (2b), 0 migrasi: templat hanya menyimpan transaksi TERAKHIR (last_bank_transaction_id) + jumlah_dibuat.
+    Riwayat lengkap per templat menunggu migrasi recurring_template_id (unit terpisah, butuh GO pemilik)."""
+    from .teks_giro_anggaran import uang_text
+    from .teks_galat import tanggal_pendek
+    n = b.get("jumlah_dibuat") or 0
+    out = {"jumlah_dibuat": n, "jumlah_dibuat_text": f"{n} transaksi dibuat" if n else "Belum ada transaksi dibuat", "transaksi_terakhir": None}
+    if b.get("last_bank_transaction_id"):
+        r = await conn.fetchrow(SQL_TX_TERAKHIR, tid, b["last_bank_transaction_id"])
+        if r:
+            out["transaksi_terakhir"] = {"bank_transaction_id": str(r["id"]), "tanggal": r["transaction_date"].isoformat(),
+                                         "tanggal_text": tanggal_pendek(r["transaction_date"]), "amount": r["amount"],
+                                         "amount_text": uang_text(abs(r["amount"])), "description": r["description"],
+                                         "journal_number": r["journal_number"], "status": r["status"]}
     return out
 
 

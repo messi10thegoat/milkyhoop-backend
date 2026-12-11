@@ -344,6 +344,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank-recurring$", ["POST"], "kas_bank", "C"),
     (r"^/api/bank-recurring/preview$", ["POST"], "kas_bank", "C"),  # B0d: pratinjau buat templat = izin buat (salinan rute buat)
     (r"^/api/bank-recurring/[^/]+/generate$", ["POST"], "kas_bank", "C"),
+    (r"^/api/bank-recurring/[^/]+/generate/preview$", ["POST"], "kas_bank", "C"),  # FE2 #17: salinan izin generate (izin 6)
     (r"^/api/bank-recurring/[^/]+/(pause|resume|skip|stop)$", ["POST"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["PATCH"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["DELETE"], "kas_bank", "D"),

@@ -66,6 +66,7 @@ class AksiTersediaBerulang(BaseModel):
     stop: AksiBerulang
     skip: AksiBerulang
     generate: AksiBerulang
+    hapus: AksiBerulang
 
 
 class BarisBerulang(BaseModel):
@@ -147,7 +148,8 @@ async def rincian(request: Request, templat_id: UUID):
         r = await conn.fetchrow(f"SELECT {KOLOM} FROM {KB.TABEL} WHERE id = $1 AND tenant_id = $2", templat_id, ctx["tenant_id"])
         if not r:
             raise KB.galat("BERULANG_TIDAK_DITEMUKAN", 404)
-        return {"success": True, "data": (await KB.perkaya(conn, ctx["tenant_id"], [_baris(r)]))[0]}
+        d = (await KB.perkaya(conn, ctx["tenant_id"], [_baris(r)]))[0]
+        return {"success": True, "data": {**d, "riwayat": await KB.riwayat(conn, ctx["tenant_id"], d)}}  # FE2 #17 (2b)
 
 
 @router.post("/preview")
@@ -276,6 +278,16 @@ async def lewati(request: Request, templat_id: UUID, body: Jalankan):
 async def hentikan(request: Request, templat_id: UUID):
     """Hentikan (aktif/dijeda -> ended); templat dan riwayat tetap ada. Hapus keras = DELETE."""
     return await _status(request, templat_id, ("active", "paused"), "ended")
+
+
+@router.post("/{templat_id}/generate/preview")
+async def pratinjau_jalankan(request: Request, templat_id: UUID, body: Jalankan):
+    """FE2 #17: pratinjau 'Buat sekarang' — READ ONLY, penentu SAMA dengan generate (KB.pratinjau_jalan). Izin = izin generate (kas_bank C)."""
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        async with conn.transaction(readonly=True):
+            await KB.siap(conn, ctx["tenant_id"])
+            return {"success": True, "data": await KB.pratinjau_jalan(conn, ctx["tenant_id"], templat_id, body.tanggal_jadwal, CreateManualTransactionRequest, KT)}
 
 
 @router.post("/{templat_id}/generate")
