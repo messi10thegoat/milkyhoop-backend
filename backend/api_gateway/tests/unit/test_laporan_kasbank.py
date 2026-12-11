@@ -261,3 +261,24 @@ def test_ringkasan_penerimaan_tanpa_saldo_awal_dan_arus_kas_akun_tetap_seimbang(
     # akhir GL = 1.000.000 + 500.000 (OB) + 650.000 (bersih mutasi) ; awal dilipat 1.500.000 → kontrol 0
     a = LK.arus_kas_akun(pec, sum(awal.values(), D(0)), D(2150000), date(2026, 12, 1), date(2026, 12, 31), False)
     assert a["kontrol"]["selisih"]["nilai"] == 0
+
+
+# --- MASTER 12 Des: rekening koran/histori — OB rekening = baris PEMBUKA (saldo awal), bukan mutasi; total masuk tanpa OB; kontrol GL 0 ---
+def test_histori_saldo_awal_rekening_jadi_pembuka_bukan_mutasi():
+    JOB = uuid4()
+    bca = [b for b in BARIS if b["account_id"] == BCA]
+    h = LK.histori(LK.rek_dict(REK[0]), D(100000), [_ob(JOB, BCA, 500000)] + bca, D(1100000), date(2026, 12, 1), date(2026, 12, 31), False)
+    assert h["saldo_awal"]["nilai"] == 600000 and h["saldo_awal_catatan"] == "Termasuk saldo awal rekening " + LK.tg.angka_laporan(D(500000), 0)
+    assert [x["nomor"] for x in h["baris"]] == ["J1", "J2", "J4"] and h["total_masuk"]["nilai"] == 1000000
+    assert [x["saldo"]["nilai"] for x in h["baris"]] == [1600000, 1300000, 1100000] and h["kontrol"]["selisih"]["nilai"] == 0
+    tanpa = LK.histori(LK.rek_dict(REK[0]), D(100000), bca, D(600000), date(2026, 12, 1), date(2026, 12, 31), False)
+    assert tanpa["saldo_awal_catatan"] is None
+
+
+def test_rekening_koran_lawan_tetap_sejajar_sesudah_ob_dibuang():
+    JOB = uuid4()
+    bca = [b for b in BARIS if b["account_id"] == BCA]
+    k = LK.rekening_koran(LK.rek_dict(REK[0]), D(100000), [_ob(JOB, BCA, 500000)] + bca, LAWAN + [lawan(JOB, LAWAN_JUAL, 0, 500000, "3-9", "Ekuitas saldo awal")],
+                          D(1100000), date(2026, 12, 1), date(2026, 12, 31), False)
+    assert k["jumlah_transaksi"] == 3 and k["baris"][0]["nomor"] == "J1" and "Penjualan" in k["baris"][0]["lawan_text"]
+    assert all("Ekuitas saldo awal" not in r["lawan_text"] for r in k["baris"]) and k["kontrol"]["selisih"]["nilai"] == 0

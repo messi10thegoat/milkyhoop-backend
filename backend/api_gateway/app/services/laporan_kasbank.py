@@ -157,7 +157,13 @@ def daftar_kas(rekening: list, saldo: dict, per_tanggal: date, saldo_gl_coa_kas=
 
 
 def histori(rek: dict, saldo_awal: Decimal, baris_sql: list, saldo_gl_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:
-    """Saldo awal + mutasi urut tanggal; saldo berjalan per baris. Kontrol: saldo akhir laporan vs saldo GL pada `sampai` (hanya bila tak terpotong)."""
+    """Saldo awal + mutasi urut tanggal; saldo berjalan per baris. Kontrol: saldo akhir laporan vs saldo GL pada `sampai` (hanya bila tak terpotong).
+    Jurnal SALDO AWAL rekening di dalam periode (MASTER 12 Des) = baris PEMBUKA, bukan mutasi: dilipat ke saldo_awal (tak ikut total masuk);
+    saldo_awal_catatan = teks server (null bila tak ada)."""
+    baris_sql, lipat = pisah_saldo_awal(baris_sql, {"_": Decimal(str(saldo_awal))})
+    ob = sum(lipat.values(), Decimal(0)) - Decimal(str(saldo_awal))
+    saldo_awal = Decimal(str(saldo_awal)) + ob
+    catatan = f"Termasuk saldo awal rekening {tg.angka_laporan(ob, 0)}" if ob else None
     sal, masuk, keluar, out = Decimal(str(saldo_awal)), Decimal(0), Decimal(0), []
     for b in baris_sql:
         d, k = Decimal(str(b["debit"])), Decimal(str(b["credit"]))
@@ -167,7 +173,7 @@ def histori(rek: dict, saldo_awal: Decimal, baris_sql: list, saldo_gl_akhir: Dec
         out.append({"tanggal": str(b["journal_date"]), "nomor": b["journal_number"], "uraian": b["description"], "memo": b["memo"], "sumber": b["source_type"],
                     "journal_id": str(b["journal_id"]), "masuk": U(d), "keluar": U(k), "saldo": U(sal)})
     selisih = Decimal(0) if terpotong else sal - Decimal(str(saldo_gl_akhir))
-    return {"rekening": rek, "dari": str(dari), "sampai": str(sampai), "saldo_awal": U(saldo_awal), "baris": out, "total_masuk": U(masuk), "total_keluar": U(keluar),
+    return {"rekening": rek, "dari": str(dari), "sampai": str(sampai), "saldo_awal": U(saldo_awal), "saldo_awal_catatan": catatan, "baris": out, "total_masuk": U(masuk), "total_keluar": U(keluar),
             "saldo_akhir": U(sal), "terpotong": terpotong, "maks_baris": MAKS_BARIS, "satuan_text": "Rupiah",
             "kontrol": {"saldo_buku_besar": U(saldo_gl_akhir), "selisih": U(selisih), "dihitung": not terpotong}}
 
@@ -176,7 +182,7 @@ def rekening_koran(rek: dict, saldo_awal: Decimal, baris_sql: list, lawan_sql: l
     """Rekening Koran (butir 5): kontrak laporan seragam = histori() (saldo awal, saldo berjalan, total, kontrol vs GL) + tiap baris memuat akun lawan
     (`lawan`, `lawan_text`) agar terbaca seperti koran bank. Bentuk lama /bank-accounts/{id}/statement tidak diubah."""
     d = histori(rek, saldo_awal, baris_sql, saldo_gl_akhir, dari, sampai, terpotong)
-    for row, p in zip(d["baris"], pecah_lawan(baris_sql, lawan_sql)):
+    for row, p in zip(d["baris"], pecah_lawan(pisah_saldo_awal(baris_sql, {})[0], lawan_sql)):   # baris OB sudah jadi pembuka di histori()
         row["lawan"] = [{"kode": l["kode"], "nama": l["nama"], "jumlah": U(l["jumlah"])} for l in p["lawan"]]
         row["lawan_text"] = ", ".join(f"{l['kode']} {l['nama']}" if l["kode"] else l["nama"] for l in p["lawan"])
     d["jumlah_transaksi"] = len(d["baris"])
