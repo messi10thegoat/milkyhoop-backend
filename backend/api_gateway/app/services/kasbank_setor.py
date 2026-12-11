@@ -61,6 +61,19 @@ SQL_DETAIL_ITEM = (f"SELECT i.journal_line_id, i.amount, i.source_type, i.source
 SQL_BATCH_VOID = f"UPDATE {BATCH} SET status = 'void', voided_at = NOW(), void_reason = $3 WHERE id = $1 AND tenant_id = $2"
 SQL_ITEM_LEPAS = f"UPDATE {ITEM} SET aktif = false WHERE batch_id = $1 AND tenant_id = $2"
 
+def rp_text(x) -> str:
+    from .teks_galat import angka_laporan
+    return angka_laporan(x, 2)       # gaya bawaan = sama dgn laporan K&B / KT._rp_text (satu sumber)
+
+
+def baris_menunggu(r) -> dict:
+    """GET /pending: baris penerimaan menunggu disetor. Medan lama utuh + (audit kontrak 12 Des #2) jumlah_text/tanggal_text siap tampil."""
+    from .teks_galat import tanggal_pendek
+    return {"id": str(r["line_id"]), "tanggal": r["journal_date"].isoformat(), "nomor": r["journal_number"], "sumber": r["source_type"],
+            "keterangan": r["description"], "jumlah": int(r["jumlah"]), "jumlah_text": rp_text(int(r["jumlah"])),
+            "tanggal_text": tanggal_pendek(r["journal_date"])}
+
+
 def teks_detail(b) -> dict:
     from .teks_galat import tanggal_pendek
     return {"deposit_date_text": tanggal_pendek(b["deposit_date"]), "bank_nama": b["bank_nama"], "penampung_nama": b["penampung_nama"]}

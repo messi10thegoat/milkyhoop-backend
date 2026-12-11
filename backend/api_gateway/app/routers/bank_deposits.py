@@ -59,9 +59,9 @@ async def menunggu(request: Request, clearing_account_id: UUID = Query(...)):
         async with conn.transaction():
             await KS.siap(conn, ctx["tenant_id"])
             rows = await KS.menunggu(conn, ctx["tenant_id"], clearing_account_id)
-            data = [{"id": str(r["line_id"]), "tanggal": r["journal_date"].isoformat(), "nomor": r["journal_number"], "sumber": r["source_type"],
-                     "keterangan": r["description"], "jumlah": int(r["jumlah"])} for r in rows]
-            return {"success": True, "data": data, "total": sum(x["jumlah"] for x in data)}
+            data = [KS.baris_menunggu(r) for r in rows]
+            total = sum(x["jumlah"] for x in data)
+            return {"success": True, "data": data, "total": total, "total_text": KS.rp_text(total)}
 
 
 @router.get("/clearing-accounts")
