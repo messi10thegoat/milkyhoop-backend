@@ -29,6 +29,7 @@ import asyncpg
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from ..services import nomor_dokumen as NOMOR
 from ..services import kasbon_sumber as KSB
 from ..services import teks_galat as tg
 from ..services import kasbank_tulis as KT
@@ -194,7 +195,7 @@ async def _tulis_kasbon(conn, ctx, body: GrantAdvanceRequest, r: dict) -> dict:
     advance_id = uuid_module.uuid4()
     journal_id = uuid_module.uuid4()
     jnum = f"KASBON-{uuid_module.uuid4().hex[:8].upper()}"
-    nomor = await conn.fetchval("SELECT generate_employee_advance_number($1)", tid)
+    nomor = await NOMOR.nomor_otomatis(conn, tid, "SELECT generate_employee_advance_number($1)", NOMOR.medan(body, "granted_date"))
 
     await conn.execute(
         """INSERT INTO journal_entries

@@ -104,6 +104,17 @@ def dengan_tanggal(sql: str) -> str:
     return sql.rstrip()[:-1] + ", p_tanggal => $2::date)"
 
 
+def medan(obj, nama: str):
+    """Ambil medan dari model pydantic ATAU dict (pemanggil inti kadang mengirim dict)."""
+    return obj.get(nama) if isinstance(obj, dict) else getattr(obj, nama, None)
+
+
+async def nomor_otomatis(conn, tenant_id: str, sql: str, tanggal=None):
+    """A8 tahap 2b: generator DB (V542, p_tanggal) untuk dokumen di luar JENIS; tanggal dokumen dipakai hanya bila flag nyala."""
+    tgl = await tanggal_nomor(conn, tenant_id, tanggal)
+    return await conn.fetchval(dengan_tanggal(sql), tenant_id, tgl) if tgl is not None else await conn.fetchval(sql, tenant_id)
+
+
 async def tetapkan_nomor(conn, tenant_id: str, jenis: str, manual, generator: Optional[str] = None, tanggal=None) -> str:
     """Nomor dokumen yang dipakai saat BUAT: manual (valid, bebas) atau otomatis dari generator DB (menaikkan seri).
     `tanggal` = tanggal dokumen; dipakai hanya bila flag A8 nyala di tenant (tanpa flag/tanggal: perilaku lama)."""

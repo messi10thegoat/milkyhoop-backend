@@ -27,6 +27,7 @@ import asyncpg
 from datetime import date
 import uuid as uuid_module
 
+from ..services import nomor_dokumen as NOMOR
 from ..services.bayar_keluar_rencana import Blok
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services import kasbank_daftar as KD
@@ -1037,8 +1038,8 @@ async def buat_transfer_core(conn, ctx: dict, body) -> dict:
     total_amount = _h["total_amount"]
 
     # Generate transfer number
-    transfer_number = await conn.fetchval(
-        "SELECT generate_bank_transfer_number($1, 'TRF')", ctx["tenant_id"]
+    transfer_number = await NOMOR.nomor_otomatis(
+        conn, ctx["tenant_id"], "SELECT generate_bank_transfer_number($1, 'TRF')", NOMOR.medan(body, "transfer_date")
     )
 
     # Create transfer

@@ -25,6 +25,7 @@ import asyncpg
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from ..utils.tanggal_tenant import tanggal_dokumen
+from ..services import nomor_dokumen as NOMOR
 from ..services import faktur_cetak as _fc_snap
 from ..services import teks_galat as tg
 from ..services.proforma_terbayar import bayar_proforma, terbayar_proforma
@@ -869,8 +870,8 @@ async def create_proforma(request: Request, body: CreateProformaRequest):
                 _angkat_blok_pertama(r)
                 order, percent, amount = r["order"], r["percent"], r["amount"]
 
-                number = await conn.fetchval(
-                    "SELECT generate_proforma_number($1)", ctx["tenant_id"]
+                number = await NOMOR.nomor_otomatis(
+                    conn, ctx["tenant_id"], "SELECT generate_proforma_number($1)", NOMOR.medan(body, "proforma_date")
                 )
 
                 row = await conn.fetchrow(

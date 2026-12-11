@@ -49,6 +49,7 @@ from fastapi import APIRouter, HTTPException, Request, Query, UploadFile, File
 from fastapi import Response as _Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
+from ..services import nomor_dokumen as NOMOR
 from ..services.jaga_rekonsiliasi import tolak_void_bila_terekonsiliasi
 from ..utils.metode_pembayaran import label_metode_layar
 from ..services import teks_galat as tg
@@ -1284,9 +1285,8 @@ async def buat_dp_core(conn, ctx: dict, body, rb: dict) -> dict:
     -> posting bila auto_post -> kode order bila diminta. Di transaksi PEMANGGIL; pemeriksaan awal (idempotency, rencana_buat_dp) milik pemanggil.
     -> respons rute (dict)."""
     _guard_order_id, pelanggan_dp, jenis_simpan = rb["order_id"], rb["pelanggan_dp"], rb["jenis"]
-    dep_number = await conn.fetchval(
-        "SELECT generate_customer_deposit_number($1, 'DEP')",
-        ctx["tenant_id"],
+    dep_number = await NOMOR.nomor_otomatis(
+        conn, ctx["tenant_id"], "SELECT generate_customer_deposit_number($1, 'DEP')", NOMOR.medan(body, "deposit_date"),
     )
 
     # Insert deposit

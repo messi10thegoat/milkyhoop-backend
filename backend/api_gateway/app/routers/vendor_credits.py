@@ -31,6 +31,7 @@ import logging
 import asyncpg
 from datetime import date
 from decimal import Decimal
+from ..services import nomor_dokumen as NOMOR
 from ..services.sales_doc_calc import q2 as _q2  # item 7: 0.01 HALF_UP (simetri NK)
 
 from ..services.pihak_helpers import segarkan_cache_hutang_tagihan
@@ -710,8 +711,8 @@ async def create_vendor_credit(request: Request, body: CreateVendorCreditRequest
                 s = await _susun_nd(conn, ctx, body, NDR.Blok(False))
 
                 # Generate vendor credit number
-                vc_number = await conn.fetchval(
-                    "SELECT generate_vendor_credit_number($1, 'VC')", ctx["tenant_id"]
+                vc_number = await NOMOR.nomor_otomatis(
+                    conn, ctx["tenant_id"], "SELECT generate_vendor_credit_number($1, 'VC')", NOMOR.medan(body, "vendor_credit_date")
                 )
                 calculated_items, subtotal, overall_discount = s["items"], s["subtotal"], s["discount_amount"]
                 overall_tax, total_amount, original_bill_number = s["tax_amount"], s["total_amount"], s["original_bill_number"]

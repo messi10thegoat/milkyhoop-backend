@@ -29,6 +29,7 @@ from typing import List, Optional, Literal
 from pydantic import BaseModel, Field
 from uuid import UUID
 from ..utils.tanggal_tenant import tanggal_dokumen
+from ..services import nomor_dokumen as NOMOR
 from ..services import teks_galat as tg
 from ..services import teks_jurnal as TJ  # TEKS-JURNAL-NKND
 from ..services import nota_kredit_rencana as NKR
@@ -1026,8 +1027,8 @@ async def buat_nota_kredit(conn, ctx: dict, body: CreateCreditNoteRequest) -> di
     pelanggan_cn = await pelanggan_kanonik_tenant(conn, ctx["tenant_id"], body.customer_id)
 
     # Generate credit note number
-    cn_number = await conn.fetchval(
-        "SELECT generate_credit_note_number($1, 'CN')", ctx["tenant_id"]
+    cn_number = await NOMOR.nomor_otomatis(
+        conn, ctx["tenant_id"], "SELECT generate_credit_note_number($1, 'CN')", NOMOR.medan(body, "credit_note_date")
     )
 
     # 3(c): kalkulator bersama (lihat _cn_doc).

@@ -11,6 +11,7 @@ from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from ..services import nomor_dokumen as NOMOR
 from ..services import teks_galat as tg  # PERIODE-TEKS (1 Nov 2026)
 from ..services import audit_dokumen as _ad  # AUDIT-DOKUMEN: jejak audit posting/hapus + nama event (Law 12)
 from ..services import idem_buat  # P-U3b: idempotensi header X-Idempotency-Key (pola PO / W0)
@@ -352,8 +353,8 @@ async def create_vendor_deposit(request: Request, data: VendorDepositCreate, res
         vendor = await conn.fetchrow("SELECT id, name, code FROM vendors WHERE id = $1 AND tenant_id = $2", data.vendor_id, ctx["tenant_id"])
 
         # Generate deposit number
-        deposit_number = await conn.fetchval(
-            "SELECT generate_vendor_deposit_number($1)", ctx["tenant_id"]
+        deposit_number = await NOMOR.nomor_otomatis(
+            conn, ctx["tenant_id"], "SELECT generate_vendor_deposit_number($1)", NOMOR.medan(data, "deposit_date")
         )
 
         row = await conn.fetchrow(
