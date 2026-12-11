@@ -118,12 +118,16 @@ async def get_bank_transaction(request: Request, transaction_id: UUID):
         r = await conn.fetchrow(KD.SQL_SATU + " AND bt.id = $2", tid, transaction_id)
         if not r:
             raise HTTPException(status_code=404, detail=TIDAK_ADA)
-        return {"success": True, "data": {**KD.baris_manual(r), "aksi_tersedia": await KD.aksi_tersedia_manual(conn, tid, transaction_id)}}
+        aksi = await KD.aksi_tersedia_manual(conn, tid, transaction_id)
+        from ..services import cetak_kas_keluar as CKK
+        if await CKK.cetak_aktif(conn, tid):  # flag gelap kasbank_cetak_mutasi_v1: pill Cetak dari server (keluar/masuk)
+            aksi["cetak"] = CKK.aksi_cetak(r["net"])
+        return {"success": True, "data": {**KD.baris_manual(r), "aksi_tersedia": aksi}}
 
 
 @router.get("/{transaction_id}/pdf")
 async def get_bank_transaction_pdf(request: Request, transaction_id: UUID):
-    """Bukti Kas Keluar (PDF A5) untuk Uang Keluar manual -- G30; baca saja, templat kwitansi keluar (cetak_kas_keluar)."""
+    """Bukti Kas Keluar (PDF A5) untuk Uang Keluar manual -- G30; Bukti Kas Masuk untuk Uang Masuk bila flag kasbank_cetak_mutasi_v1; baca saja, templat kwitansi keluar (cetak_kas_keluar)."""
     from io import BytesIO
     from fastapi.responses import StreamingResponse
     from ..services.cetak_kas_keluar import muat_pdf_kas_keluar
@@ -136,7 +140,7 @@ async def get_bank_transaction_pdf(request: Request, transaction_id: UUID):
     ps = get_pdf_service()
     pdf = ps.tulis_pdf(ps.render_payment_out(m["receipt_data"], m["tenant_info"]))
     return StreamingResponse(BytesIO(pdf), media_type="application/pdf",
-                             headers={"Content-Disposition": pdf_content_disposition(m["receipt_data"]["receipt_number"] or "Bukti Kas Keluar"),
+                             headers={"Content-Disposition": pdf_content_disposition(m["receipt_data"]["receipt_number"] or m["receipt_data"]["title"]),
                                       "Cache-Control": "no-store"})
 
 

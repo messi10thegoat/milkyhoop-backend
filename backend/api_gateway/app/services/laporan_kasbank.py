@@ -59,7 +59,7 @@ ORDER BY je.journal_date, je.created_at, je.journal_number, jl.line_number
 LIMIT $5"""
 
 # lawan: baris lain pada jurnal yang sama (akun beda dari baris kas/bank yang dirujuk)
-SQL_LAWAN = """SELECT jl.journal_id, jl.account_id, jl.debit, jl.credit, coa.account_code, coa.name AS account_name,
+SQL_LAWAN = """SELECT jl.journal_id, jl.account_id, jl.debit, jl.credit, coa.account_code, coa.name AS account_name, coa.account_type,
        EXISTS (SELECT 1 FROM bank_accounts b WHERE b.tenant_id = $1 AND b.coa_id = jl.account_id) AS akun_kas_bank
 FROM journal_lines jl JOIN chart_of_accounts coa ON coa.id = jl.account_id
 WHERE jl.journal_id = ANY($2::uuid[])
@@ -158,6 +158,17 @@ def histori(rek: dict, saldo_awal: Decimal, baris_sql: list, saldo_gl_akhir: Dec
             "kontrol": {"saldo_buku_besar": U(saldo_gl_akhir), "selisih": U(selisih), "dihitung": not terpotong}}
 
 
+def rekening_koran(rek: dict, saldo_awal: Decimal, baris_sql: list, lawan_sql: list, saldo_gl_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:
+    """Rekening Koran (butir 5): kontrak laporan seragam = histori() (saldo awal, saldo berjalan, total, kontrol vs GL) + tiap baris memuat akun lawan
+    (`lawan`, `lawan_text`) agar terbaca seperti koran bank. Bentuk lama /bank-accounts/{id}/statement tidak diubah."""
+    d = histori(rek, saldo_awal, baris_sql, saldo_gl_akhir, dari, sampai, terpotong)
+    for row, p in zip(d["baris"], pecah_lawan(baris_sql, lawan_sql)):
+        row["lawan"] = [{"kode": l["kode"], "nama": l["nama"], "jumlah": U(l["jumlah"])} for l in p["lawan"]]
+        row["lawan_text"] = ", ".join(f"{l['kode']} {l['nama']}" if l["kode"] else l["nama"] for l in p["lawan"])
+    d["jumlah_transaksi"] = len(d["baris"])
+    return d
+
+
 def _alokasi(jumlah: Decimal, bobot: list) -> list:
     """Bagi `jumlah` ke bobot proporsional; sisa pembulatan (satuan rupiah) ke bobot terbesar -> jumlah bagian == jumlah persis."""
     tot = sum(bobot, Decimal(0))
@@ -187,10 +198,11 @@ def pecah_lawan(baris_sql: list, lawan_sql: list) -> list:
         aman = [(l, n) for l, n in zip(ls, net) if n > 0]
         if aman:
             bag = _alokasi(jml, [n for _, n in aman])
-            lw = [{"akun_id": str(l["account_id"]), "kode": l["account_code"], "nama": l["account_name"], "kas_bank": bool(l["akun_kas_bank"]), "jumlah": a}
+            lw = [{"akun_id": str(l["account_id"]), "kode": l["account_code"], "nama": l["account_name"], "kas_bank": bool(l["akun_kas_bank"]), "jumlah": a,
+                   "tipe": l.get("account_type")}
                   for (l, _), a in zip(aman, bag) if a != 0]
         else:
-            lw = [{"akun_id": None, "kode": None, "nama": "Tanpa lawan", "kas_bank": False, "jumlah": jml}]
+            lw = [{"akun_id": None, "kode": None, "nama": "Tanpa lawan", "kas_bank": False, "jumlah": jml, "tipe": None}]
         hasil.append({"baris": b, "arah": "masuk" if masuk else "keluar", "jumlah": jml, "lawan": lw})
     return hasil
 
@@ -242,6 +254,43 @@ def rincian(arah: str, rekening: list, pecahan: list, dari: date, sampai: date, 
     total = sum((Decimal(str(k["subtotal"]["nilai"])) for k in kel), Decimal(0))
     transfer = sum((Decimal(str(b["jumlah"]["nilai"])) for k in kel for b in k["baris"] if b["transfer_antar_rekening"]), Decimal(0))
     return {"arah": arah, "dari": str(dari), "sampai": str(sampai), "kelompok": kel, "total": U(total), "total_transfer_antar_rekening": U(transfer), "terpotong": terpotong, "maks_baris": MAKS_BARIS, "satuan_text": "Rupiah"}
+
+
+TIPE_BEBAN = ("EXPENSE", "OTHER_EXPENSE", "COGS")
+
+
+def rincian_beban(rekening: list, pecahan: list, dari: date, sampai: date, terpotong: bool, akun_kode: str = None) -> dict:
+    """Rincian Beban Pembayaran (butir 3): seperti rincian('keluar') tetapi hanya bagian pembayaran yang akun lawannya bertipe beban
+    (EXPENSE/OTHER_EXPENSE/COGS); `akun_kode` menyaring satu akun beban. Bagian bukan-beban (utang, transfer, aset, dst.) tidak ikut baris tetapi
+    dijumlah di kontrol: total_beban + bukan_beban == total pembayaran (selisih harus 0; bila akun_kode diisi, kontrol tak dihitung)."""
+    idx = {str(r["coa_id"]): r for r in rekening}
+    per, akun, total_keluar, bukan = {}, {}, Decimal(0), Decimal(0)
+    for p in pecahan:
+        if p["arah"] != "keluar":
+            continue
+        total_keluar += p["jumlah"]
+        b = p["baris"]
+        beban = [l for l in p["lawan"] if l.get("tipe") in TIPE_BEBAN and (not akun_kode or l["kode"] == akun_kode)]
+        bukan += p["jumlah"] - sum((l["jumlah"] for l in p["lawan"] if l.get("tipe") in TIPE_BEBAN), Decimal(0))
+        if not beban:
+            continue
+        for l in beban:
+            e = akun.setdefault((l["kode"] or "~", l["nama"]), {"kode": l["kode"], "nama": l["nama"], "jumlah": Decimal(0)})
+            e["jumlah"] += l["jumlah"]
+        per.setdefault(str(b["account_id"]), []).append({"tanggal": str(b["journal_date"]), "nomor": b["journal_number"], "uraian": b["description"], "sumber": b["source_type"],
+                                                       "journal_id": str(b["journal_id"]), "jumlah": U(sum((l["jumlah"] for l in beban), Decimal(0))),
+                                                       "lawan": [{"kode": l["kode"], "nama": l["nama"], "jumlah": U(l["jumlah"])} for l in beban]})
+    kel = []
+    for coa, r in idx.items():
+        bs = per.get(coa)
+        if bs:
+            kel.append({"rekening": rek_dict(r), "baris": bs, "subtotal": U(sum((Decimal(str(x["jumlah"]["nilai"])) for x in bs), Decimal(0)))})
+    total = sum((Decimal(str(k["subtotal"]["nilai"])) for k in kel), Decimal(0))
+    dihitung = not terpotong and not akun_kode
+    return {"dari": str(dari), "sampai": str(sampai), "akun_kode": akun_kode, "kelompok": kel, "total": U(total),
+            "per_akun": [{"kode": e["kode"], "nama": e["nama"], "jumlah": U(e["jumlah"])} for _, e in sorted(akun.items(), key=lambda kv: str(kv[0]))],
+            "terpotong": terpotong, "maks_baris": MAKS_BARIS, "satuan_text": "Rupiah",
+            "kontrol": {"total_pembayaran": U(total_keluar), "bukan_beban": U(bukan), "selisih": U(total_keluar - bukan - total if dihitung else 0), "dihitung": dihitung}}
 
 
 def arus_kas_akun(pecahan: list, saldo_awal: Decimal, saldo_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:

@@ -55,6 +55,19 @@ LAP = {
 }
 
 
+from tests.unit import test_laporan_kasbank_rincian_beban as _RB    # fixture butir 3/5 (bentuk dari service asli)
+LAP["rincian-beban"] = _RB.LK.rincian_beban(_RB.REK, _RB.PEC, *_RB.P, False)
+LAP["rekening-koran"] = _RB.LK.rekening_koran(_RB.LK.rek_dict(_RB.REK[0]), _RB.D(1000000), [x for x in _RB.BARIS if x["account_id"] == _RB.BCA], _RB.LAWAN, _RB.D(0), *_RB.P, False)
+
+
+def test_ekspor_beban_dan_koran_memuat_akun_dan_kontrol():
+    k, b, bw = EK.TABEL["rincian-beban"](LAP["rincian-beban"])
+    assert k[4] == "Akun beban" and any("Listrik" in str(r[4]) for r in b) and any("Total beban" in str(x) for r in bw for x in r)
+    assert any("Selisih" in str(x) for r in bw for x in r)
+    k, b, bw = EK.TABEL["rekening-koran"](LAP["rekening-koran"])
+    assert k[3] == "Akun lawan" and b[0][2] == "Saldo awal" and "Listrik" in b[1][3]
+
+
 def test_semua_laporan_punya_tabel_dan_lebar_baris_sama():
     assert set(LAP) == set(EK.LAPORAN) == set(EK.TABEL)
     for nama, d in LAP.items():
@@ -179,16 +192,17 @@ def test_rute_ekspor_menolak_flag_mati_laporan_format_dan_param_wajib(monkeypatc
 
 @pytest.mark.parametrize("laporan,loader", [("daftar-kas", "daftar_kas"), ("histori-bank", "histori_bank"), ("ringkasan-penerimaan", "ringkasan_penerimaan"),
                                             ("ringkasan-pembayaran", "ringkasan_pembayaran"), ("rincian-penerimaan", "rincian_penerimaan"),
-                                            ("rincian-pembayaran", "rincian_pembayaran"), ("arus-kas-akun", "arus_kas_akun")])
+                                            ("rincian-pembayaran", "rincian_pembayaran"), ("arus-kas-akun", "arus_kas_akun"),
+                                            ("rincian-beban", "rincian_beban"), ("rekening-koran", "rekening_koran")])
 def test_tiap_laporan_memanggil_loader_yang_benar(monkeypatch, laporan, loader):
     async def gp():
         return _Pool(_Conn())
     monkeypatch.setattr(R, "get_pool", gp)
     dipanggil = []
-    for nama in ("daftar_kas", "histori_bank", "ringkasan_penerimaan", "ringkasan_pembayaran", "rincian_penerimaan", "rincian_pembayaran", "arus_kas_akun"):
+    for nama in ("daftar_kas", "histori_bank", "ringkasan_penerimaan", "ringkasan_pembayaran", "rincian_penerimaan", "rincian_pembayaran", "arus_kas_akun", "rincian_beban", "rekening_koran"):
         async def f(request, _n=nama, **k):
             dipanggil.append(_n)
             return LAP[laporan]
         monkeypatch.setattr(R, nama, f)
-    r = asyncio.run(R.ekspor_kasbank(_req(), laporan=laporan, format="csv", bank_account_id=uuid4(), dari=DARI, sampai=SAMPAI, per_tanggal=None, kelompok="akun", jenis=None))
+    r = asyncio.run(R.ekspor_kasbank(_req(), laporan=laporan, format="csv", bank_account_id=uuid4(), dari=DARI, sampai=SAMPAI, per_tanggal=None, kelompok="akun", jenis=None, akun_kode=None))
     assert dipanggil == [loader] and r.status_code == 200

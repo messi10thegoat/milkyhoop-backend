@@ -109,6 +109,7 @@ async def list_journals(
     end_date: Optional[date] = Query(None),
     status: Optional[str] = Query(None, description="draft, posted, reversed"),
     source_type: Optional[str] = Query(None),
+    journal_type: Optional[str] = Query(None, description="manual | adjustment (V543)"),
     account_id: Optional[UUID] = Query(None, description="Filter by account in lines"),
     search: Optional[str] = Query(None, description="Search description"),
     sort_by: Optional[str] = Query(
@@ -157,6 +158,11 @@ async def list_journals(
             if source_type:
                 conditions.append(f"je.source_type = ${param_idx}")
                 params.append(source_type.upper())
+                param_idx += 1
+
+            if isinstance(journal_type, str) and journal_type:   # panggilan langsung (by-account/ekspor) memberi objek Query, bukan str
+                conditions.append(f"je.journal_type = ${param_idx}")
+                params.append(journal_type.lower())
                 param_idx += 1
 
             if account_id:
@@ -234,7 +240,7 @@ async def list_journals(
 
             query = f"""
                 SELECT je.id, je.journal_number, je.journal_date, je.description,
-                       je.source_type, je.total_debit, je.total_credit, je.status, je.created_at,
+                       je.source_type, je.journal_type, je.total_debit, je.total_credit, je.status, je.created_at,
                        je.reversed_by_id, je.reversal_of_id, jb.d AS baris_debit, jb.k AS baris_kredit,
                        rb.journal_number AS nomor_pembalik, ro.journal_number AS nomor_asal
                 FROM journal_entries je
@@ -256,6 +262,7 @@ async def list_journals(
                     source_type=row["source_type"].lower()
                     if row["source_type"]
                     else "manual",
+                    journal_type=(row["journal_type"] if "journal_type" in row.keys() else None) or "manual",
                     total_debit=row["total_debit"] or Decimal("0"),
                     total_credit=row["total_credit"] or Decimal("0"),
                     status=row["status"].lower() if row["status"] else "draft",
@@ -447,6 +454,7 @@ async def get_journal(request: Request, journal_id: UUID):
                     source_type=je_row["source_type"].lower()
                     if je_row["source_type"]
                     else "manual",
+                    journal_type=je_row.get("journal_type") or "manual",
                     source_id=str(je_row["source_id"]) if je_row["source_id"] else None,
                     description=je_row["description"],
                     lines=line_responses,
@@ -634,9 +642,9 @@ async def _tulis_jurnal_manual(conn, ctx: dict, body: CreateJournalRequest, peri
         INSERT INTO journal_entries (
             tenant_id, journal_number, journal_date, description,
             source_type, total_debit, total_credit, status,
-            period_id, created_by
+            period_id, created_by, journal_type
         )
-        VALUES ($1, $2, $3, $4, 'MANUAL', $5, $6, 'DRAFT', $7, $8)
+        VALUES ($1, $2, $3, $4, 'MANUAL', $5, $6, 'DRAFT', $7, $8, $9)
         RETURNING id
     """,
         ctx["tenant_id"],
@@ -647,6 +655,7 @@ async def _tulis_jurnal_manual(conn, ctx: dict, body: CreateJournalRequest, peri
         total_credit,
         period["id"] if period else None,
         ctx["user_id"],
+        body.journal_type or "manual",   # V543 PONTE-013: label saja; source_type tetap 'MANUAL'
     )
 
     # Create journal lines
