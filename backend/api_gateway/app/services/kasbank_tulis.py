@@ -525,6 +525,17 @@ def _rp(x) -> str:
     return str(_d(x).quantize(SEN))
 
 
+def _rp_text(x) -> str:
+    """Teks Rupiah siap tampil ('Rp 1.250.000', 'Rp -5.000', ',50' hanya bila sen != 0) -- satu format server untuk semua Tinjau K&B (audit 12 Des #1)."""
+    from . import teks_galat as tg
+    return tg.angka_laporan(_d(x), 2, "rp")
+
+
+def _rp_sisi(x) -> str:
+    """Sisi debit/kredit satu baris jurnal: '' bila 0 (sisi kosong), selain itu _rp_text."""
+    return "" if _d(x) == 0 else _rp_text(x)
+
+
 async def keluaran(conn, tid: str, r: dict, payload) -> dict:
     """Bentuk pratinjau: {ok, blocks, jurnal[{account_id, account_name, debit, credit, memo}], saldo[{…, sebelum, sesudah}], payload}
     (+selisih hitung fisik, +catatan void draf)."""
@@ -535,10 +546,18 @@ async def keluaran(conn, tid: str, r: dict, payload) -> dict:
     tambahan = {"selisih": _rp(r["selisih"])} if "selisih" in r else {}
     if r.get("catatan"):
         tambahan["catatan"] = r["catatan"]
+    if "selisih" in r:
+        tambahan["selisih_text"] = _rp_text(r["selisih"])
+    saldo = [{**s, "sebelum": _rp(s["sebelum"]), "sesudah": _rp(s["sesudah"]), "minus": s["sesudah"] < 0,
+              "sebelum_text": _rp_text(s["sebelum"]), "sesudah_text": _rp_text(s["sesudah"])} for s in r["saldo"]]
+    # Audit kontrak 12 Des #1: teks siap tampil di server (aditif; medan lama tak berubah) -> FE tak lagi memformat sendiri.
+    ringkasan = f"{saldo[0].get('account_name') or ''}: {saldo[0]['sebelum_text']} → {saldo[0]['sesudah_text']}".strip(": ") if saldo else ""
     return {"ok": not blocks, "blocks": blocks, "peringatan": list(r.get("peringatan") or []), **tambahan,
-            "jurnal": [{"account_id": str(i) if i else None, "account_name": nama.get(i), "debit": _rp(d), "credit": _rp(k), "memo": m}
-                       for i, d, k, m in r["baris"]],
-            "saldo": [{**s, "sebelum": _rp(s["sebelum"]), "sesudah": _rp(s["sesudah"]), "minus": s["sesudah"] < 0} for s in r["saldo"]],
+            "jurnal": [{"account_id": str(i) if i else None, "account_name": nama.get(i), "debit": _rp(d), "credit": _rp(k), "memo": m,
+                        "debit_text": _rp_sisi(d), "credit_text": _rp_sisi(k)} for i, d, k, m in r["baris"]],
+            "total_debit_text": _rp_text(sum((_d(b[1]) for b in r["baris"]), Decimal(0))),
+            "total_credit_text": _rp_text(sum((_d(b[2]) for b in r["baris"]), Decimal(0))),
+            "saldo": saldo, "ringkasan_text": ringkasan,
             "payload": payload}
 
 
