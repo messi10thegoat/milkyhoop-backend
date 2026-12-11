@@ -13,6 +13,8 @@ from fastapi.encoders import jsonable_encoder
 
 from app.routers import payroll_runs as PR
 from app.routers import bank_recurring as BR
+from app.routers import bank_transfers as BT
+from app.schemas.bank_transfers import BankTransferDetailResponse
 from app.routers import laporan_kasbank as LKR
 from app.services import laporan_kasbank as LK
 from app.services import bankfeed_aksi as BA
@@ -121,6 +123,24 @@ async def kasbank_daftar_kas():
     return {"kasbank_daftar_kas": LKR.DaftarKasOut(**d).model_dump()}
 
 
+class _Baris(dict):
+    """Baris palsu: kolom yang tak disebut (kueri rencana void/posting) = None."""
+    def __missing__(self, k):
+        return None
+
+
+async def transfer_detail():
+    """A12 (BE4 11 Des): GET /api/bank-transfers/{id} lewat handler ASLI + response_model — 8 medan *_text (A11) wajib ada di stub FE."""
+    r = {"id": ID, "transfer_number": "TRF-2612-0001", "from_bank_id": ID, "to_bank_id": ID2, "from_account_name": "BCA", "from_account_number": "001",
+         "from_bank_name": "BCA", "from_balance": D(1500000), "to_account_name": "Kas Toko", "to_account_number": None, "to_bank_name": None, "to_balance": D(250000),
+         "amount": D(1000000), "fee_amount": D(6500), "total_amount": D(1006500), "dibebankan_ke": "pengirim", "fee_account_id": ID2, "fee_account_code": "6-10900",
+         "fee_account_name": "Beban Administrasi Bank", "status": "posted", "transfer_date": TGL, "ref_no": None, "notes": None, "journal_id": ID,
+         "journal_number": "JV-2612-0001", "from_transaction_id": None, "to_transaction_id": None, "posted_at": JAM, "posted_by": U, "voided_at": None,
+         "voided_reason": None, "created_at": JAM, "updated_at": JAM, "created_by": U}
+    async with _ganti((BT, "get_pool", _pool(_Conn(fetchrow=lambda s, a: _Baris(r), fetchval=lambda s, a: False)))):
+        return {"transfer_detail": BankTransferDetailResponse(**await BT.get_bank_transfer(REQ, ID)).model_dump()}
+
+
 async def mutasi_pisah_calon():
     m = {"id": ID, "bank_account_id": ID2, "tanggal": TGL, "keterangan": "TRSF GABUNGAN", "arah": "keluar", "nominal": D("100000.00"), "status": "untuk_ditinjau",
          "cara": None, "alasan": None, "diputus_oleh": None, "diputus_pada": None, "duplikat_dari": None, "rekonsiliasi_id": None}
@@ -190,7 +210,7 @@ def berkas():
 def semua() -> dict:
     async def f():
         out = {}
-        for g in (berulang_lewati_hentikan, berulang_daftar, kasbank_daftar_kas, mutasi_pisah_calon, gaji, karyawan):
+        for g in (berulang_lewati_hentikan, berulang_daftar, kasbank_daftar_kas, transfer_detail, mutasi_pisah_calon, gaji, karyawan):
             out.update(await g())
         return out
     return jsonable_encoder({**asyncio.run(f()), **berkas()})
