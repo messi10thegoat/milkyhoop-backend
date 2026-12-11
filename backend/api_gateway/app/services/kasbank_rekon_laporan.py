@@ -6,6 +6,12 @@ from decimal import Decimal
 
 from .netral_formula import PenulisCsv
 from .teks_giro_anggaran import uang_text
+from .teks_galat import tanggal_panjang, tanggal_pendek
+
+
+def _tgl_text(x) -> str:
+    """Teks tanggal server (format laporan K&B lain: '12 Okt 2026'); kosong -> ''."""
+    return tanggal_pendek(x) if x else ""
 
 SQL_BUKU = """SELECT COALESCE(SUM(jl.debit) - SUM(jl.credit), 0) FROM journal_lines jl JOIN journal_entries je ON je.id = jl.journal_id
               WHERE jl.account_id = $1 AND je.tenant_id = $2 AND je.status = 'POSTED' AND is_effective_journal(je.id) AND je.journal_date <= $3"""
@@ -25,7 +31,8 @@ def _baris(r, buku: bool) -> dict:
     jumlah = Decimal(str(r["amount"]))
     if not buku and r["type"] == "debit":
         jumlah = -jumlah  # baris rekening koran: debit = uang keluar
-    return {"tanggal": str(r["date"] if not buku else r["transaction_date"]), "keterangan": r["description"],
+    tgl = r["date"] if not buku else r["transaction_date"]
+    return {"tanggal": str(tgl), "tanggal_text": _tgl_text(tgl), "keterangan": r["description"],
             "referensi": r["reference_number"] if buku else r["reference"], "jumlah": jumlah, "jumlah_text": uang_text(jumlah)}
 
 
@@ -40,7 +47,8 @@ def susun(sesi: dict, saldo_buku, belum_cair: list, tercocok: list, tak_cocok: l
     selisih = disesuaikan - buku
     rk = {"saldo_rekening_koran": bank, "setoran_dalam_perjalanan": masuk, "pembayaran_belum_cair": keluar,
           "saldo_bank_disesuaikan": disesuaikan, "saldo_buku": buku, "selisih": selisih}
-    return {"rekening": sesi["account_name"], "tanggal_rekening_koran": str(sesi["statement_end_date"]), "status": sesi["status"],
+    return {"rekening": sesi["account_name"], "tanggal_rekening_koran": str(sesi["statement_end_date"]),
+            "tanggal_rekening_koran_text": tanggal_panjang(sesi["statement_end_date"]) if sesi["statement_end_date"] else "", "status": sesi["status"],
             "ringkasan": {**rk, **{k + "_text": uang_text(v) for k, v in rk.items()}}, "seimbang": selisih == 0,
             "belum_cair": dlm, "tercocok": [_baris(r, False) for r in tercocok], "tak_cocok": [_baris(r, False) for r in tak_cocok]}
 
@@ -89,21 +97,21 @@ def susun_sisi(sisi: str, status: str, rows: list) -> dict:
             if r["tipe"] == "debit":
                 j = -j
             st = "dikecualikan" if r["status_koran"] == "excluded" else ("cocok" if r["status_koran"] == "matched" else "belum")
-            pas = {"tanggal": str(r["p_tanggal"]), "keterangan": r["p_keterangan"], "referensi": r["p_referensi"]} if r["p_tanggal"] else None
+            pas = {"tanggal": str(r["p_tanggal"]), "tanggal_text": _tgl_text(r["p_tanggal"]), "keterangan": r["p_keterangan"], "referensi": r["p_referensi"]} if r["p_tanggal"] else None
         else:
             st = "cocok" if r["cocok"] else "belum"
             pj = None
             if r["p_tanggal"]:
                 pj = Decimal(str(r["p_jumlah"]))
                 pj = -pj if r["p_tipe"] == "debit" else pj
-            pas = {"tanggal": str(r["p_tanggal"]), "keterangan": r["p_keterangan"], "jumlah": pj, "jumlah_text": uang_text(pj)} if r["p_tanggal"] else None
+            pas = {"tanggal": str(r["p_tanggal"]), "tanggal_text": _tgl_text(r["p_tanggal"]), "keterangan": r["p_keterangan"], "jumlah": pj, "jumlah_text": uang_text(pj)} if r["p_tanggal"] else None
         if status != "semua" and st != status:
             continue
         if st == "cocok":
             t_c += j
         elif st == "belum":
             t_b += j
-        out.append({"tanggal": str(r["tanggal"]), "keterangan": r["keterangan"], "referensi": r["referensi"], "jumlah": j, "jumlah_text": uang_text(j), "status": st, "pasangan": pas})
+        out.append({"tanggal": str(r["tanggal"]), "tanggal_text": _tgl_text(r["tanggal"]), "keterangan": r["keterangan"], "referensi": r["referensi"], "jumlah": j, "jumlah_text": uang_text(j), "status": st, "pasangan": pas})
     return {"sisi": sisi, "status": status, "jumlah": len(out), "total_cocok": t_c, "total_belum": t_b, "total": t_c + t_b, "total_cocok_text": uang_text(t_c),
             "total_belum_text": uang_text(t_b), "baris": out}
 
