@@ -189,7 +189,7 @@ async def transaksi_belum_terekonsiliasi(request: Request, bank_account_id: UUID
 @router.get("/kasbank/export")
 async def ekspor_kasbank(request: Request, laporan: str = Query(...), format: str = Query("xlsx"), bank_account_id: Optional[UUID] = Query(None),
                          dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), per_tanggal: Optional[date] = Query(None),
-                         kelompok: str = Query("akun", pattern="^(akun|bulan)$"), jenis: Optional[str] = Query(None)):
+                         kelompok: str = Query("akun", pattern="^(akun|bulan)$"), jenis: Optional[str] = Query(None), akun_kode: Optional[str] = Query(None, max_length=32)):
     """KB-6: ekspor xlsx/csv SATU laporan K&B; loader = rute JSON-nya (berkas == layar). Flag laporan_kasbank_v1 + ekspor_laporan_akuntansi_v1. Izin = /api/reports/*/export (reports·E)."""
     from fastapi.responses import Response
     from ..services import ekspor_laporan_kasbank as EK
@@ -205,6 +205,12 @@ async def ekspor_kasbank(request: Request, laporan: str = Query(...), format: st
             raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Ekspor laporan belum diaktifkan untuk usaha ini.")
     if laporan == "daftar-kas":
         d = await daftar_kas(request, per_tanggal=per_tanggal, jenis=jenis, termasuk_nonaktif=False)
+    elif laporan == "rincian-beban":
+        d = await rincian_beban(request, dari=dari, sampai=sampai, bank_account_id=bank_account_id, jenis=jenis, akun_kode=akun_kode)
+    elif laporan == "rekening-koran":
+        if not bank_account_id:
+            raise GalatBerkode(422, "DATA_TIDAK_SAH", "bank_account_id wajib untuk laporan ini.", field="bank_account_id")
+        d = await rekening_koran(request, bank_account_id=bank_account_id, dari=dari, sampai=sampai)
     elif laporan == "histori-bank" or laporan.startswith("transaksi-"):
         if not bank_account_id:
             raise GalatBerkode(422, "DATA_TIDAK_SAH", "bank_account_id wajib untuk laporan ini.", field="bank_account_id")
