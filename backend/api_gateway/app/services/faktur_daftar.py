@@ -54,6 +54,8 @@ def jatuh_tempo_keadaan(status: str, terbuka: bool, due_date: Optional[date], ha
     """KEADAAN-LIST (16 Okt 2026): enum dari fakta YANG SAMA dengan jatuh_tempo_terbuka/_hari. 'telat' (terbuka, hari < 0 ==
     is_overdue) | 'hari_ini' | 'akan' | 'selesai' (tak terbuka: lunas / sisa 0 -- lunas lewat tempo = selesai, BUKAN telat) |
     'tanpa' (draf / void / tanpa tanggal). Selalu terisi, tak pernah null."""
+    if status == "draft" and due_date is not None:      # 11 Des (ikut Accurate): draf bertanggal = 'draf' (nada netral)
+        return "draf"
     if status in ("draft", "void") or due_date is None:
         return "tanpa"
     if not terbuka:

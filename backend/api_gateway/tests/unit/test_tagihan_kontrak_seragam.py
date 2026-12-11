@@ -73,7 +73,8 @@ def test_posisi_tagihan(keadaan, dibayar, harap):
     ("partial", date(2026, 10, 23), "akan", "Besok", 1),
     ("unpaid", date(2026, 11, 24), "akan", "24 Nov", 33),
     ("paid", date(2026, 10, 1), "selesai", "1 Okt", None),
-    ("draft", date(2026, 10, 1), "tanpa", "—", None),
+    ("draft", date(2026, 10, 1), "draf", "1 Okt", None),      # 11 Des: draf bertanggal menampilkan jatuh tempo (ikut Accurate)
+    ("draft", None, "tanpa", "—", None),
     ("void", date(2026, 10, 1), "tanpa", "—", None),
 ])
 def test_jatuh_tempo_fakta(keadaan, due, kd, teks, hari):

@@ -236,6 +236,8 @@ def jatuh_tempo_fakta(keadaan: str, due_date: Optional[date], hari_ini: date, am
         teks = f"{tgl}, lewat tempo" if hari < 0 else "Hari ini" if hari == 0 else "Besok" if hari == 1 else tgl
     elif keadaan == "paid" and due_date is not None:
         kd, teks = "selesai", tgl
+    elif keadaan == "draft" and due_date is not None:   # 11 Des (ikut Accurate): draf menampilkan jatuh tempo, nada netral
+        kd, teks = "draf", tgl
     else:
         kd, teks = "tanpa", "—"
     return {"jatuh_tempo_terbuka": terbuka, "jatuh_tempo_hari": hari, "jatuh_tempo_keadaan": kd, "jatuh_tempo_teks": teks,

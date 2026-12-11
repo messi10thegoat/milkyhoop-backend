@@ -2,7 +2,7 @@
 
   jatuh_tempo_terbuka = terbit ∧ SO tak batal ∧ belum lunas ∧ bertanggal (= aksi_proforma lewat_tempo/segera_tempo/menunggu_bayar bertanggal)
   jatuh_tempo_hari    = due_date - hari ini (tanggal BISNIS tenant), None bila tak terbuka; <0 == aksi lewat_tempo
-  jatuh_tempo_keadaan = telat | hari_ini | akan | selesai (terbit LUNAS bertanggal; tanggal redup) | tanpa (draf/batal/kedaluwarsa/terbit pada SO batal/tanpa tanggal)
+  jatuh_tempo_keadaan = telat | hari_ini | akan | selesai (terbit LUNAS bertanggal; tanggal redup) | draf (draf bertanggal) | tanpa (draf/batal/kedaluwarsa/terbit pada SO batal/tanpa tanggal)
   jatuh_tempo_teks    = "Hari ini" / "Besok" / "24 Okt" / "12 Okt, lewat tempo" / "—"
   sisa/terbayar       = SUMBER YANG SAMA dgn kolom paid/aksi/summary (routers/proformas.kelas_bayar_terbit, terbayar_proforma)
   position_text       = kolom Status (Draf · Dibatalkan · Kedaluwarsa · Lunas · Dibayar sebagian · Menunggu bayar) -- SATU fungsi untuk
@@ -25,6 +25,8 @@ def jatuh_tempo_fakta(status: Optional[str], so_status: Optional[str], lunas: bo
         teks = f"{tgl}, lewat tempo" if hari < 0 else "Hari ini" if hari == 0 else "Besok" if hari == 1 else tgl
     elif status == "issued" and lunas and due_date is not None:
         kd, teks = "selesai", tgl
+    elif status == "draft" and due_date is not None:    # 11 Des (ikut Accurate): draf menampilkan jatuh tempo, nada netral
+        kd, teks = "draf", tgl
     else:
         kd, teks = "tanpa", "—"
     return {"jatuh_tempo_terbuka": terbuka, "jatuh_tempo_hari": hari, "jatuh_tempo_keadaan": kd, "jatuh_tempo_teks": teks}
