@@ -67,3 +67,33 @@ def test_rute_flag_dulu_sebelum_sumber_lama_dan_periode_dihormati():
     assert "hitung_laba_rugi(conn, tenant_id, sd.isoformat(), ed.isoformat(), basis)" in l and "LP.laba_rugi(" in l
     assert LP.FLAG == "laporan_legacy_psak_v1"
     assert "tenant_features" in inspect.getsource(R._legacy_psak_nyala)
+
+
+def test_neraca_akumulasi_dibagi_proporsional_peralatan_kendaraan():
+    bs = dict(BS, aset_tidak_lancar={"aset_tetap": {"total": 1800.0, "akun": [
+        {"account_code": "1-20300", "account_name": "Kendaraan", "balance": 1000.0},
+        {"account_code": "1-20400", "account_name": "Peralatan", "balance": 1000.0},
+        {"account_code": "1-20900", "account_name": "Akumulasi Penyusutan", "balance": -200.0}]}, "total": 1800.0})
+    at = LP.neraca(bs, "2026-11", "30 November 2026", R._NERACA_CAT_BY_CODE.get)["aset_tetap"]
+    assert (at["akum_penyusutan_peralatan"], at["akum_penyusutan_kendaraan"], at["akum_penyusutan_bangunan"]) == (100, 100, 0)
+    assert at["total"] - at["akum_penyusutan_peralatan"] - at["akum_penyusutan_kendaraan"] == at["total_neto"] == 1800
+
+
+def test_laba_rugi_margin_dari_laba_masing2():
+    r = LP.laba_rugi(M, "2026-12")
+    assert r["margin_laba_kotor"] == round(r["laba_kotor"] / r["total_pendapatan"] * 100, 2)
+    assert r["margin_laba_bersih"] == round(r["laba_bersih"] / r["total_pendapatan"] * 100, 2)
+    assert r["margin_laba_kotor"] != r["margin_laba_bersih"]
+
+
+def test_flag_mati_atau_tak_aktif_berarti_sumber_lama():
+    import asyncio
+
+    class Conn:
+        def __init__(self, ada): self.ada, self.sql = ada, None
+        async def fetchval(self, sql, *a):
+            self.sql = sql
+            return self.ada and "enabled" in sql   # baris ada tapi enabled=false -> kueri wajib menyaring enabled
+    assert asyncio.run(R._legacy_psak_nyala(Conn(False), "t")) is False
+    c = Conn(True)
+    assert asyncio.run(R._legacy_psak_nyala(c, "t")) is True and "AND enabled" in c.sql
