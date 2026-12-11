@@ -119,3 +119,35 @@ def test_peringatan_selisih_nota_hanya_bila_semua_harga_terisi():
     assert D.peringatan_selisih(sel, [{"path": "baris[1].harga"}]) == []          # harga kosong: belum salah
     assert D.peringatan_selisih({"nilai": 0, "teks": "Rp 0"}, []) == []
     assert "lebih dari" in D.peringatan_selisih({"nilai": -5000, "teks": "Rp 5.000"}, [])[0]["pesan"]
+
+
+# --- TIKET (3) 11 Des: syarat bayar "N hari" -> jatuh tempo = tanggal + N ---
+def test_termin_isi_jatuh_tempo_kosong():
+    from app.milkybook.paket.draf_v5 import jatuh_tempo_dari_termin as f
+    assert f("2026-12-06", None, 7) == "2026-12-13"
+    assert f("2026-12-06", "", 30) == "2027-01-05"
+
+
+def test_termin_ganti_jatuh_tempo_sama_tanggal():
+    from app.milkybook.paket.draf_v5 import jatuh_tempo_dari_termin as f
+    assert f("2026-12-06", "2026-12-06", 7) == "2026-12-13"
+
+
+def test_termin_tanggal_tertulis_menang():
+    from app.milkybook.paket.draf_v5 import jatuh_tempo_dari_termin as f
+    assert f("2026-12-06", "2026-12-20", 7) == "2026-12-20"
+
+
+def test_termin_tak_sah_tak_mengubah():
+    from app.milkybook.paket.draf_v5 import jatuh_tempo_dari_termin as f
+    for t in (None, 0, -3, 400, 7.5, True, "7"):
+        assert f("2026-12-06", None, t) is None
+    assert f(None, None, 7) is None
+    assert f("06/12/2026", None, 7) is None
+
+
+def test_termin_badan_bill_due_date():
+    from app.milkybook.paket.pembelian import badan_v5
+    out = badan_v5({"pemasok": {"nama": "UJI Toko"}, "tanggal": "2026-12-06", "termin_hari": 7,
+                    "baris": [{"nama": "Kain", "qty": 1, "harga": 1000}]})
+    assert out["due_date"] == "2026-12-13"

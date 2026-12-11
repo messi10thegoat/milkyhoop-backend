@@ -254,6 +254,7 @@ SKEMA_V5 = _obj({
     "no_nota": S("Nomor nota/faktur pemasok"),
     "tanggal": TGL,
     "jatuh_tempo": TGL,
+    "termin_hari": {"type": "integer", "description": "Syarat bayar dalam hari bila nota hanya menulis 'N hari'/'net N' tanpa tanggal jatuh tempo"},
     "pajak": {"type": "string", "enum": [k for k, _ in V5.PAJAK], "description": "tanpa | ppn11"},
     "tax_code_id": S("Id kode pajak MASUKAN dari opsi_pajak; wajib bila pajak=ppn11"),
     "total_nota": N("Total tertulis di nota; kosongkan bila tak terbaca"),
@@ -317,9 +318,10 @@ def badan_v5(p: dict) -> dict:
             it.update(tax_code_id=p.get("tax_code_id"), tax_rate=11)
         items.append(it)
     out = {"status": "draft", "items": items, "tax_rate": 11 if pajak else 0}
-    for k_draf, k_bill in (("no_nota", "ref_no"), ("tanggal", "issue_date"), ("jatuh_tempo", "due_date")):
-        if p.get(k_draf):
-            out[k_bill] = p[k_draf]
+    jt = V5.jatuh_tempo_dari_termin(p.get("tanggal"), p.get("jatuh_tempo"), p.get("termin_hari"))
+    for k_bill, nilai in (("ref_no", p.get("no_nota")), ("issue_date", p.get("tanggal")), ("due_date", jt)):
+        if nilai:
+            out[k_bill] = nilai
     if pajak:
         out["tax_code_id"] = p.get("tax_code_id")
     pm = p.get("pemasok") or {}
@@ -389,7 +391,9 @@ async def dokumen_v5(payload: dict, pratinjau: dict, pelaksana) -> tuple:
                                 "pesan": f"Nomor nota {payload.get('no_nota')} sudah dipakai di {nomor} untuk pemasok ini. "
                                          "Ubah nomor nota, atau buka draf lama itu."})
     draf = {"versi": 1, "dokumen": {"pemasok": pemasok, "no_nota": payload.get("no_nota"), "tanggal": payload.get("tanggal"),
-                                    "jatuh_tempo": payload.get("jatuh_tempo"), "pajak": payload.get("pajak") or "tanpa"},
+                                    "jatuh_tempo": V5.jatuh_tempo_dari_termin(payload.get("tanggal"), payload.get("jatuh_tempo"),
+                                                                          payload.get("termin_hari")),
+                                    "pajak": payload.get("pajak") or "tanpa"},
             "baris": baris, "total_nota": payload.get("total_nota"), "pajak_nota": payload.get("pajak_nota"), "peringatan": peringatan,
             "blok_server": blok_server,
             # §13: rekaman dokumen (data, bukan instruksi); TIDAK dipakai untuk angka. Tak sah = None, kartu tetap lahir.
