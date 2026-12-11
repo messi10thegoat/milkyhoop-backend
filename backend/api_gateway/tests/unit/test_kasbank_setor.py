@@ -238,10 +238,10 @@ def test_sql_dan_kabel_struktural():
         assert "tenant_id = $" in s
     app = Path(__file__).resolve().parents[2] / "app"
     src = (app / "routers" / "bank_deposits.py").read_text()
-    assert src.count("await KS.siap(") == 8 and "KT.rencana_tx_manual" not in src
+    assert src.count("await KS.siap(") == 9 and "KT.rencana_tx_manual" not in src
     pm = (app / "middleware" / "permission_middleware.py").read_text()
     assert len(re.findall(r'\^/api/bank-deposits', pm)) >= 5
-    assert {r.path for r in R.router.routes} >= {"", "/pending", "/clearing-accounts", "/{setoran_id}", "/preview", "/{setoran_id}/void"}
+    assert {r.path for r in R.router.routes} >= {"", "/pending", "/clearing-accounts", "/{setoran_id}", "/preview", "/{setoran_id}/void", "/{setoran_id}/void/preview"}
     assert 'bank_deposits.router, prefix="/api/bank-deposits"' in (app / "main.py").read_text()
 
 
