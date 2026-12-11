@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Optional
 
 from ..schemas.aksi_tersedia import aksi
+from . import kasbank_teks_kontrak as KTK  # #7
 from . import kasbank_tulis as KT
 from . import teks_galat as tg
 from .bayar_keluar_rencana import Blok
@@ -88,6 +89,7 @@ def baris_manual(r) -> dict:
     net = Decimal(str(r["net"] or 0))
     return {
         "id": str(r["id"]), "nomor": r["nomor"], "transaction_date": r["tgl"].isoformat() if r["tgl"] else None,
+        "transaction_date_text": KTK.tgl(r["tgl"]),  # #7 (12 Des): "12 Des 2026"
         "arah": arah(net), "amount": rp(abs(net)),
         "jumlah_text": tg.rp(abs(net)),
         "arah_text": (("Penyesuaian lebih" if arah(net) == "masuk" else "Penyesuaian kurang") if r.get("jenis") == "adjustment"
