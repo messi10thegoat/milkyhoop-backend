@@ -566,7 +566,9 @@ async def nomor_bukti(conn, tid: str, direction: str, tanggal):
     UPSERT atomik di DB; bulan = tanggal transaksi). Flag mati -> None (pemanggil memakai MT-acak lama)."""
     if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tid, FLAG_NOMOR_BUKTI):
         return None
-    return await conn.fetchval("SELECT get_next_journal_number($1, $2, $3)", tid, "BKM" if direction == "in" else "BKK", tanggal)
+    if direction == "in":                    # awalan LITERAL (pagar test_nomor_jurnal_satu_ruang); BKM/BKK bukan awalan dokumen mana pun
+        return await conn.fetchval("SELECT get_next_journal_number($1, 'BKM', $2)", tid, tanggal)
+    return await conn.fetchval("SELECT get_next_journal_number($1, 'BKK', $2)", tid, tanggal)
 
 
 async def tulis_tx_manual(conn, ctx: dict, ba_id, body, r: dict, lewat_persetujuan: bool = False) -> dict:

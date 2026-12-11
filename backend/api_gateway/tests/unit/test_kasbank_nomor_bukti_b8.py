@@ -17,7 +17,8 @@ class _C:
         if "tenant_features" in sql:
             return self.flag
         if "get_next_journal_number" in sql:
-            return f"{a[1]}-{a[2].strftime('%y%m')}-0001"
+            awalan = "BKM" if "'BKM'" in sql else "BKK"
+            return f"{awalan}-{a[1].strftime('%y%m')}-0001"
         raise AssertionError(sql)
 
 
@@ -25,7 +26,7 @@ def test_flag_nyala_bkm_bkk_ikut_bulan_tanggal_transaksi():
     c = _C(True)
     assert asyncio.run(KT.nomor_bukti(c, "t1", "in", date(2025, 4, 2))) == "BKM-2504-0001"
     assert asyncio.run(KT.nomor_bukti(c, "t1", "out", date(2026, 12, 31))) == "BKK-2612-0001"
-    assert c.q[1] == ("SELECT get_next_journal_number($1, $2, $3)", ("t1", "BKM", date(2025, 4, 2)))
+    assert c.q[1] == ("SELECT get_next_journal_number($1, 'BKM', $2)", ("t1", date(2025, 4, 2)))
 
 
 def test_flag_mati_none_tanpa_memakan_seri():
