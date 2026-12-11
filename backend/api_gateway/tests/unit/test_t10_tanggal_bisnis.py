@@ -156,22 +156,6 @@ async def test_pembalik_banktx_bertanggal_bisnis(jam, monkeypatch, instant, hara
     assert tangkap["transaction_date"] == harap
 
 
-# ─── kasbank_v2: nomor BT-YYMM ikut bulan bisnis ───
-@pytest.mark.parametrize("instant,harap", KASUS)
-@pytest.mark.asyncio
-async def test_nomor_transaksi_kas_ikut_bulan_bisnis(jam, instant, harap):
-    from app.routers import kasbank_v2
-
-    jam(instant)
-
-    class _C:
-        async def fetchval(self, q, *a):
-            return "Asia/Jakarta" if "timezone" in q else None
-
-    nomor = await kasbank_v2.generate_transaction_number(_C(), TENANT)
-    assert nomor.startswith(f"BT-{harap.strftime('%y%m')}-"), nomor
-
-
 # ─── customer_deposits.reverse_deposit_application_core (juga dipanggil void faktur) ───
 @pytest.mark.parametrize("instant,harap", KASUS)
 @pytest.mark.asyncio

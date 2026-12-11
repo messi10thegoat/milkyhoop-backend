@@ -34,7 +34,6 @@ import uuid as uuid_module
 from ..services import idem_buat
 from ..services import kasbank_tulis as KT
 from ..services.bayar_keluar_rencana import Blok
-from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.kasbank_v2 import (
     CreateManualTransactionRequest,
     VoidTransactionRequest,
@@ -79,34 +78,6 @@ def get_user_context(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Sesi tidak valid, silakan masuk lagi.")
 
     return {"tenant_id": tenant_id, "user_id": UUID(user_id) if user_id else None}
-
-
-async def generate_transaction_number(conn, tenant_id: str) -> str:
-    """Generate a unique transaction number: BT-YYMM-NNNN."""
-    from datetime import datetime as dt
-
-    now = await tanggal_dokumen(conn, tenant_id)  # t10-tanggal-bisnis
-    prefix = f"BT-{now.strftime('%y%m')}-"
-
-    last = await conn.fetchval(
-        """
-        SELECT transaction_number FROM bank_transactions
-        WHERE tenant_id = $1 AND transaction_number LIKE $2
-        ORDER BY transaction_number DESC LIMIT 1
-        """,
-        tenant_id,
-        prefix + "%",
-    )
-
-    if last:
-        try:
-            seq = int(last.split("-")[-1]) + 1
-        except (ValueError, IndexError):
-            seq = 1
-    else:
-        seq = 1
-
-    return f"{prefix}{seq:04d}"
 
 
 def _serialize_tx(row) -> dict:
