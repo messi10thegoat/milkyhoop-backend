@@ -443,12 +443,12 @@ async def list_quotes(
 
 
 @router.get("/next-number")
-async def nomor_penawaran_berikut(request: Request):
+async def nomor_penawaran_berikut(request: Request, tanggal: Optional[str] = Query(None, alias="date", max_length=10)):
     """BUG-149: nomor otomatis BERIKUTNYA untuk form (PERKIRAAN: hanya baca, seri tak dimakan; penulis paralel bisa mengambilnya dulu)."""
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
-        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "quote"), "estimated": True}}
+        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "quote", tanggal), "estimated": True}}
 
 
 @router.get("/defaults")
@@ -786,7 +786,7 @@ async def buat_penawaran_inti(conn, ctx: dict, body: CreateQuoteRequest) -> tupl
     """Tulis SATU penawaran draf di transaksi PEMANGGIL (POST /quotes dan Milkybook v2 buat atomik, 1 Nov 2026):
     nomor, hitung, PPN non-PKP, DP, pelanggan milik tenant, ongkir V467, isian surat, baris. -> (quote_id, data respons)."""
     # Generate quote number
-    quote_number = await NOMOR.tetapkan_nomor(conn, ctx["tenant_id"], "quote", getattr(body, "quote_number", None))
+    quote_number = await NOMOR.tetapkan_nomor(conn, ctx["tenant_id"], "quote", getattr(body, "quote_number", None), tanggal=getattr(body, "quote_date", None))
 
     # 3h: kalkulator bersama (sales_doc_calc; HALF_UP 2dp).
     _doc = await _quote_calc(

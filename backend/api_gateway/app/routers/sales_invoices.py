@@ -1183,12 +1183,12 @@ from datetime import date as _date  # noqa: E402  (anotasi query /defaults; modu
 
 
 @router.get("/next-number")
-async def nomor_faktur_berikut(request: Request):
+async def nomor_faktur_berikut(request: Request, tanggal: Optional[str] = Query(None, alias="date", max_length=10)):
     """BUG-149: nomor otomatis BERIKUTNYA untuk form (PERKIRAAN: hanya baca, seri tak dimakan; penulis paralel bisa mengambilnya dulu)."""
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
-        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "sales_invoice"), "estimated": True}}
+        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "sales_invoice", tanggal), "estimated": True}}
 
 
 @router.get("/defaults")
@@ -3505,7 +3505,8 @@ async def create_invoice(request: Request, body: CreateInvoiceRequest, response:
                         return _lama
 
                 # Generate invoice number
-                invoice_number = await NOMOR.tetapkan_nomor(conn, ctx["tenant_id"], "sales_invoice", getattr(body, "invoice_number", None))
+                invoice_number = await NOMOR.tetapkan_nomor(conn, ctx["tenant_id"], "sales_invoice", getattr(body, "invoice_number", None),
+                                                       tanggal=getattr(body, "invoice_date", None))
 
                 # Satu kalkulator bersama (services/sales_doc_calc.py): diskon dokumen
                 # dialokasikan pro-rata ke SEMUA baris, PPN per baris dari DPP sesudah

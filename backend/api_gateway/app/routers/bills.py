@@ -833,12 +833,12 @@ async def health_check():
 # GET BILL DETAIL
 # =============================================================================
 @router.get("/next-number")
-async def pratinjau_nomor_tagihan(request: Request):
+async def pratinjau_nomor_tagihan(request: Request, tanggal: Optional[str] = Query(None, alias="date", max_length=10)):
     """BUG-149: nomor otomatis BERIKUTNYA untuk form (PERKIRAAN: hanya baca, seri tak dimakan; penulis paralel bisa mengambilnya dulu)."""
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
-        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "bill"), "estimated": True}}
+        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "bill", tanggal), "estimated": True}}
 
 
 @router.get("/{bill_id}", response_model=BillDetailResponse)
