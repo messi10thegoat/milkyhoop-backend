@@ -264,6 +264,11 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/vendors/[^/]+/delete/preview$", ["POST"], "supplier", "D"),
     (r"^/api/bank-accounts/[^/]+/delete/preview$", ["POST"], "kas_bank", "D"),  # rek-r2: pratinjau hapus rekening = izin hapus
     (r"^/api/bank-accounts/[^/]+/mutasi-bank/[^/]+/batalkan-catatan(/preview)?$", ["POST"], "kas_bank", "V"),  # BF-1c2: batal catatan Bank Feed = izin void Kas & Bank
+    # BUG-508 draf Uang Masuk/Keluar (flag kasbank_draf_v1; GO MASTER izin 6, 11 Des 2026): salin pola mutasi manual sejenis.
+    (r"^/api/bank-accounts/[^/]+/drafts$", ["GET"], "kas_bank", "R"),
+    (r"^/api/bank-accounts/[^/]+/drafts$", ["POST"], "kas_bank", "C"),          # simpan draf = buat
+    (r"^/api/bank-accounts/[^/]+/drafts/[^/]+/post$", ["POST"], "kas_bank", "P"),  # posting draf = izin posting kas_bank
+    (r"^/api/bank-accounts/[^/]+/drafts/[^/]+$", ["DELETE"], "kas_bank", "D"),  # buang draf = hapus
     (r"^/api/vendors/[^/]+/status/preview$", ["POST"], "supplier", "U"),  # = PATCH /status
     (r"^/api/vendors/[^/]+/rename\-impact$", ["GET"], "supplier", "R"),
     (r"^/api/vendors/[^/]+/mutasi$", ["GET"], "supplier", "R"),  # mutasi hutang (buku besar pembantu, 9 Nov 2026)

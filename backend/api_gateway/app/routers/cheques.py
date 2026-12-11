@@ -43,6 +43,7 @@ from ..utils.tanggal_tenant import tanggal_dokumen
 from typing import Optional, Literal
 from uuid import UUID
 import logging
+import os
 import re
 import asyncpg
 from datetime import date
@@ -70,6 +71,15 @@ from ..services.teks_giro_anggaran import uang_text
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _jalur_lama_pensiun():
+    """Pensiun jalur tulis LAMA giro (log nginx 2-10 Des 2026: 0 pemanggil). ENV GIRO_JALUR_LAMA_PENSIUN=1 -> 410; tak diset = perilaku sekarang.
+    Jalur B1 (/cairkan, /tolak, giro sbg metode bayar penerimaan) TIDAK terpengaruh."""
+    if os.environ.get("GIRO_JALUR_LAMA_PENSIUN") == "1":
+        raise HTTPException(status_code=410, detail={"code": "JALUR_GIRO_LAMA_PENSIUN",
+                            "message": "Jalur giro lama sudah dipensiunkan. Catat penerimaan giro lewat Terima Pembayaran, lalu cairkan/tolak dari halaman Giro."})
+
 
 # Connection pool
 
@@ -793,7 +803,7 @@ async def get_cheque(request: Request, cheque_id: UUID):
 # =============================================================================
 
 
-@router.post("/receive", response_model=ChequeActionResponse, status_code=201)
+@router.post("/receive", dependencies=[Depends(_jalur_lama_pensiun)], response_model=ChequeActionResponse, status_code=201)
 async def receive_cheque(request: Request, body: ReceiveChequeRequest):
     """
     Record a received cheque from customer.
@@ -915,7 +925,7 @@ async def receive_cheque(request: Request, body: ReceiveChequeRequest):
 # =============================================================================
 
 
-@router.post("/issue", response_model=ChequeActionResponse, status_code=201)
+@router.post("/issue", dependencies=[Depends(_jalur_lama_pensiun)], response_model=ChequeActionResponse, status_code=201)
 async def issue_cheque(request: Request, body: IssueChequeRequest):
     """
     Record an issued cheque to vendor.
@@ -1035,7 +1045,7 @@ async def issue_cheque(request: Request, body: IssueChequeRequest):
 # =============================================================================
 
 
-@router.post("/{cheque_id}/deposit", response_model=ChequeActionResponse)
+@router.post("/{cheque_id}/deposit", dependencies=[Depends(_jalur_lama_pensiun)], response_model=ChequeActionResponse)
 async def deposit_cheque(request: Request, cheque_id: UUID, body: DepositChequeRequest):
     """
     Deposit a received cheque to bank.
@@ -1173,7 +1183,7 @@ async def deposit_cheque(request: Request, cheque_id: UUID, body: DepositChequeR
 # =============================================================================
 
 
-@router.post("/{cheque_id}/clear", response_model=ChequeActionResponse)
+@router.post("/{cheque_id}/clear", dependencies=[Depends(_jalur_lama_pensiun)], response_model=ChequeActionResponse)
 async def clear_cheque(request: Request, cheque_id: UUID, body: ClearChequeRequest):
     """Mark a cheque as cleared."""
     try:
@@ -1228,7 +1238,7 @@ async def clear_cheque(request: Request, cheque_id: UUID, body: ClearChequeReque
 # =============================================================================
 
 
-@router.post("/{cheque_id}/bounce", response_model=ChequeActionResponse)
+@router.post("/{cheque_id}/bounce", dependencies=[Depends(_jalur_lama_pensiun)], response_model=ChequeActionResponse)
 async def bounce_cheque(request: Request, cheque_id: UUID, body: BounceChequeRequest):
     """
     Mark a cheque as bounced and reverse entries.
@@ -1407,7 +1417,7 @@ async def bounce_cheque(request: Request, cheque_id: UUID, body: BounceChequeReq
 # =============================================================================
 
 
-@router.post("/{cheque_id}/cancel", response_model=ChequeActionResponse)
+@router.post("/{cheque_id}/cancel", dependencies=[Depends(_jalur_lama_pensiun)], response_model=ChequeActionResponse)
 async def cancel_cheque(request: Request, cheque_id: UUID, body: CancelChequeRequest):
     """
     Cancel a pending cheque.
@@ -1567,7 +1577,7 @@ async def update_cheque(request: Request, cheque_id: UUID, body: UpdateChequeReq
         raise HTTPException(status_code=500, detail="Failed to update cheque")
 
 
-@router.delete("/{cheque_id}", response_model=ChequeResponse)
+@router.delete("/{cheque_id}", dependencies=[Depends(_jalur_lama_pensiun)], response_model=ChequeResponse)
 async def delete_cheque(request: Request, cheque_id: UUID):
     """
     Delete a pending cheque.
