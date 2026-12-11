@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from ..services import laporan_kasbank as LK
+from ..services import laporan_kasbank_rekon as LR
 from ..services.galat_berkode import GalatBerkode
 
 router = APIRouter()
@@ -139,3 +140,25 @@ async def rincian_pembayaran(request: Request, dari: Optional[date] = Query(None
 async def arus_kas_akun(request: Request, dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), bank_account_id: Optional[UUID] = Query(None), jenis: Optional[str] = Query(None)):
     rek, pec, d, s, potong, awal, akhir = await _pecahan(request, dari, sampai, bank_account_id, jenis)
     return LK.arus_kas_akun(pec, sum(awal.values(), 0), sum(akhir.values(), 0), d, s, potong)
+
+
+async def _rekon(request: Request, status: str, bank_account_id, dari, sampai):
+    tid, pool = await _siap(request, dari, sampai)
+    async with pool.acquire() as conn:
+        await LK.wajib_aktif(conn, tid)
+        d, s = LK.periode(dari, sampai, await conn.fetchval(LK.SQL_HARI_INI, tid))
+        rek = await _rekening(conn, tid, bank_account_id, None, True)
+        rows = await conn.fetch(LR.SQL_REKON, tid, rek[0]["coa_id"], d, s, LK.MAKS_BARIS + 1, bank_account_id)
+        potong = len(rows) > LK.MAKS_BARIS
+        gl = await conn.fetchrow(LR.SQL_TOTAL_GL, tid, rek[0]["coa_id"], d, s)
+        return LR.laporan(status, rek[0], rows[:LK.MAKS_BARIS], d, s, potong, gl)
+
+
+@router.get("/kasbank/transaksi-terekonsiliasi")
+async def transaksi_terekonsiliasi(request: Request, bank_account_id: UUID = Query(...), dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None)):
+    return await _rekon(request, "terekonsiliasi", bank_account_id, dari, sampai)
+
+
+@router.get("/kasbank/transaksi-belum-terekonsiliasi")
+async def transaksi_belum_terekonsiliasi(request: Request, bank_account_id: UUID = Query(...), dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None)):
+    return await _rekon(request, "belum", bank_account_id, dari, sampai)
