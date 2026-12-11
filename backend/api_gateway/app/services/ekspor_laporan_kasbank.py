@@ -8,7 +8,7 @@ from .ekspor_laporan_persediaan import A
 
 FLAG = "ekspor_laporan_akuntansi_v1"
 LAPORAN = ("daftar-kas", "histori-bank", "ringkasan-penerimaan", "ringkasan-pembayaran", "rincian-penerimaan", "rincian-pembayaran",
-           "arus-kas-akun", "transaksi-terekonsiliasi", "transaksi-belum-terekonsiliasi")
+           "arus-kas-akun", "transaksi-terekonsiliasi", "transaksi-belum-terekonsiliasi", "rincian-beban", "rekening-koran")
 
 
 def _a(u):
@@ -69,6 +69,27 @@ def tabel_rincian(d: dict) -> tuple:
     return kolom, baris, bawah
 
 
+def tabel_rincian_beban(d: dict) -> tuple:
+    kolom = ["Rekening", "Tanggal", "Nomor", "Uraian", "Akun beban", "Jumlah"]
+    baris = []
+    for k in d["kelompok"]:
+        for b in k["baris"]:
+            baris.append([k["rekening"]["nama"], _tgl(b["tanggal"]), b["nomor"], b["uraian"] or "", "; ".join(f"{x['kode'] or ''} {x['nama']}".strip() for x in b["lawan"]), _a(b["jumlah"])])
+        baris.append([k["rekening"]["nama"], "", "", "Subtotal", "", _a(k["subtotal"])])
+    bawah = [[], ["", "", "", "Total beban", "", _a(d["total"])]] + [["", "", "", "Per akun: %s %s" % (a["kode"] or "", a["nama"]), "", _a(a["jumlah"])] for a in d["per_akun"]]
+    k = d["kontrol"]
+    bawah += [_periode(d)] + _potong(d) + ([["Kontrol: total pembayaran", _a(k["total_pembayaran"])], ["Bukan beban", _a(k["bukan_beban"])], ["Selisih", _a(k["selisih"])]] if k["dihitung"]
+                                         else [["Kontrol buku besar: tidak dihitung (laporan terpotong atau disaring per akun)."]])
+    return kolom, baris, bawah
+
+
+def tabel_rekening_koran(d: dict) -> tuple:
+    kolom = ["Tanggal", "Nomor", "Uraian", "Akun lawan", "Masuk", "Keluar", "Saldo"]
+    baris = [["", "", "Saldo awal", "", "", "", _a(d["saldo_awal"])]] + [[_tgl(b["tanggal"]), b["nomor"], b["uraian"] or b.get("memo") or "", b["lawan_text"], _a(b["masuk"]), _a(b["keluar"]), _a(b["saldo"])] for b in d["baris"]]
+    bawah = [[], ["", "", "Total", "", _a(d["total_masuk"]), _a(d["total_keluar"]), _a(d["saldo_akhir"])], [d["rekening"]["nama"]], _periode(d)] + _potong(d) + _kontrol(d)
+    return kolom, baris, bawah
+
+
 def tabel_arus(d: dict) -> tuple:
     kolom = ["Kode", "Akun", "Masuk", "Keluar", "Bersih"]
     baris = [["", "Saldo awal", "", "", _a(d["saldo_awal"])]] + [[b.get("kode") or "", b["nama"], _a(b["masuk"]), _a(b["keluar"]), _a(b["bersih"])] for b in d["baris"]]
@@ -86,4 +107,4 @@ def tabel_rekon(d: dict) -> tuple:
 
 TABEL = {"daftar-kas": tabel_daftar_kas, "histori-bank": tabel_histori, "ringkasan-penerimaan": tabel_ringkasan, "ringkasan-pembayaran": tabel_ringkasan,
          "rincian-penerimaan": tabel_rincian, "rincian-pembayaran": tabel_rincian, "arus-kas-akun": tabel_arus,
-         "transaksi-terekonsiliasi": tabel_rekon, "transaksi-belum-terekonsiliasi": tabel_rekon}
+         "transaksi-terekonsiliasi": tabel_rekon, "transaksi-belum-terekonsiliasi": tabel_rekon, "rincian-beban": tabel_rincian_beban, "rekening-koran": tabel_rekening_koran}

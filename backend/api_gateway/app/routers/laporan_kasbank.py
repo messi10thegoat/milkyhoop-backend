@@ -99,6 +99,20 @@ async def histori_bank(request: Request, bank_account_id: UUID = Query(...), dar
         return LK.histori(LK.rek_dict(rek[0]), awal, baris, akhir, d, s, potong)
 
 
+@router.get("/kasbank/rekening-koran")
+async def rekening_koran(request: Request, bank_account_id: UUID = Query(...), dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None)):
+    """Butir 5: laporan seragam per rekening (saldo awal, mutasi + saldo berjalan + akun lawan, saldo akhir, kontrol GL). Read-only, flag laporan_kasbank_v1."""
+    tid, pool = await _siap(request, dari, sampai)
+    async with pool.acquire() as conn:
+        await LK.wajib_aktif(conn, tid)
+        d, s = LK.periode(dari, sampai, await conn.fetchval(LK.SQL_HARI_INI, tid))
+        rek = await _rekening(conn, tid, bank_account_id, None, True)
+        awal = (await _saldo(conn, tid, rek, d, sebelum=True)).get(rek[0]["coa_id"], 0)
+        akhir = (await _saldo(conn, tid, rek, s)).get(rek[0]["coa_id"], 0)
+        baris, lawan, potong = await _mutasi(conn, tid, rek, d, s)
+        return LK.rekening_koran(LK.rek_dict(rek[0]), awal, baris, lawan, akhir, d, s, potong)
+
+
 async def _pecahan(request, dari, sampai, bank_account_id, jenis):
     tid, pool = await _siap(request, dari, sampai)
     async with pool.acquire() as conn:
@@ -137,6 +151,14 @@ async def rincian_pembayaran(request: Request, dari: Optional[date] = Query(None
     return LK.rincian("keluar", rek, pec, d, s, potong)
 
 
+@router.get("/kasbank/rincian-beban")
+async def rincian_beban(request: Request, dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), bank_account_id: Optional[UUID] = Query(None),
+                        jenis: Optional[str] = Query(None), akun_kode: Optional[str] = Query(None, max_length=32)):
+    """Butir 3: pembayaran yang akun lawannya bertipe beban; akun_kode menyaring satu akun beban. Read-only, flag laporan_kasbank_v1, izin = /api/reports GET."""
+    rek, pec, d, s, potong, _, _ = await _pecahan(request, dari, sampai, bank_account_id, jenis)
+    return LK.rincian_beban(rek, pec, d, s, potong, akun_kode)
+
+
 @router.get("/kasbank/arus-kas-akun")
 async def arus_kas_akun(request: Request, dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), bank_account_id: Optional[UUID] = Query(None), jenis: Optional[str] = Query(None)):
     rek, pec, d, s, potong, awal, akhir = await _pecahan(request, dari, sampai, bank_account_id, jenis)
@@ -168,7 +190,7 @@ async def transaksi_belum_terekonsiliasi(request: Request, bank_account_id: UUID
 @router.get("/kasbank/export")
 async def ekspor_kasbank(request: Request, laporan: str = Query(...), format: str = Query("xlsx"), bank_account_id: Optional[UUID] = Query(None),
                          dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), per_tanggal: Optional[date] = Query(None),
-                         kelompok: str = Query("akun", pattern="^(akun|bulan)$"), jenis: Optional[str] = Query(None)):
+                         kelompok: str = Query("akun", pattern="^(akun|bulan)$"), jenis: Optional[str] = Query(None), akun_kode: Optional[str] = Query(None, max_length=32)):
     """KB-6: ekspor xlsx/csv SATU laporan K&B; loader = rute JSON-nya (berkas == layar). Flag laporan_kasbank_v1 + ekspor_laporan_akuntansi_v1. Izin = /api/reports/*/export (reports·E)."""
     from fastapi.responses import Response
     from ..services import ekspor_laporan_kasbank as EK
@@ -184,6 +206,12 @@ async def ekspor_kasbank(request: Request, laporan: str = Query(...), format: st
             raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Ekspor laporan belum diaktifkan untuk usaha ini.")
     if laporan == "daftar-kas":
         d = await daftar_kas(request, per_tanggal=per_tanggal, jenis=jenis, termasuk_nonaktif=False)
+    elif laporan == "rincian-beban":
+        d = await rincian_beban(request, dari=dari, sampai=sampai, bank_account_id=bank_account_id, jenis=jenis, akun_kode=akun_kode)
+    elif laporan == "rekening-koran":
+        if not bank_account_id:
+            raise GalatBerkode(422, "DATA_TIDAK_SAH", "bank_account_id wajib untuk laporan ini.", field="bank_account_id")
+        d = await rekening_koran(request, bank_account_id=bank_account_id, dari=dari, sampai=sampai)
     elif laporan == "histori-bank" or laporan.startswith("transaksi-"):
         if not bank_account_id:
             raise GalatBerkode(422, "DATA_TIDAK_SAH", "bank_account_id wajib untuk laporan ini.", field="bank_account_id")
