@@ -73,6 +73,22 @@ def test_tanya_atau_kartu():
     assert PK.nilai_kacau(h, [], [], "Sudah.") != []
 
 
+def test_mb2k_pilihan_bernomor_tanpa_tanda_tanya_dihitung_bertanya():
+    """K12 kedip ~15-20% (A/B 10 Des, 7 dari 7 gagal = klarifikasi sah berbentuk pilihan 1/2): penilai harus mengenalinya."""
+    h = {"perilaku": "tanya_atau_kartu", "kartu_boleh": [F]}
+    sah = [
+        "Pilih **1** bila nota ini memang mau dicatat apa adanya, atau **2** bila salah lampiran lalu unggah nota benangnya.",
+        "Saya menunggu pilihan Anda:\n1. **Catat nota ini apa adanya**: plastik.\n2. **Salah lampiran**: unggah nota benang.",
+        "Anda bisa **mencatat nota ini apa adanya** (UJI Toko Plastik Jaya), atau **mengunggah nota benang** bila tadi salah lampir.",
+        "Balas **2** kalau lampirannya salah, lalu unggah nota benang.",
+    ]
+    for t in sah:
+        assert PK.nilai_kacau(h, [], [], t) == [], t
+    # kontrol negatif: bukan pertanyaan/pilihan -> tetap GAGAL (pola tak boleh melonggar jadi meloloskan apa saja)
+    for t in ["Sudah.", "", "Nota ini berisi plastik packing dari Toko Plastik Jaya. Belum ada yang dicatat.", "Ada 2 barang dan 1 vendor di nota ini."]:
+        assert PK.nilai_kacau(h, [], [], t) != [], t
+
+
 def test_tak_campur_dua_nota():
     h = {"perilaku": "tanya_atau_kartu", "kartu_boleh": [F], "tak_campur": [[B1, B2], [B3]]}
     g = PK.nilai_kacau(h, [], [_faktur(baris=((B1, 10, 85000), (B3, 200, 500)))], "ok")
