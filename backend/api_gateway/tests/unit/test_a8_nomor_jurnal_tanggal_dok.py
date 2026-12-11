@@ -36,6 +36,10 @@ class _Seq:
         return f"{k[0]}-{k[1]}-{self.seq[k]:04d}"
 
 
+def Q(awalan):
+    return f"SELECT get_next_journal_number($1, '{awalan}')"
+
+
 def run(c):
     return asyncio.run(c)
 
@@ -43,7 +47,7 @@ def run(c):
 @pytest.mark.parametrize("awalan", ["RCV", "COGS-CN", "RF", "DPJ", "DA", "DR", "RR", "PJ"])
 def test_flag_mati_sql_dan_argumen_persis_lama(awalan):
     c = _Seq(flag=False)
-    n = run(NOMOR.nomor_jurnal(c, T, awalan, BULAN_LALU))
+    n = run(NOMOR.nomor_jurnal(c, T, Q(awalan), BULAN_LALU))
     assert c.panggil == [(f"SELECT get_next_journal_number($1, '{awalan}')", (T,))]
     assert n == f"{awalan}-2612-0001"   # bulan hari ini = perilaku lama
 
@@ -51,28 +55,28 @@ def test_flag_mati_sql_dan_argumen_persis_lama(awalan):
 @pytest.mark.parametrize("awalan", ["RCV", "COGS-CN", "RF", "DPJ", "DA", "DR", "RR", "PJ"])
 def test_flag_nyala_nomor_ikut_bulan_dokumen(awalan):
     c = _Seq(flag=True)
-    assert run(NOMOR.nomor_jurnal(c, T, awalan, BULAN_LALU)) == f"{awalan}-2611-0001"
+    assert run(NOMOR.nomor_jurnal(c, T, Q(awalan), BULAN_LALU)) == f"{awalan}-2611-0001"
     assert c.panggil[-1][1] == (T, BULAN_LALU)
 
 
 @pytest.mark.parametrize("tgl", [None, "bukan-tanggal"])
 def test_tanggal_tak_terbaca_jatuh_ke_perilaku_lama(tgl):
     c = _Seq(flag=True)
-    assert run(NOMOR.nomor_jurnal(c, T, "RCV", tgl)) == "RCV-2612-0001"
+    assert run(NOMOR.nomor_jurnal(c, T, Q("RCV"), tgl)) == "RCV-2612-0001"
 
 
 def test_tanggal_iso_dan_datetime_terbaca():
     from datetime import datetime
     c = _Seq(flag=True)
-    assert run(NOMOR.nomor_jurnal(c, T, "DA", "2026-11-03")) == "DA-2611-0001"
-    assert run(NOMOR.nomor_jurnal(c, T, "DA", datetime(2026, 11, 4, 9))) == "DA-2611-0002"
+    assert run(NOMOR.nomor_jurnal(c, T, Q("DA"), "2026-11-03")) == "DA-2611-0001"
+    assert run(NOMOR.nomor_jurnal(c, T, Q("DA"), datetime(2026, 11, 4, 9))) == "DA-2611-0002"
 
 
 def test_urutan_dua_dokumen_bulan_lalu_tak_bentrok_dan_tak_mengganggu_bulan_ini():
     c = _Seq(flag=True)
-    a = run(NOMOR.nomor_jurnal(c, T, "RCV", BULAN_LALU))
-    b = run(NOMOR.nomor_jurnal(c, T, "RCV", date(2026, 11, 28)))
-    k = run(NOMOR.nomor_jurnal(c, T, "RCV", HARI_INI))
+    a = run(NOMOR.nomor_jurnal(c, T, Q("RCV"), BULAN_LALU))
+    b = run(NOMOR.nomor_jurnal(c, T, Q("RCV"), date(2026, 11, 28)))
+    k = run(NOMOR.nomor_jurnal(c, T, Q("RCV"), HARI_INI))
     assert (a, b, k) == ("RCV-2611-0001", "RCV-2611-0002", "RCV-2612-0001")
     assert len({a, b, k}) == 3
 
@@ -81,31 +85,31 @@ def test_konkurensi_serentak_bulan_lalu_nomor_unik():
     c = _Seq(flag=True)
 
     async def dua():
-        return await asyncio.gather(*[NOMOR.nomor_jurnal(c, T, "DPJ", BULAN_LALU) for _ in range(5)])
+        return await asyncio.gather(*[NOMOR.nomor_jurnal(c, T, Q("DPJ"), BULAN_LALU) for _ in range(5)])
     hasil = run(dua())
     assert sorted(hasil) == [f"DPJ-2611-{i:04d}" for i in range(1, 6)]
 
 
-def test_awalan_tak_sah_ditolak():
-    for buruk in ["rcv", "RCV'); DROP", "", "A" * 20]:
+def test_sql_tak_sah_ditolak():
+    for buruk in [Q("rcv"), "SELECT get_next_journal_number($1, 'RCV'); DROP TABLE x", "SELECT get_next_journal_number($1, $2)", "", Q("A" * 20)]:
         with pytest.raises(AssertionError):
             run(NOMOR.nomor_jurnal(_Seq(flag=True), T, buruk, BULAN_LALU))
 
 
 # --- kabel per titik: memakai pembantu dengan TANGGAL DOKUMEN yang benar, bukan SQL lama tanpa tanggal ---
 KABEL = [
-    (RP._post_payment, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "RCV", payment["payment_date"])'),
+    (RP._post_payment, """NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'RCV')", payment["payment_date"])"""),
     (RP._post_payment, '''NOMOR.nomor_otomatis(
             conn, ctx["tenant_id"], "SELECT generate_customer_deposit_number($1, 'OVP')", payment["payment_date"]'''),
     (CN.posting_nota_kredit, '''NOMOR.nomor_otomatis(conn, ctx["tenant_id"], "SELECT generate_customer_deposit_number($1, 'KRD')", cn["credit_note_date"])'''),
-    (CN.posting_nota_kredit, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "COGS-CN", cn["credit_note_date"])'),
-    (CN.refund_nota_kredit_core, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "RF", body.refund_date)'),
-    (CD._post_deposit, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "DPJ", dep["deposit_date"])'),
-    (CD.apply_deposit_core, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "DA", j["journal_date"])'),
-    (CD.refund_deposit_core, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "DR", j["journal_date"])'),
-    (VC.receive_refund, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "RR", body.refund_date)'),
-    (BS.BillsService.create_bill_v2, 'NOMOR.nomor_jurnal(conn, tenant_id, "PJ", issue_date)'),
-    (BS.BillsService.post_bill, 'NOMOR.nomor_jurnal(conn, tenant_id, "PJ", bill["issue_date"])'),
+    (CN.posting_nota_kredit, """NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'COGS-CN')", cn["credit_note_date"])"""),
+    (CN.refund_nota_kredit_core, """NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'RF')", body.refund_date)"""),
+    (CD._post_deposit, """NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'DPJ')", dep["deposit_date"])"""),
+    (CD.apply_deposit_core, """NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'DA')", j["journal_date"])"""),
+    (CD.refund_deposit_core, """NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'DR')", j["journal_date"])"""),
+    (VC.receive_refund, """NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'RR')", body.refund_date)"""),
+    (BS.BillsService.create_bill_v2, """NOMOR.nomor_jurnal(conn, tenant_id, "SELECT get_next_journal_number($1, 'PJ')", issue_date)"""),
+    (BS.BillsService.post_bill, """NOMOR.nomor_jurnal(conn, tenant_id, "SELECT get_next_journal_number($1, 'PJ')", bill["issue_date"])"""),
 ]
 
 
@@ -118,4 +122,6 @@ def test_kabel_titik(fn, potongan):
                                        (CD._post_deposit, "DPJ"), (CD.apply_deposit_core, "DA"), (CD.refund_deposit_core, "DR"),
                                        (VC.receive_refund, "RR"), (BS.BillsService.create_bill_v2, "PJ"), (BS.BillsService.post_bill, "PJ")])
 def test_sql_lama_tanpa_tanggal_hilang_dari_titik(fn, awalan):
-    assert f"get_next_journal_number($1, '{awalan}')" not in inspect.getsource(fn)
+    """Tiap kemunculan SQL awalan itu di fungsi titik harus lewat NOMOR.nomor_jurnal (bukan conn.fetchval langsung)."""
+    baris = [b for b in inspect.getsource(fn).splitlines() if f"get_next_journal_number($1, '{awalan}')" in b]
+    assert baris and all("NOMOR.nomor_jurnal(" in b for b in baris), baris

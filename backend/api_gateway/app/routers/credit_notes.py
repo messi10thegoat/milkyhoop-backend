@@ -2284,7 +2284,7 @@ async def posting_nota_kredit(conn, ctx: dict, credit_note_id: UUID) -> dict:
     if companion_total_cost > 0 and inv_restock_results:
         companion_journal_id = uuid_module.uuid4()
         companion_number = (
-            await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "COGS-CN", cn["credit_note_date"])  # A8 lanjutan
+            await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'COGS-CN')", cn["credit_note_date"])  # A8 lanjutan
             or f"COGS-CN-{cn['credit_note_number']}"
         )
 
@@ -2822,7 +2822,7 @@ async def refund_nota_kredit_core(conn, ctx: dict, credit_note_id: UUID, body) -
 
     # Create refund journal
     journal_number = (
-        await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "RF", body.refund_date)  # A8 lanjutan
+        await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'RF')", body.refund_date)  # A8 lanjutan
         or f"RF-{cn['credit_note_number']}"
     )
 

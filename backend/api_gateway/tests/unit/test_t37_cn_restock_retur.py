@@ -58,6 +58,8 @@ class DB:
 
     async def fetchval(self, sql, *a):
         s = " ".join(sql.split())
+        if "FROM tenant_features" in s:
+            return False   # flag (mis. penomoran_tanggal_dokumen_v1) MATI = perilaku lama
         if "get_next_journal_number" in s:
             return "JN-UJI"
         if s == "SELECT 1 FROM journal_entries WHERE tenant_id = $1 AND journal_number = $2":

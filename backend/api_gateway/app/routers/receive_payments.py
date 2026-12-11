@@ -2397,7 +2397,7 @@ async def _post_payment(conn, ctx: dict, payment_id: UUID) -> dict:
     journal_id = uuid_module.uuid4()
     trace_id = uuid_module.uuid4()
 
-    journal_number = await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "RCV", payment["payment_date"])  # A8 lanjutan
+    journal_number = await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'RCV')", payment["payment_date"])  # A8 lanjutan
 
     if not journal_number:
         journal_number = f"JRN-{payment['payment_number']}"

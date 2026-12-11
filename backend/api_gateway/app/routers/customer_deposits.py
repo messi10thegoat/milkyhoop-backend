@@ -1739,7 +1739,7 @@ async def _post_deposit(conn, ctx: dict, deposit_id: UUID) -> dict:
         "SELECT 1 FROM journal_entries WHERE tenant_id = $1 AND journal_number = $2",
         ctx["tenant_id"], journal_number,
     ):
-        journal_number = await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "DPJ", dep["deposit_date"]) or f"DPJ-{dep['deposit_number']}"
+        journal_number = await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'DPJ')", dep["deposit_date"]) or f"DPJ-{dep['deposit_number']}"
 
     await conn.execute(
         """
@@ -1941,7 +1941,7 @@ async def apply_deposit_core(conn, ctx, deposit_id, body):
         trace_id = uuid_module.uuid4()
 
         journal_number = (
-            await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "DA", j["journal_date"])  # A8 lanjutan
+            await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'DA')", j["journal_date"])  # A8 lanjutan
             or f"DA-{dep['deposit_number']}"
         )
 
@@ -2300,7 +2300,7 @@ async def refund_deposit_core(conn, ctx: dict, deposit_id, body):
     trace_id = uuid_module.uuid4()
 
     journal_number = (
-        await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "DR", j["journal_date"])  # A8 lanjutan
+        await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "SELECT get_next_journal_number($1, 'DR')", j["journal_date"])  # A8 lanjutan
         or f"DR-{dep['deposit_number']}"
     )
 

@@ -115,17 +115,18 @@ async def nomor_otomatis(conn, tenant_id: str, sql: str, tanggal=None):
     return await conn.fetchval(dengan_tanggal(sql), tenant_id, tgl) if tgl is not None else await conn.fetchval(sql, tenant_id)
 
 
-_AWALAN_JURNAL = re.compile(r"^[A-Z][A-Z-]{0,15}$")
+_SQL_JURNAL = re.compile(r"^SELECT get_next_journal_number\(\$1, '[A-Z][A-Z-]{0,15}'\)$")
 
 
-async def nomor_jurnal(conn, tenant_id: str, awalan: str, tanggal=None):
-    """A8 lanjutan (11 Des): nomor JURNAL get_next_journal_number ikut tanggal dokumen bila flag penomoran_tanggal_dokumen_v1 NYALA.
-    Flag MATI / tanggal tak terbaca -> SQL PERSIS lama (awalan literal, tanpa tanggal = tanggal bisnis hari ini). Fungsi DB V302 sudah punya p_date (0 migrasi)."""
-    assert _AWALAN_JURNAL.match(awalan), awalan
+async def nomor_jurnal(conn, tenant_id: str, sql: str, tanggal=None):
+    """A8 lanjutan (11 Des): nomor JURNAL ikut tanggal dokumen bila flag penomoran_tanggal_dokumen_v1 NYALA.
+    `sql` = teks LITERAL di titik pemanggil (awalan tetap terlihat oleh penjaga test_nomor_jurnal_satu_ruang).
+    Flag MATI / tanggal tak terbaca -> SQL PERSIS itu (tanpa tanggal = tanggal bisnis hari ini). Fungsi DB V302 sudah punya p_date (0 migrasi)."""
+    assert _SQL_JURNAL.match(sql), sql
     tgl = await tanggal_nomor(conn, tenant_id, tanggal)
     if tgl is None:
-        return await conn.fetchval(f"SELECT get_next_journal_number($1, '{awalan}')", tenant_id)
-    return await conn.fetchval(f"SELECT get_next_journal_number($1, '{awalan}', $2::date)", tenant_id, tgl)
+        return await conn.fetchval(sql, tenant_id)
+    return await conn.fetchval(sql[:-1] + ", $2::date)", tenant_id, tgl)
 
 
 async def tetapkan_nomor(conn, tenant_id: str, jenis: str, manual, generator: Optional[str] = None, tanggal=None) -> str:

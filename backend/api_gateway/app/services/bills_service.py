@@ -2814,7 +2814,7 @@ class BillsService:
 
                     # Generate journal number
                     journal_number_v2 = (
-                        await NOMOR.nomor_jurnal(conn, tenant_id, "PJ", issue_date)  # A8 lanjutan
+                        await NOMOR.nomor_jurnal(conn, tenant_id, "SELECT get_next_journal_number($1, 'PJ')", issue_date)  # A8 lanjutan
                         or f"PJ-{issue_date.strftime('%y%m')}-AUTO"
                     )
 
@@ -3310,7 +3310,7 @@ class BillsService:
 
                 # 4. Generate journal number
                 journal_number = (
-                    await NOMOR.nomor_jurnal(conn, tenant_id, "PJ", bill["issue_date"])  # A8 lanjutan
+                    await NOMOR.nomor_jurnal(conn, tenant_id, "SELECT get_next_journal_number($1, 'PJ')", bill["issue_date"])  # A8 lanjutan
                     or f"PJ-{bill['issue_date'].strftime('%y%m')}-AUTO"
                 )
 
