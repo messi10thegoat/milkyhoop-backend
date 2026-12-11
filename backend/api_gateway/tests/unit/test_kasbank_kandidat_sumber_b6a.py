@@ -93,7 +93,7 @@ def test_isi_sisa_teks_jatuh_tempo_dan_aksi(monkeypatch):
     out = _jalan(monkeypatch, True, _Conn(rows=rows), vendor_id=str(V))["data"]
     a, b = out["kandidat"]
     assert (a["sisa"], a["sisa_text"], a["telat"], a["jatuh_tempo_text"], a["aksi"]) == (1000000, "1.000.000", True, "1 Des 2026, lewat tempo", "bayar_tagihan")
-    assert b["jatuh_tempo"] == "2026-12-05" and b["telat"] is False          # tanpa due_date -> tanggal tagihan (jatuh tempo efektif)
+    assert b["jatuh_tempo"] == "2026-12-05" and b["telat"] is True           # tanpa due_date -> tanggal tagihan (jatuh tempo efektif), sudah lewat per 11 Des
     assert (out["total_sisa"], out["jumlah"], out["terpotong"], out["vendor_id"]) == (1250000, 2, False, str(V))
 
 
