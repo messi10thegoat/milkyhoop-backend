@@ -257,7 +257,7 @@ class ImportError(BaseModel):
     value: Optional[str] = None
     error: str
     # Alasan bertipe, supaya pemanggil bisa mengelompokkan tanpa mem-parse teks bebas.
-    # Nilai: "unparseable_date" | "unparseable_amount" | "row_exception"
+    # Nilai: "unparseable_date" | "unparseable_amount" | "row_exception" | "short_row"
     reason: Optional[str] = None
 
 

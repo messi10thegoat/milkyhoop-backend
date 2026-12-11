@@ -22,6 +22,13 @@ JOIN employees e ON e.id = x.employee_id
 WHERE r.tenant_id = $1 AND r.status = 'posted' AND r.id <> $2 AND r.period_start <= $4 AND r.period_end >= $3
   AND r.run_type = 'regular' AND (SELECT run_type FROM payroll_runs WHERE id = $2) = 'regular'
 ORDER BY r.period_start, r.payroll_number LIMIT 1"""
+SQL_DUPLIKAT = """SELECT r.payroll_number, r.status, e.name
+FROM payroll_runs r
+JOIN payroll_run_employees x ON x.payroll_id = r.id AND x.tenant_id = r.tenant_id
+JOIN employees e ON e.id = x.employee_id
+WHERE r.tenant_id = $1 AND r.period_start = $2 AND r.period_end = $3 AND r.run_type = 'regular'
+  AND r.status <> 'voided' AND x.employee_id = ANY($4::uuid[])
+ORDER BY r.created_at, r.payroll_number LIMIT 1"""
 SQL_NOMOR_ADA = "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND payroll_number = $2)"
 
 
@@ -63,3 +70,17 @@ async def nomor_run(conn, tid: str, tahun: int, bulan: int, hitung: int) -> str:
     while await conn.fetchval(SQL_NOMOR_ADA, tid, f"PAY-{tahun}-{bulan:02d}-{n:03d}"):
         n += 1
     return f"PAY-{tahun}-{bulan:02d}-{n:03d}"
+
+
+async def tolak_bila_duplikat_buat(conn, tid: str, body) -> None:
+    """B1 (10 Des 2026, GO pemilik): BUAT run (juga Salin) menolak bila karyawan yang sama sudah ada di run reguler lain (bukan void) dengan periode PERSIS sama --
+    klik ganda tanpa X-Idempotency-Key tak lagi melahirkan dua draf. Kunci penasihat per (tenant, periode) menserialkan dua permintaan serentak.
+    HANYA dipanggil bila flag gaji_pagar_periode_v1 nyala; hanya MENOLAK (tak mengubah angka/jurnal). Run THR/bonus tak diperiksa."""
+    if getattr(body, "run_type", "regular") != "regular" or not body.employee_ids:
+        return
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"PAYROLL_BUAT:{tid}:{body.period_start}:{body.period_end}")
+    r = await conn.fetchrow(SQL_DUPLIKAT, tid, body.period_start, body.period_end, [str(e) for e in body.employee_ids])
+    if r:
+        raise GalatBerkode(409, "RUN_GAJI_SUDAH_ADA", (
+            f"Payroll {r['payroll_number']} untuk periode {body.period_start} - {body.period_end} sudah memuat karyawan {r['name']}. "
+            "Buka payroll itu, atau batalkan (void) dulu bila memang mau dibuat ulang."))

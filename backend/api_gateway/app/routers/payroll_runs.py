@@ -150,7 +150,7 @@ async def list_payroll_runs(
         idx = 2
         if role_code not in ("OWNER", "ADMIN"):
             if not accessible_ids:
-                return {"success": True, "data": [], "total": 0, "page": page}
+                return {"success": True, "data": [], "total": 0, "page": page, "summary": {"label": "Total gaji bersih", "total_net_salary": "0"}}
             conditions.append(
                 f"EXISTS (SELECT 1 FROM payroll_slip_lines psl JOIN employees e ON e.id = psl.employee_id WHERE psl.payroll_id = payroll_runs.id AND e.pay_group_id = ANY(${idx}::uuid[]))"
             )
@@ -168,6 +168,11 @@ async def list_payroll_runs(
         total = await conn.fetchval(
             f"SELECT COUNT(*) FROM payroll_runs WHERE {where}", *params
         )
+        # Σ "Total gaji bersih" (angka DOKUMEN, bukan saldo): filter daftar yang sama (status/tahun/pay-group), SEMUA halaman;
+        # run BATAL ('voided') tak ikut, DRAF ikut. Decimal -> string (jsonable_encoder mengubah Decimal jadi float).
+        jumlah_bersih = await conn.fetchval(
+            f"SELECT COALESCE(SUM(total_net_salary), 0) FROM payroll_runs WHERE {where} AND status <> 'voided'", *params
+        )
         offset = (page - 1) * page_size
         rows = await conn.fetch(
             f"""SELECT id, payroll_number, period_start, period_end, payment_date,
@@ -184,6 +189,7 @@ async def list_payroll_runs(
             "data": [{**dict(r), **sb[str(r["id"])]} for r in rows],
             "total": total,
             "page": page,
+            "summary": {"label": "Total gaji bersih", "total_net_salary": str(Decimal(jumlah_bersih))},
         }
 
 
@@ -196,6 +202,9 @@ async def _tulis_run_draf(conn, ctx, body):
         from ..services import payroll_thr as THR
         if (await conn.fetchval(THR.SQL_FLAG, ctx["tenant_id"], THR.FLAG)) is not True:
             raise HTTPException(403, detail={"code": "THR_NONAKTIF", "message": "Penggajian THR/bonus belum diaktifkan untuk usaha ini."})
+    from ..services import payroll_pagar_periode as _B1  # B1: satu run per periode per karyawan (flag gaji_pagar_periode_v1)
+    if await _B1.aktif(conn, ctx["tenant_id"]):
+        await _B1.tolak_bila_duplikat_buat(conn, ctx["tenant_id"], body)
     # Generate payroll number
     year = body.period_start.year
     month = body.period_start.month

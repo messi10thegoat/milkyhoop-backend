@@ -39,6 +39,7 @@ from ..services import kasbank_ringkas as KR
 from ..services import kasbank_riwayat as KRW
 from ..services import kasbank_tulis as KT
 from ..services import kasbank_rekening as KR2
+from ..services import kasbank_tautkan_akun as TK
 from ..services import idem_buat
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..schemas.bank_accounts import (
@@ -479,6 +480,10 @@ async def create_bank_account(request: Request, body: CreateBankAccountRequest, 
                     f"BANK_CREATE:{ctx['tenant_id']}:{body.account_name}",
                 )
 
+                _tautan = bool(body.coa_id) and await TK.aktif(conn, ctx["tenant_id"])  # B0c (flag gelap): tautkan akun yang sudah ada
+                if _tautan:  # Law 13: dua tautan bersamaan ke akun yang sama = satu lolos, satunya 400 bersih
+                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", TK.kunci_kunci(ctx["tenant_id"], body.coa_id))
+
                 _r = await KR2.rencana_buat_rekening(conn, ctx["tenant_id"], body, pratinjau=False)
                 coa = _r["coa"]
                 coa_id = coa["id"] or await KR2.tulis_coa(conn, ctx["tenant_id"], coa)
@@ -525,6 +530,9 @@ async def create_bank_account(request: Request, body: CreateBankAccountRequest, 
                     ctx["user_id"],
                     (body.account_holder_name or "").strip() or None,   # V329
                 )
+
+                if _tautan and not coa.get("baru"):
+                    await TK.catat_tautan(conn, ctx["tenant_id"], ctx["user_id"], bank_account_id, coa, body.account_name)
 
                 journal_id = None
 

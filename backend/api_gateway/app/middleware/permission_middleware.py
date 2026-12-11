@@ -342,6 +342,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank-recurring(/[^/]+)?$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank-recurring/due$", ["GET"], "kas_bank", "R"),
     (r"^/api/bank-recurring$", ["POST"], "kas_bank", "C"),
+    (r"^/api/bank-recurring/preview$", ["POST"], "kas_bank", "C"),  # B0d: pratinjau buat templat = izin buat (salinan rute buat)
     (r"^/api/bank-recurring/[^/]+/generate$", ["POST"], "kas_bank", "C"),
     (r"^/api/bank-recurring/[^/]+/(pause|resume|skip|stop)$", ["POST"], "kas_bank", "U"),
     (r"^/api/bank-recurring/[^/]+$", ["PATCH"], "kas_bank", "U"),

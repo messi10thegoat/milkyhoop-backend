@@ -145,6 +145,67 @@ def frekuensi_text(frekuensi: str, interval: int) -> str:
     return f"Setiap {u}" if int(interval) == 1 else f"Setiap {int(interval)} {u}"
 
 
+def teks_jadwal(frekuensi: str, interval: int, mulai, akhir) -> dict:
+    """B0d: teks jadwal DARI SERVER (satu sumber untuk daftar, respons buat, dan pratinjau). mulai/akhir = date atau teks ISO; akhir None = tanpa batas."""
+    from .teks_galat import tanggal_pendek
+    return {"jadwal_text": frekuensi_text(frekuensi, interval), "mulai_text": tanggal_pendek(mulai),
+            "berakhir_text": tanggal_pendek(akhir) if akhir else None}
+
+
+def kemunculan_berikut_text(mulai: date, frekuensi: str, interval: int, akhir):
+    """Kemunculan SESUDAH yang pertama (n=1); None bila jadwal berakhir lebih dulu atau frekuensi tak sah."""
+    from .teks_galat import tanggal_pendek
+    try:
+        d = tanggal_ke(mulai, frekuensi, interval, 1)
+    except GalatBerkode:
+        return None
+    return None if akhir is not None and d > akhir else tanggal_pendek(d)
+
+
+MEDAN_BLOK = {"BERULANG_FREKUENSI_TIDAK_SAH": "frequency", "BERULANG_JADWAL_TIDAK_SAH": "end_date", "BERULANG_TEMPLAT_TIDAK_SAH": "payload"}
+KEADAAN = frozenset({"KAS_MINUS", "SALDO_TIDAK_CUKUP", "REKON_TERKUNCI", "PERIODE_TERKUNCI", "PERIODE_TERTUTUP"})
+
+
+def _blok(e: GalatBerkode) -> dict:
+    return {"code": e.code, "message": e.detail, "field": MEDAN_BLOK.get(e.code)}
+
+
+async def pratinjau(conn, tid: str, body, payload: dict, model, KT) -> dict:
+    """B0d POST /api/bank-recurring/preview (READ ONLY; pemanggil membuka transaksi readonly): penentu SAMA dengan POST buat (periksa_jadwal + badan +
+    KT.rencana_tx_manual). Blok = jadwal/frekuensi/templat tak sah SEBELUM simpan (struktural, sama dengan yang menolak POST buat); blok KEADAAN
+    (saldo, periode, kunci rekon) = peringatan 'pada kemunculan pertama', sebab POST buat tak menolaknya. Jurnal/saldo = kemunculan PERTAMA (start_date)."""
+    from .teks_giro_anggaran import uang_text
+    teks = teks_jadwal(body.frequency, body.interval_count, body.start_date, body.end_date)
+    out = {"ok": True, "blocks": [], "jurnal": [], "saldo": [], "peringatan": [], "kalimat": None, **teks,
+           "kemunculan_berikut_text": kemunculan_berikut_text(body.start_date, body.frequency, body.interval_count, body.end_date), "payload": payload}
+    try:
+        periksa_jadwal(body.frequency, body.interval_count, body.start_date, body.end_date)
+    except GalatBerkode as e:
+        out["blocks"].append(_blok(e))
+    try:
+        b = badan(payload, body.start_date, model)
+    except Exception as e:  # ValidationError pydantic: kalimat sama dengan periksa_templat
+        out["blocks"].append(_blok(galat("BERULANG_TEMPLAT_TIDAK_SAH", 422, rinci=str(e)[:300])))
+        b = None
+    if b is not None:
+        r = await KT.rencana_tx_manual(conn, tid, body.bank_account_id, b, True)
+        tgl = teks["mulai_text"]
+        struktural = [x for x in r["blocks"] if x["code"] not in KEADAAN and not x["code"].startswith("PERIODE")]
+        if struktural:
+            out["blocks"].append(_blok(galat("BERULANG_TEMPLAT_TIDAK_SAH", 422, rinci="; ".join(f'{x["code"]}: {x["message"]}' for x in struktural)[:300])))
+        keadaan = [{"code": x["code"], "message": f"Pada kemunculan pertama ({tgl}): {x['message']}"} for x in r["blocks"] if x not in struktural]
+        r2 = {**r, "blocks": [], "peringatan": list(r.get("peringatan") or []) + keadaan}
+        k = await KT.keluaran(conn, tid, r2, payload)
+        out.update({"jurnal": k["jurnal"], "saldo": k["saldo"], "peringatan": k["peringatan"]})
+        if not out["blocks"] and r.get("akun"):
+            arah = "Uang Masuk" if b.direction == "in" else "Uang Keluar"
+            akhir = f", berakhir {teks['berakhir_text']}" if teks["berakhir_text"] else ""
+            out["kalimat"] = (f"{r['akun']['account_name']}: {arah} Rp {uang_text(r.get('jumlah', b.amount))}, {teks['jadwal_text'].lower()} "
+                              f"mulai {teks['mulai_text']}{akhir}.")
+    out["ok"] = not out["blocks"]
+    return out
+
+
 def id_akun(payload: dict) -> list:
     """Semua id akun lawan di payload (jalur tunggal contra_account_id atau tiap baris)."""
     ids = [b.get("account_id") for b in (payload.get("baris") or [])] or [payload.get("contra_account_id")]
@@ -230,6 +291,7 @@ async def perkaya(conn, tid: str, baris: list) -> list:
         amt = jumlah_payload(b["payload"], pajak)
         out.append({**b, "bank_account_name": bank.get(b["bank_account_id"]), "contra_account_name": nama_lawan_text(b["payload"], akun), "amount": amt,
                     "amount_text": uang_text(amt), "frekuensi_text": frekuensi_text(b["frequency"], b["interval_count"]),
+                    **(teks_jadwal(b["frequency"], b["interval_count"], b["start_date"], b.get("end_date")) if b.get("start_date") else {}),  # B0d: jadwal_text/mulai_text/berakhir_text
                     "next_date_text": tanggal_pendek(b["next_date"]) if b.get("next_date") else None,
                     "status_text": status_text(b), "aksi_tersedia": aksi_tersedia(b)})
     return out

@@ -7,6 +7,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from ..services import laporan_kasbank as LK
+from ..services import laporan_kasbank_rekon as LR
+from ..services import laporan_kasbank_giro as LG
 from ..services.galat_berkode import GalatBerkode
 
 router = APIRouter()
@@ -139,3 +141,81 @@ async def rincian_pembayaran(request: Request, dari: Optional[date] = Query(None
 async def arus_kas_akun(request: Request, dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), bank_account_id: Optional[UUID] = Query(None), jenis: Optional[str] = Query(None)):
     rek, pec, d, s, potong, awal, akhir = await _pecahan(request, dari, sampai, bank_account_id, jenis)
     return LK.arus_kas_akun(pec, sum(awal.values(), 0), sum(akhir.values(), 0), d, s, potong)
+
+
+async def _rekon(request: Request, status: str, bank_account_id, dari, sampai):
+    tid, pool = await _siap(request, dari, sampai)
+    async with pool.acquire() as conn:
+        await LK.wajib_aktif(conn, tid)
+        d, s = LK.periode(dari, sampai, await conn.fetchval(LK.SQL_HARI_INI, tid))
+        rek = await _rekening(conn, tid, bank_account_id, None, True)
+        rows = await conn.fetch(LR.SQL_REKON, tid, rek[0]["coa_id"], d, s, LK.MAKS_BARIS + 1, bank_account_id)
+        potong = len(rows) > LK.MAKS_BARIS
+        gl = await conn.fetchrow(LR.SQL_TOTAL_GL, tid, rek[0]["coa_id"], d, s)
+        return LR.laporan(status, rek[0], rows[:LK.MAKS_BARIS], d, s, potong, gl)
+
+
+@router.get("/kasbank/transaksi-terekonsiliasi")
+async def transaksi_terekonsiliasi(request: Request, bank_account_id: UUID = Query(...), dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None)):
+    return await _rekon(request, "terekonsiliasi", bank_account_id, dari, sampai)
+
+
+@router.get("/kasbank/transaksi-belum-terekonsiliasi")
+async def transaksi_belum_terekonsiliasi(request: Request, bank_account_id: UUID = Query(...), dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None)):
+    return await _rekon(request, "belum", bank_account_id, dari, sampai)
+
+
+@router.get("/kasbank/export")
+async def ekspor_kasbank(request: Request, laporan: str = Query(...), format: str = Query("xlsx"), bank_account_id: Optional[UUID] = Query(None),
+                         dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), per_tanggal: Optional[date] = Query(None),
+                         kelompok: str = Query("akun", pattern="^(akun|bulan)$"), jenis: Optional[str] = Query(None)):
+    """KB-6: ekspor xlsx/csv SATU laporan K&B; loader = rute JSON-nya (berkas == layar). Flag laporan_kasbank_v1 + ekspor_laporan_akuntansi_v1. Izin = /api/reports/*/export (reports·E)."""
+    from fastapi.responses import Response
+    from ..services import ekspor_laporan_kasbank as EK
+    from ..services import ekspor_laporan_persediaan as ELP
+    if laporan not in EK.LAPORAN:
+        raise GalatBerkode(422, "DATA_TIDAK_SAH", "laporan tidak dikenal.", field="laporan")
+    if format not in ("xlsx", "csv"):
+        raise GalatBerkode(422, "DATA_TIDAK_SAH", "format: xlsx atau csv.", field="format")
+    tid, pool = await _siap(request, None, None)
+    async with pool.acquire() as conn:
+        await LK.wajib_aktif(conn, tid)
+        if not await conn.fetchval(LK.SQL_FLAG, tid, EK.FLAG):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Ekspor laporan belum diaktifkan untuk usaha ini.")
+    if laporan == "daftar-kas":
+        d = await daftar_kas(request, per_tanggal=per_tanggal, jenis=jenis, termasuk_nonaktif=False)
+    elif laporan == "histori-bank" or laporan.startswith("transaksi-"):
+        if not bank_account_id:
+            raise GalatBerkode(422, "DATA_TIDAK_SAH", "bank_account_id wajib untuk laporan ini.", field="bank_account_id")
+        if laporan == "histori-bank":
+            d = await histori_bank(request, bank_account_id=bank_account_id, dari=dari, sampai=sampai)
+        else:
+            d = await _rekon(request, "terekonsiliasi" if laporan == "transaksi-terekonsiliasi" else "belum", bank_account_id, dari, sampai)
+    elif laporan.startswith("ringkasan-"):
+        f = ringkasan_penerimaan if laporan.endswith("penerimaan") else ringkasan_pembayaran
+        d = await f(request, dari=dari, sampai=sampai, kelompok=kelompok, bank_account_id=bank_account_id, jenis=jenis)
+    elif laporan.startswith("rincian-"):
+        f = rincian_penerimaan if laporan.endswith("penerimaan") else rincian_pembayaran
+        d = await f(request, dari=dari, sampai=sampai, bank_account_id=bank_account_id, jenis=jenis)
+    else:
+        d = await arus_kas_akun(request, dari=dari, sampai=sampai, bank_account_id=bank_account_id, jenis=jenis)
+    kolom, baris, bawah = EK.TABEL[laporan](d)
+    if format == "csv":
+        isi, mt = ELP.bangun_csv(kolom, baris, bawah), "text/csv; charset=utf-8"
+    else:
+        isi, mt = ELP.bangun_xlsx(laporan, kolom, baris, bawah), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(content=isi, media_type=mt, headers={"Content-Disposition": f"attachment; filename=kasbank-{laporan}.{format}", "X-Ekspor-Jumlah": str(len(baris))})
+
+
+@router.get("/kasbank/giro-mundur")
+async def giro_mundur(request: Request, per_tanggal: Optional[date] = Query(None), jenis: Optional[str] = Query(None)):
+    if jenis is not None and jenis not in LG.JENIS:
+        raise GalatBerkode(422, "JENIS_GIRO_TAK_DIKENAL", "Jenis giro harus received atau issued.", field="jenis")
+    tid, pool = await _siap(request, None, None)
+    async with pool.acquire() as conn:
+        await LK.wajib_aktif(conn, tid)
+        tgl = per_tanggal or await conn.fetchval(LK.SQL_HARI_INI, tid)
+        rows = await conn.fetch(LG.SQL_MUNDUR, tid, tgl, jenis, LK.MAKS_BARIS + 1)
+        potong = len(rows) > LK.MAKS_BARIS
+        kontrol = await conn.fetchrow(LG.SQL_KONTROL, tid, tgl, jenis)
+        return LG.laporan(rows[:LK.MAKS_BARIS], tgl, jenis, potong, kontrol)

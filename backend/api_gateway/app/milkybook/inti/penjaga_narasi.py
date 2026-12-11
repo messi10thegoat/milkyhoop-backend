@@ -16,7 +16,8 @@ MAKS = 3
 # Singkatan umum yang diakhiri titik tetapi BUKAN akhir kalimat (No. OH031, Tgl. 3, Jl. Uji, PT. X, 5 kg. dst).
 _SINGKATAN = {"no", "tgl", "jl", "pt", "cv", "ud", "dr", "hj", "dll", "dst", "dsb", "yth", "sdr", "sdri", "rp", "kg", "ibu", "bpk",
               "ny", "tn", "st", "gg", "rt", "rw", "kec", "kel", "kab", "prof", "ir", "drs", "mis", "dgn", "yg", "spt", "tsb", "ket"}
-_PISAH = re.compile(r"(?<=[.!?])(\s+)")
+# Akhir kalimat = [.!?]+ yang boleh diikuti penutup markdown/kurung/kutip ( **nota.** (selesai.) "ya." ) lalu spasi. Titik di dalam angka (1.103.747) tak diikuti spasi → tak memecah.
+_AKHIR = re.compile(r"[.!?]+[*_\"')\]]*(?=\s)")
 
 
 def _akhir_singkatan(s: str) -> bool:
@@ -26,17 +27,25 @@ def _akhir_singkatan(s: str) -> bool:
 
 
 def pecah(teks: str) -> List[Tuple[str, str]]:
-    """-> [(kalimat, pemisah_sesudahnya)]; pemisah terakhir = ''. Titik dalam angka (1.103.747) & singkatan tak memecah."""
-    bagian = _PISAH.split(teks.strip())
+    """-> [(kalimat, pemisah_sesudahnya)]; pemisah terakhir = ''. Titik dalam angka & singkatan tak memecah; penutup markdown ikut kalimatnya."""
+    t = teks.strip()
+    mentah: List[Tuple[str, str]] = []
+    mulai = 0
+    for m in _AKHIR.finditer(t):
+        sep = re.match(r"\s+", t[m.end():])
+        sep_s = sep.group(0) if sep else ""
+        mentah.append((t[mulai:m.end()], sep_s))
+        mulai = m.end() + len(sep_s)
+    if mulai < len(t):
+        mentah.append((t[mulai:], ""))
     kal: List[Tuple[str, str]] = []
     i = 0
-    while i < len(bagian):
-        s = bagian[i]
-        sep = bagian[i + 1] if i + 1 < len(bagian) else ""
-        while sep and i + 2 < len(bagian) and _akhir_singkatan(s):
-            s, sep, i = s + sep + bagian[i + 2], (bagian[i + 3] if i + 3 < len(bagian) else ""), i + 2
-        kal.append((s, sep))
-        i += 2
+    while i < len(mentah):
+        s_, sep = mentah[i]
+        while i + 1 < len(mentah) and _akhir_singkatan(s_):
+            s_, sep, i = s_ + sep + mentah[i + 1][0], mentah[i + 1][1], i + 1
+        kal.append((s_, sep))
+        i += 1
     return kal
 
 

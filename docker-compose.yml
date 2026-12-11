@@ -268,7 +268,7 @@ services:
       context: .
       dockerfile: backend/services/intent_parser/Dockerfile
     ports:
-    - 7009:5009
+    - 127.0.0.1:7009:5009
     networks:
     - internal
     environment:
@@ -298,7 +298,7 @@ services:
       context: .
       dockerfile: backend/services/tenant_parser/Dockerfile
     ports:
-    - 7012:5012
+    - 127.0.0.1:7012:5012
     networks:
     - internal
     environment:
@@ -337,7 +337,7 @@ services:
       context: .
       dockerfile: ./backend/services/flow-executor/Dockerfile
     ports:
-    - 7088:8088
+    - 127.0.0.1:7088:8088
     networks:
     - internal
     environment:
@@ -401,7 +401,7 @@ services:
       context: .
       dockerfile: backend/services/ragindex_service/Dockerfile
     ports:
-    - 7006:5006
+    - 127.0.0.1:7006:5006
     networks:
     - internal
     environment:
@@ -432,7 +432,7 @@ services:
       context: .
       dockerfile: backend/services/ragllm_service/Dockerfile
     ports:
-    - 7011:5000
+    - 127.0.0.1:7011:5000
     networks:
     - internal
     environment:
@@ -461,8 +461,8 @@ services:
     build:
       context: ./backend/services/notification-service
     ports:
-    - 7005:5005
-    - 7082:8080
+    - 127.0.0.1:7005:5005
+    - 127.0.0.1:7082:8080
     networks:
     - internal
     env_file:
@@ -488,7 +488,7 @@ services:
       context: .
       dockerfile: backend/services/memory_service/Dockerfile
     ports:
-    - 7000:5000
+    - 127.0.0.1:7000:5000
     networks:
     - internal
     environment:
@@ -522,7 +522,7 @@ services:
       dockerfile: backend/services/conversation_service/Dockerfile
     container_name: milkyhoop-dev-conversation_service-1
     ports:
-    - 7002:5002
+    - 127.0.0.1:7002:5002
     networks:
     - internal
     environment:
@@ -558,7 +558,7 @@ services:
       context: .
       dockerfile: backend/services/context_service/Dockerfile
     ports:
-    - 7007:5007
+    - 127.0.0.1:7007:5007
     networks:
     - internal
     environment:
@@ -591,8 +591,8 @@ services:
       context: .
       dockerfile: backend/services/cust_context/Dockerfile
     ports:
-    - 7080:8080
-    - 7008:5008
+    - 127.0.0.1:7080:8080
+    - 127.0.0.1:7008:5008
     networks:
     - internal
     environment:
@@ -626,8 +626,8 @@ services:
       context: .
       dockerfile: backend/services/cust_orchestrator/Dockerfile
     ports:
-    - 7081:8080
-    - 7013:5013
+    - 127.0.0.1:7081:8080
+    - 127.0.0.1:7013:5013
     networks:
     - internal
     environment:
@@ -711,7 +711,7 @@ services:
       context: .
       dockerfile: backend/services/setup_orchestrator/Dockerfile
     ports:
-    - 7014:5014
+    - 127.0.0.1:7014:5014
     networks:
     - internal
     environment:
@@ -759,7 +759,7 @@ services:
       context: .
       dockerfile: backend/services/conversation_manager/Dockerfile
     ports:
-    - 7016:5016
+    - 127.0.0.1:7016:5016
     networks:
     - internal
     environment:
@@ -794,7 +794,7 @@ services:
       context: .
       dockerfile: backend/services/business_extractor/Dockerfile
     ports:
-    - 7015:5015
+    - 127.0.0.1:7015:5015
     networks:
     - internal
     environment:
@@ -876,7 +876,7 @@ services:
       dockerfile: backend/services/reporting_service/Dockerfile
     container_name: milkyhoop-dev-reporting_service-1
     ports:
-    - 7030:7030
+    - 127.0.0.1:7030:7030
     networks:
     - internal
     environment:
@@ -913,7 +913,7 @@ services:
       dockerfile: backend/services/inventory_service/Dockerfile
     container_name: milkyhoop-dev-inventory_service-1
     ports:
-    - 7040:7040
+    - 127.0.0.1:7040:7040
     networks:
     - internal
     environment:
@@ -998,7 +998,7 @@ services:
       dockerfile: backend/services/tenant_orchestrator/Dockerfile
     container_name: milkyhoop-dev-tenant_orchestrator-1
     ports:
-    - 7017:5017
+    - 127.0.0.1:7017:5017
     networks:
     - internal
     environment:
@@ -1053,7 +1053,7 @@ services:
       dockerfile: backend/services/business_parser/Dockerfile
     container_name: milkyhoop-dev-business_parser-1
     ports:
-    - 7018:5018
+    - 127.0.0.1:7018:5018
     networks:
     - internal
     environment:
@@ -1088,7 +1088,7 @@ services:
       dockerfile: backend/services/rule_engine/Dockerfile
     container_name: milkyhoop-dev-rule_engine-1
     ports:
-    - 7070:5070
+    - 127.0.0.1:7070:5070
     networks:
     - internal
     environment:
@@ -1126,7 +1126,7 @@ services:
       dockerfile: backend/services/outbox_worker/Dockerfile
     container_name: milkyhoop-dev-outbox_worker-1
     ports:
-    - 7060:5060
+    - 127.0.0.1:7060:5060
     networks:
     - internal
     environment:
@@ -1165,7 +1165,7 @@ services:
       context: ./backend/services/barcode_service
     container_name: milkyhoop-dev-barcode_service-1
     ports:
-    - 8085:8080
+    - 127.0.0.1:8085:8080
     networks:
     - internal
     healthcheck:
@@ -1310,7 +1310,7 @@ services:
       context: .
       dockerfile: backend/services/action_planner/Dockerfile
     ports:
-    - 7090:5090
+    - 127.0.0.1:7090:5090
     networks:
     - internal
     environment:
@@ -1340,7 +1340,7 @@ services:
       context: .
       dockerfile: backend/services/action_validator/Dockerfile
     ports:
-    - 7091:5091
+    - 127.0.0.1:7091:5091
     networks:
     - internal
     environment:

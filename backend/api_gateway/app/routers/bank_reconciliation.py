@@ -980,8 +980,17 @@ async def import_statement(
                     raise HTTPException(status_code=422, detail="Kolom jumlah belum dipetakan: isi amount_column, atau debit_column dan credit_column.")
 
                 _kol_angka = [k for k in (amount_column, debit_column, credit_column, balance_column) if k]
+                from ..services import csv_rekon as _cr   # B0f: pemisah kolom otomatis + baris pendek/panjang tak lagi diam-diam
+                _teks_csv = _cr.baca_teks(content)
+                _sep = import_config.get("delimiter") or _cr.deteksi_pemisah(_teks_csv, skip_rows if isinstance(skip_rows, int) else 0)
+                _bentuk = _cr.periksa_bentuk(_teks_csv, _sep, skip_rows, [c for c in (date_column, amount_column, debit_column, credit_column) if c])
+                if _bentuk and _bentuk["panjang"]:
+                    _n, _k = _bentuk["panjang"][0]
+                    raise HTTPException(status_code=422, detail=f"Baris data ke-{_n + 1} punya {_k} kolom, judul hanya {len(_bentuk['judul'])}: kolom tergeser. "
+                                                                f"Periksa tanda kutip/pemisah berkas ({len(_bentuk['panjang'])} baris bermasalah).")
+                _pendek = _bentuk["pendek"] if _bentuk else {}
                 try:
-                    df = pd.read_csv(io.BytesIO(content), skiprows=skip_rows, dtype={k: str for k in _kol_angka} or None)   # kolom angka SELALU teks: '1.500' tak jadi 1,5 sebelum dinormalkan
+                    df = pd.read_csv(io.BytesIO(content), sep=_sep, skiprows=skip_rows, dtype={k: str for k in _kol_angka} or None)   # kolom angka SELALU teks: '1.500' tak jadi 1,5 sebelum dinormalkan
                 except Exception as e:
                     raise HTTPException(
                         status_code=400, detail=f"Failed to parse CSV: {str(e)}"
@@ -993,6 +1002,11 @@ async def import_statement(
                 for idx, row in df.iterrows():
                     line_number += 1
                     rows_seen += 1
+                    if idx in _pendek:   # B0f: baris kekurangan kolom wajib = galat TAMPIL (dulu Jumlah NaN -> 0 -> dikira penanda saldo, hilang diam)
+                        errors.append(ImportErrorSchema(row_number=line_number, column=", ".join(_pendek[idx]), error="Baris kekurangan kolom: " + ", ".join(_pendek[idx]),
+                                                        reason="short_row"))
+                        skipped_error += 1
+                        continue
                     try:
                         # Parse date
                         date_str = str(row.get(date_column, "")).strip()

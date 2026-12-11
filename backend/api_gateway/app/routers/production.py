@@ -206,6 +206,19 @@ async def list_material_issues_aggregate(
         raise HTTPException(status_code=500, detail="Failed to list material issues")
 
 
+SQL_RINGKASAN_FG_RECEIPTS = """
+SELECT COUNT(*) AS total_baris,
+       COUNT(*) FILTER (WHERE po.status = 'cancelled') AS baris_batal,
+       COALESCE(SUM(pc.good_quantity) FILTER (WHERE po.status <> 'cancelled'), 0) AS sum_good,
+       COALESCE(SUM(pc.scrap_quantity) FILTER (WHERE po.status <> 'cancelled'), 0) AS sum_scrap,
+       COALESCE(SUM(pc.total_cost) FILTER (WHERE po.status <> 'cancelled'), 0) AS sum_cost
+FROM production_completions pc
+JOIN production_orders po ON po.id = pc.production_order_id
+JOIN products p ON p.id = po.product_id
+WHERE po.tenant_id = $1
+"""
+
+
 @router.get("/fg-receipts")
 async def list_fg_receipts_aggregate(
     request: Request,
@@ -244,6 +257,8 @@ async def list_fg_receipts_aggregate(
                 ctx["tenant_id"],
                 limit,
             )
+            # B2: ringkasan SEMUA baris tenant (bukan hanya halaman `limit`) langsung dari tabel sumber; aditif (items/total tak berubah)
+            _rk = await conn.fetchrow(SQL_RINGKASAN_FG_RECEIPTS, ctx["tenant_id"])
             items = [
                 {
                     "id": str(r["id"]),
@@ -265,7 +280,17 @@ async def list_fg_receipts_aggregate(
                 }
                 for r in rows
             ]
-            return {"items": items, "total": len(items)}
+            return {
+                "items": items,
+                "total": len(items),
+                "total_baris": int(_rk["total_baris"] or 0),
+                "ringkasan": {
+                    "sum_good": float(_rk["sum_good"] or 0),
+                    "sum_scrap": float(_rk["sum_scrap"] or 0),
+                    "sum_cost": float(_rk["sum_cost"] or 0),
+                    "baris_batal": int(_rk["baris_batal"] or 0),  # WO batal: barisnya tetap tampil di daftar, tapi TIDAK ikut jumlah
+                },
+            }
     except HTTPException:
         raise
     except Exception as e:

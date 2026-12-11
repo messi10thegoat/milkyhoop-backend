@@ -8,8 +8,16 @@ from typing import Optional
 _ID = re.compile(r"^[+-]?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$")       # 1.500.000,50 · 1.500 · 1500000,50 · 250000
 
 
+_KURUNG = re.compile(r"^\(\s*([^()]+?)\s*\)$")
+
+
 def normalisasi(nilai, pemisah):
-    """nilai sel -> teks angka mesin bila pemisah ',' dan bentuknya id-ID; selain itu `nilai` apa adanya (pembersihan lama menyusul)."""
+    """nilai sel -> teks angka mesin bila pemisah ',' dan bentuknya id-ID; selain itu `nilai` apa adanya (pembersihan lama menyusul).
+    B0f: '(500.000)' = NEGATIF (akuntansi; paritas Accurate/Excel) untuk SEMUA pemisah."""
+    if isinstance(nilai, str):
+        k = _KURUNG.match(nilai.strip())
+        if k:
+            nilai = "-" + k.group(1).lstrip("+-").strip()
     if pemisah != "," or not isinstance(nilai, str):
         return nilai
     t = re.sub(r"\s", "", nilai)

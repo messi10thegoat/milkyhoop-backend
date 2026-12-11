@@ -65,6 +65,8 @@ class Settings:
     RATE_LIMIT_READ_REQUESTS: int = int(os.getenv("RATE_LIMIT_READ_REQUESTS", "600"))
     # ROW (m): pratinjau nol tulis (daftar putih di rate_limit_middleware) punya anggaran sendiri, terpisah dari tulis.
     RATE_LIMIT_PREVIEW_REQUESTS: int = int(os.getenv("RATE_LIMIT_PREVIEW_REQUESTS", "600"))
+    # B4: ember laju auth (signup/google/undangan) -- flag gelap; MATI = perilaku lama persis
+    AUTH_LAJU_V1: bool = os.getenv("AUTH_LAJU_V1", "false").lower() == "true"
 
     # CORS Configuration
     CORS_ORIGINS: List[str] = [
