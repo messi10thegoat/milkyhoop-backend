@@ -133,6 +133,10 @@ class ChequeItem(BaseModel):
     cheque_type: str  # received, issued
     amount: float  # NUMERIC(18,2); int menolak sen -> 500
     amount_text: Optional[str] = None
+    status_text: Optional[str] = None      # #3 audit kontrak 12 Des (aditif)
+    tipe_text: Optional[str] = None
+    cheque_date_text: Optional[str] = None
+    tempo_text: Optional[str] = None
     party_name: Optional[str] = None
     status: str
     reference_number: Optional[str] = None
@@ -195,6 +199,10 @@ class ChequeDetail(BaseModel):
 
     # B1b (BE-BUTUH MILKYBOOK #2, aditif): teks uang server + aksi dihitung server + penerimaan asal
     amount_text: Optional[str] = None
+    status_text: Optional[str] = None      # #3 audit kontrak 12 Des (aditif)
+    tipe_text: Optional[str] = None
+    cheque_date_text: Optional[str] = None
+    tempo_text: Optional[str] = None
     bounce_charges_text: Optional[str] = None
     aksi_tersedia: AksiTersediaPeta = {}
     penerimaan: Optional[Dict[str, Any]] = None

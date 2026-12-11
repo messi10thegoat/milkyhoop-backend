@@ -66,6 +66,7 @@ from ..schemas.cheques import (
 )
 from ..services.resolve_account import resolve_account_id  # Law 27
 from ..services.teks_giro_anggaran import uang_text
+from ..services import giro_teks as _GT
 
 logger = logging.getLogger(__name__)
 
@@ -391,6 +392,7 @@ async def list_cheques(
                     "cheque_type": row["cheque_type"],
                     "amount": row["amount"],
                     "amount_text": uang_text(row["amount"]),
+                    **_GT.teks_giro(row),       # #3: status_text/tipe_text/cheque_date_text/tempo_text (aditif)
                     "party_name": row["party_name"],
                     "status": row["status"],
                     "reference_number": row["reference_number"],
@@ -455,6 +457,7 @@ async def list_pending_cheques(
                         "status": row["status"],
                         "reference_number": row["reference_number"],
                         "days_until_due": row["days_until_due"],
+                        **_GT.teks_giro(row),
                     }
                     for row in rows
                 ],
@@ -708,6 +711,7 @@ async def get_cheque(request: Request, cheque_id: UUID):
                 "success": True,
                 "data": {
                     "amount_text": uang_text(row["amount"]),
+                    **_GT.teks_giro(row),       # #3 (detail: tempo_text hanya bila baris memuat days_until_due)
                     "bounce_charges_text": uang_text(row["bounce_charges"]) if row["bounce_charges"] else None,
                     "aksi_tersedia": _aksi,
                     "penerimaan": _pen,
