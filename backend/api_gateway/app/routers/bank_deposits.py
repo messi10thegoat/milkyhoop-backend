@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from ..schemas.bank_accounts import BarisTransaksiManual, CreateManualTransactionRequest
 from ..services import kasbank_setor as KS
+from ..services.bayar_keluar_rencana import Blok
 from ..services import kasbank_tulis as KT
 
 router = APIRouter()
@@ -108,12 +109,14 @@ async def rincian(request: Request, setoran_id: UUID):
     ctx = get_user_context(request)
     async with (await get_pool()).acquire() as conn:
         await KS.siap(conn, ctx["tenant_id"])
-        b = await conn.fetchrow(KS.SQL_BATCH_BACA.replace(" FOR UPDATE OF b", ""), setoran_id, ctx["tenant_id"])
+        tid = ctx["tenant_id"]
+        b = await conn.fetchrow(KS.SQL_DETAIL, setoran_id, tid)
         if not b:
             raise KS.galat("SETORAN_TIDAK_DITEMUKAN", 404)
-        its = await conn.fetch(f"SELECT journal_line_id, amount, source_type, source_id, memo FROM {KS.ITEM} WHERE batch_id = $1 AND tenant_id = $2 ORDER BY created_at", setoran_id, ctx["tenant_id"])
-        return {"success": True, "data": {**_ringkas(b), "items": [{"id": str(i["journal_line_id"]), "jumlah": int(i["amount"]), "sumber": i["source_type"],
-                                                                   "nomor": i["memo"]} for i in its]}}
+        its = await conn.fetch(KS.SQL_DETAIL_ITEM, setoran_id, tid)
+        async with conn.transaction(readonly=True):   # #13: aksi_tersedia dari penentu batal yang SAMA dgn /void (READ ONLY)
+            r = await KS.rencana_batal(conn, tid, setoran_id, "pratinjau", Blok(True), KT)
+        return {"success": True, "data": {**_ringkas(b), **KS.teks_detail(b), "aksi_tersedia": KS.aksi_tersedia(r), "items": [KS.item_detail(i) for i in its]}}
 
 
 def _rencana(tid: str, body: SetorBaru, pratinjau: bool):
@@ -140,6 +143,17 @@ async def buat(request: Request, body: SetorBaru):
             r = await _rencana(ctx["tenant_id"], body, False)(conn)
             h = await KS.tulis(conn, ctx, body.bank_account_id, body.clearing_account_id, body.deposit_date, body.memo, r, KT)
             return {"success": True, "data": h}
+
+
+@router.post("/{setoran_id}/void/preview")
+async def pratinjau_batal(request: Request, setoran_id: UUID, body: BatalSetor):
+    """#13: pratinjau batal READ ONLY -- penentu SAMA dgn POST /{id}/void (KS.rencana_batal); bentuk = KT.keluaran (pola /bank-transactions/{id}/void/preview)."""
+    ctx = get_user_context(request)
+    tid = ctx["tenant_id"]
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await KS.siap(conn, tid)
+    return await KT.pratinjau(pool, tid, lambda c: KS.rencana_batal(c, tid, setoran_id, body.reason, Blok(True), KT), body.model_dump(mode="json"))
 
 
 @router.post("/{setoran_id}/void")

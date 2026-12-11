@@ -185,7 +185,9 @@ def test_void_melepas_item_dan_bisa_disetor_ulang(monkeypatch):
         c.voided.add(bt)
         return {"reversal_journal_id": uuid4(), "reversal_number": "RV-1"}
     monkeypatch.setattr(KT, "kunci_void_manual", tak)
-    monkeypatch.setattr(KT, "rencana_void_manual", tak)
+    async def rencana(*a, **k):
+        return {"blocks": [], "baris": [], "saldo": []}
+    monkeypatch.setattr(KT, "rencana_void_manual", rencana)
     monkeypatch.setattr(KT, "tulis_void_manual", void)
     out = run(KS.batal(c, CTX, bid, "salah hitung", KT))
     assert out["status"] == "void" and not any(i["aktif"] for i in c.items) and c.batch[0]["status"] == "void"
