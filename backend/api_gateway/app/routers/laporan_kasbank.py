@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from ..services import laporan_kasbank as LK
 from ..services import laporan_kasbank_rekon as LR
+from ..services import laporan_kasbank_giro as LG
 from ..services.galat_berkode import GalatBerkode
 
 router = APIRouter()
@@ -204,3 +205,17 @@ async def ekspor_kasbank(request: Request, laporan: str = Query(...), format: st
     else:
         isi, mt = ELP.bangun_xlsx(laporan, kolom, baris, bawah), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     return Response(content=isi, media_type=mt, headers={"Content-Disposition": f"attachment; filename=kasbank-{laporan}.{format}", "X-Ekspor-Jumlah": str(len(baris))})
+
+
+@router.get("/kasbank/giro-mundur")
+async def giro_mundur(request: Request, per_tanggal: Optional[date] = Query(None), jenis: Optional[str] = Query(None)):
+    if jenis is not None and jenis not in LG.JENIS:
+        raise GalatBerkode(422, "JENIS_GIRO_TAK_DIKENAL", "Jenis giro harus received atau issued.", field="jenis")
+    tid, pool = await _siap(request, None, None)
+    async with pool.acquire() as conn:
+        await LK.wajib_aktif(conn, tid)
+        tgl = per_tanggal or await conn.fetchval(LK.SQL_HARI_INI, tid)
+        rows = await conn.fetch(LG.SQL_MUNDUR, tid, tgl, jenis, LK.MAKS_BARIS + 1)
+        potong = len(rows) > LK.MAKS_BARIS
+        kontrol = await conn.fetchrow(LG.SQL_KONTROL, tid, tgl, jenis)
+        return LG.laporan(rows[:LK.MAKS_BARIS], tgl, jenis, potong, kontrol)
