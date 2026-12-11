@@ -170,6 +170,11 @@ class _AdjConn:
                 "ledger_balance": self.ledger_balance, "saldo": self.ledger_balance,
                 "account_type": "bank"}
 
+    async def fetchval(self, sql, *args):
+        # T27: flag kasbank_pagar_adjustment_v1 MATI di tes ini (perilaku lama persis)
+        assert "tenant_features" in sql, sql
+        return False
+
     async def execute(self, sql, *args):
         s = " ".join(str(sql).split())
         if "INSERT INTO journal_entries" in s:
