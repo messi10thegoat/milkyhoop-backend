@@ -136,6 +136,14 @@ async def rincian_pembayaran(request: Request, dari: Optional[date] = Query(None
     return LK.rincian("keluar", rek, pec, d, s, potong)
 
 
+@router.get("/kasbank/rincian-beban")
+async def rincian_beban(request: Request, dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), bank_account_id: Optional[UUID] = Query(None),
+                        jenis: Optional[str] = Query(None), akun_kode: Optional[str] = Query(None, max_length=32)):
+    """Butir 3: pembayaran yang akun lawannya bertipe beban; akun_kode menyaring satu akun beban. Read-only, flag laporan_kasbank_v1, izin = /api/reports GET."""
+    rek, pec, d, s, potong, _, _ = await _pecahan(request, dari, sampai, bank_account_id, jenis)
+    return LK.rincian_beban(rek, pec, d, s, potong, akun_kode)
+
+
 @router.get("/kasbank/arus-kas-akun")
 async def arus_kas_akun(request: Request, dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), bank_account_id: Optional[UUID] = Query(None), jenis: Optional[str] = Query(None)):
     rek, pec, d, s, potong, awal, akhir = await _pecahan(request, dari, sampai, bank_account_id, jenis)
