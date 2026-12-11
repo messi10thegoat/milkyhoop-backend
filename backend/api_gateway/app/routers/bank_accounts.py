@@ -38,6 +38,7 @@ from ..services import bankfeed_daftar as BFD       # BF-1e: perlu_ditinjau per 
 from ..services import kasbank_ringkas as KR
 from ..services import kasbank_riwayat as KRW
 from ..services import kasbank_tulis as KT
+from ..services import pagar_adjustment as PA  # T27
 from ..services import kasbank_rekening as KR2
 from ..services import kasbank_tautkan_akun as TK
 from ..services import idem_buat
@@ -1382,6 +1383,7 @@ async def adjust_bank_balance(
                 adjustment = _r["selisih"]
                 new_balance = float(_r["saldo"][0]["sesudah"])
                 adj_acct_id = _r["akun_penyesuaian"]
+                await PA.jaga(conn, ctx["tenant_id"], body.adjustment_date)  # T27 (flag kasbank_pagar_adjustment_v1)
 
                 # Create journal entry
                 journal_id = uuid_module.uuid4()
