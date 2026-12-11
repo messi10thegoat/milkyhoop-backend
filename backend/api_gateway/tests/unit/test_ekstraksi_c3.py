@@ -25,6 +25,8 @@ class _K:
         self.sql.append((" ".join(sql.split()), a))
 
     async def fetchval(self, sql, *a):
+        if "FROM tenant_features" in sql:  # A8 2b: flag penomoran_tanggal_dokumen_v1 mati = nomor lama (tak dicatat agar urutan SQL lama tetap)
+            return False
         self.sql.append((" ".join(sql.split()), a))
         if "generate_bank_transfer_number" in sql:
             return "TRF-2611-0001"
