@@ -534,5 +534,75 @@
    }
   },
   "success": true
+ },
+ "transfer_detail": {
+  "data": {
+   "aksi_tersedia": {
+    "batalkan": {
+     "alasan": null,
+     "tersedia": true
+    },
+    "hapus": {
+     "alasan": "Transfer yang sudah diposting tidak bisa dihapus; batalkan saja.",
+     "tersedia": false
+    },
+    "posting": {
+     "alasan": "Hanya transfer draf yang bisa diposting.",
+     "tersedia": false
+    },
+    "ubah": {
+     "alasan": "Transfer yang sudah diposting tidak bisa diubah; batalkan lalu buat baru.",
+     "tersedia": false
+    }
+   },
+   "amount": 1000000,
+   "amount_text": "Rp 1.000.000",
+   "created_at": "2026-12-01T02:00:00+00:00",
+   "created_by": "00000000-0000-0000-0000-000000000001",
+   "dibebankan_ke": "pengirim",
+   "dibebankan_teks": "Pengirim",
+   "fee_account_code": "6-10900",
+   "fee_account_id": "00000000-0000-0000-0000-000000000003",
+   "fee_account_name": "Beban Administrasi Bank",
+   "fee_amount": 6500,
+   "fee_amount_text": "Rp 6.500",
+   "from_bank": {
+    "account_name": "BCA",
+    "account_number": "001",
+    "bank_name": "BCA",
+    "current_balance": 1500000,
+    "current_balance_text": "Rp 1.500.000",
+    "id": "00000000-0000-0000-0000-000000000002"
+   },
+   "from_transaction_id": null,
+   "id": "00000000-0000-0000-0000-000000000002",
+   "journal_id": "00000000-0000-0000-0000-000000000002",
+   "journal_number": "JV-2612-0001",
+   "notes": null,
+   "position_text": "Diposting · BCA → Kas Toko",
+   "posted_at": "2026-12-01T02:00:00+00:00",
+   "posted_by": "00000000-0000-0000-0000-000000000001",
+   "ref_no": null,
+   "rute_text": "BCA → Kas Toko",
+   "status": "posted",
+   "status_text": "Diposting",
+   "to_bank": {
+    "account_name": "Kas Toko",
+    "account_number": null,
+    "bank_name": null,
+    "current_balance": 250000,
+    "current_balance_text": "Rp 250.000",
+    "id": "00000000-0000-0000-0000-000000000003"
+   },
+   "to_transaction_id": null,
+   "total_amount": 1006500,
+   "total_amount_text": "Rp 1.006.500",
+   "transfer_date": "2026-12-31",
+   "transfer_number": "TRF-2612-0001",
+   "updated_at": "2026-12-01T02:00:00+00:00",
+   "voided_at": null,
+   "voided_reason": null
+  },
+  "success": true
  }
 }
