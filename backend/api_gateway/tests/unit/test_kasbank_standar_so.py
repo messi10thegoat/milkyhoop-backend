@@ -251,7 +251,7 @@ def test_pratinjau_void_transfer_read_only_bentuk_b8(monkeypatch):
     # 12 Des (audit kontrak #1): kunci *_text ADITIF; medan lama tak berubah
     assert set(d) == {"ok", "blocks", "peringatan", "jurnal", "saldo", "payload", "total_debit_text", "total_credit_text", "ringkasan_text"} and d["ok"] is True
     assert d["saldo"][1] == {"bank_account_id": str(KE), "account_name": "BCA", "sebelum": "3000.00", "sesudah": "-2000.00", "minus": True,
-                             "sebelum_text": "Rp 3.000", "sesudah_text": "Rp -2.000"}
+                             "sebelum_text": "3.000", "sesudah_text": "(2.000)"}
     assert ("TX", {"readonly": True}) in k.sql and k.exe == []
 
 

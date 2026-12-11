@@ -28,18 +28,18 @@ def _k(r):
 def test_jurnal_saldo_total_dan_ringkasan_text_serta_medan_lama_tetap():
     d = _k(_r())
     j0, j1 = d["jurnal"]
-    assert (j0["debit_text"], j0["credit_text"]) == ("", "Rp 1.250.000") and (j1["debit_text"], j1["credit_text"]) == ("Rp 1.250.000,50", "")
+    assert (j0["debit_text"], j0["credit_text"]) == ("", "1.250.000") and (j1["debit_text"], j1["credit_text"]) == ("1.250.000,50", "")
     assert (j0["debit"], j0["credit"], j1["debit"]) == ("0.00", "1250000.00", "1250000.50")             # lama utuh (string sen)
     s = d["saldo"][0]
-    assert (s["sebelum_text"], s["sesudah_text"], s["sebelum"], s["sesudah"], s["minus"]) == ("Rp 5.000.000", "Rp 3.750.000", "5000000.00", "3750000.00", False)
-    assert (d["total_debit_text"], d["total_credit_text"]) == ("Rp 1.250.000,50", "Rp 1.250.000")
-    assert d["ringkasan_text"] == "BCA: Rp 5.000.000 → Rp 3.750.000" and d["payload"] == {"p": 1} and d["ok"] is True
+    assert (s["sebelum_text"], s["sesudah_text"], s["sebelum"], s["sesudah"], s["minus"]) == ("5.000.000", "3.750.000", "5000000.00", "3750000.00", False)
+    assert (d["total_debit_text"], d["total_credit_text"]) == ("1.250.000,50", "1.250.000")
+    assert d["ringkasan_text"] == "BCA: 5.000.000 → 3.750.000" and d["payload"] == {"p": 1} and d["ok"] is True
 
 
 def test_saldo_minus_bertanda_dan_selisih_text_hitung_fisik():
     d = _k(_r(saldo=[{"account_name": "Kas", "sebelum": D("100"), "sesudah": D("-5000")}], selisih=D("-5000")))
-    assert d["saldo"][0]["sesudah_text"] == "Rp -5.000" and d["saldo"][0]["minus"] is True
-    assert d["selisih"] == "-5000.00" and d["selisih_text"] == "Rp -5.000"
+    assert d["saldo"][0]["sesudah_text"] == "(5.000)" and d["saldo"][0]["minus"] is True
+    assert d["selisih"] == "-5000.00" and d["selisih_text"] == "(5.000)"
 
 
 def test_tanpa_saldo_ringkasan_kosong_dan_tanpa_selisih_tak_ada_selisih_text():
@@ -50,3 +50,9 @@ def test_tanpa_saldo_ringkasan_kosong_dan_tanpa_selisih_tak_ada_selisih_text():
 def test_blok_tetap_dan_ok_false():
     d = _k(_r(blocks=[{"code": "SALDO_KURANG", "message": "Saldo tidak cukup.", "status": 400}]))
     assert d["ok"] is False and d["blocks"] == [{"code": "SALDO_KURANG", "message": "Saldo tidak cukup."}]
+
+
+def test_format_satu_sumber_sama_dengan_laporan_dan_uang_text():
+    from app.services import kasbank_setor as KS, laporan_kasbank as LK, teks_giro_anggaran as TG
+    for x in (D("1250000"), D("-5000"), D("1250000.5"), D("0")):
+        assert KT._rp_text(x) == KS.rp_text(x) == TG.uang_text(x) == LK.tg.angka_laporan(x, 2)

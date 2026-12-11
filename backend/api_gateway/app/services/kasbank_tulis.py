@@ -526,9 +526,10 @@ def _rp(x) -> str:
 
 
 def _rp_text(x) -> str:
-    """Teks Rupiah siap tampil ('Rp 1.250.000', 'Rp -5.000', ',50' hanya bila sen != 0) -- satu format server untuk semua Tinjau K&B (audit 12 Des #1)."""
+    """Teks angka siap tampil = format laporan SATU sumber (tg.angka_laporan, gaya bawaan proyek: '1.250.000', negatif '(5.000)', ',50' hanya bila sen != 0;
+    sama dgn laporan K&B & uang_text). Tanpa format kedua (MASTER 12 Des)."""
     from . import teks_galat as tg
-    return tg.angka_laporan(_d(x), 2, "rp")
+    return tg.angka_laporan(_d(x), 2)
 
 
 def _rp_sisi(x) -> str:
