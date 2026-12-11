@@ -45,10 +45,12 @@ def test_si_kisi_cocok_terbuka_hari_dan_is_overdue():
     for st, terbuka, due in itertools.product(["draft", "posted", "partial", "paid", "void"], (True, False), TANGGAL):
         kd = FD.jatuh_tempo_keadaan(st, terbuka, due, HARI)
         hari = FD.jatuh_tempo_hari(terbuka, due, HARI)
-        assert kd in ("telat", "hari_ini", "akan", "selesai", "tanpa")
+        assert kd in ("telat", "hari_ini", "akan", "selesai", "draf", "tanpa")
         is_overdue = terbuka and hari is not None and hari < 0
         assert (kd == "telat") == (is_overdue and st not in ("draft", "void")), (st, terbuka, due)
-        if st in ("draft", "void") or due is None:
+        if st == "draft" and due is not None:
+            assert kd == "draf"  # 11 Des: draf bertanggal menampilkan jatuh tempo
+        elif st in ("draft", "void") or due is None:
             assert kd == "tanpa"
         elif not terbuka:
             assert kd == "selesai"  # lunas lewat tempo = selesai, BUKAN telat
