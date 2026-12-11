@@ -117,3 +117,25 @@ def test_tool_penawaran_berobjek(nama):
     assert t.objek is not None
     if t.kelas == Kelas.WRITE and t.jalur.startswith("/api/quotes/{id}"):
         assert t.objek is P.objek_nomor_penawaran
+
+
+# --- MB2-H (11 Des): langkah gagal tercatat di audit (peristiwa 'tool', hasil 'langkah_gagal:<kode>'), tanpa teks bebas ---
+async def test_langkah_gagal_tercatat_di_audit():
+    be = be_standar()
+    be.rute[("GET", "/api/x/a1")] = JawabanBE(500, {"data": {"nomor": "RahasiaX-1"}})
+    _, _, audit = await _langkah([panggil(("detail_x", {"id": "a1"})), teks("gagal")], be)
+    gagal = [b for b in audit.baris if b.peristiwa == "tool" and (b.hasil or "").startswith("langkah_gagal:")]
+    assert len(gagal) == 1 and gagal[0].tool == "detail_x"
+    assert "RahasiaX-1" not in repr([vars(b) for b in audit.baris])
+
+
+async def test_langkah_sukses_tanpa_jejak_gagal():
+    _, _, audit = await _langkah([panggil(("cari_x", {"q": "Flowry"})), teks("ok")])
+    assert not [b for b in audit.baris if (b.hasil or "").startswith("langkah_gagal:")]
+
+
+def test_hasil_langkah_gagal_kode_saja():
+    from app.milkybook.inti.putaran import hasil_langkah_gagal as h
+    assert h('{"kode": "NILAI_TAK_SAH", "pesan": "rahasia"}') == "langkah_gagal:NILAI_TAK_SAH"
+    assert h({"kode": "DUPLIKAT_REF_VENDOR"}) == "langkah_gagal:DUPLIKAT_REF_VENDOR"
+    assert h("Server error 500 PT Rahasia") == "langkah_gagal:lain"

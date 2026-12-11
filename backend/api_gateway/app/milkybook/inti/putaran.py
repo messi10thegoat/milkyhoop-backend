@@ -455,6 +455,13 @@ def _ada_blok(isi: Any) -> bool:
     return False
 
 
+def hasil_langkah_gagal(isi) -> str:
+    """Nilai `hasil` audit untuk langkah tool gagal: 'langkah_gagal:<kode>' (kode galat BE bila terbaca, selain itu 'lain'). Tanpa teks bebas."""
+    teks = isi if isinstance(isi, str) else json.dumps(isi, ensure_ascii=False, default=str)
+    m = re.search(r'"kode"\s*:\s*"([A-Za-z0-9_]{1,40})"', teks)
+    return f"langkah_gagal:{m.group(1) if m else 'lain'}"
+
+
 class Putaran:
     def __init__(
         self,
@@ -1131,6 +1138,9 @@ class Putaran:
                 if c.nama not in aliran.TANPA_LANGKAH:
                     akhir = {**langkah, "status": "galat" if salah else "selesai"}
                     aliran.pancar(akhir if salah else _dengan_objek(akhir, t_, c.masukan, jejak))
+                if salah:  # MB2-H: langkah gagal ("Menyiapkan kartu Tinjau gagal") terukur dari asisten_aksi; kode saja, tanpa isi/teks
+                    await self.audit.tulis(BarisAudit(sesi.tenant_id, sesi.user_id, sesi.sesi_id, "tool", tool=c.nama,
+                                                      kelas=t_.kelas.value if t_ else None, hasil=hasil_langkah_gagal(isi)))
                 menulis_di_giliran = menulis_di_giliran or write_dipakai
                 blok = {"type": "tool_result", "tool_use_id": c.id, "content": isi}
                 if salah:
