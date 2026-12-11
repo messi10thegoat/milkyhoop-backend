@@ -71,6 +71,20 @@ def int_atau(x):
     return int(d) if d == d.to_integral_value() else float(d)
 
 
+def pisah_saldo_awal(baris, awal: dict):
+    """MURNI. Baris jurnal SALDO AWAL (source_type ∈ kasbank_laporan_arus.ARGS_SALDO_AWAL — satu sumber dgn L1) dikeluarkan dari mutasi
+    dan nilainya (debit − kredit per akun) ditambahkan ke saldo awal periode. -> (baris_tanpa_saldo_awal, awal_baru)."""
+    from .kasbank_laporan_arus import ARGS_SALDO_AWAL
+    sumber = set(ARGS_SALDO_AWAL)
+    sisa, baru = [], dict(awal)
+    for b in baris:
+        if b["source_type"] in sumber:
+            baru[b["account_id"]] = Decimal(str(baru.get(b["account_id"], 0) or 0)) + Decimal(str(b["debit"] or 0)) - Decimal(str(b["credit"] or 0))
+        else:
+            sisa.append(b)
+    return sisa, baru
+
+
 def U(x):
     """Sel uang: angka mentah + teks layar (dipakai FE & ekspor)."""
     return {"nilai": int_atau(x), "teks": tg.angka_laporan(Decimal(str(x or 0)), 0)}

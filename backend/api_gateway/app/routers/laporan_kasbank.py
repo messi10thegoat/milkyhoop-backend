@@ -122,6 +122,9 @@ async def _pecahan(request, dari, sampai, bank_account_id, jenis):
         baris, lawan, potong = await _mutasi(conn, tid, rek, d, s)
         awal = await _saldo(conn, tid, rek, d, sebelum=True)
         akhir = await _saldo(conn, tid, rek, s)
+        # UKUR-L1-vs-T1 12 Des: jurnal SALDO AWAL rekening BUKAN penerimaan/pembayaran (Accurate; sama dgn L1 KLA.ARGS_SALDO_AWAL) →
+        # keluar dari mutasi, dilipat ke saldo awal periode (arus-kas-akun tetap awal + mutasi = akhir).
+        baris, awal = LK.pisah_saldo_awal(baris, awal)
         return rek, LK.pecah_lawan(baris, lawan), d, s, potong, awal, akhir
 
 
