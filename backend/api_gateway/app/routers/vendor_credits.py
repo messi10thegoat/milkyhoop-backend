@@ -1657,9 +1657,7 @@ async def receive_refund(
 
                 # Create refund journal
                 journal_number = (
-                    await conn.fetchval(
-                        "SELECT get_next_journal_number($1, 'RR')", ctx["tenant_id"]
-                    )
+                    await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "RR", body.refund_date)  # A8 lanjutan
                     or f"RR-{vc['credit_number']}"
                 )
 

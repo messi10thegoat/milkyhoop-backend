@@ -45,6 +45,7 @@ from datetime import date
 from decimal import Decimal
 
 from ..services.jaga_rekonsiliasi import tolak_void_bila_terekonsiliasi
+from ..services import nomor_dokumen as NOMOR  # A8 lanjutan: nomor jurnal ikut tanggal dokumen (flag)
 from ..services import teks_galat as tg
 from ..services.idem_buat import kunci_dari as idem_kunci_dari, mulai_aksi as idem_mulai_aksi, simpan as idem_simpan
 from ..services.pihak_helpers import rupiah, segarkan_cache_piutang_faktur, pelanggan_kanonik_tenant
@@ -2396,12 +2397,7 @@ async def _post_payment(conn, ctx: dict, payment_id: UUID) -> dict:
     journal_id = uuid_module.uuid4()
     trace_id = uuid_module.uuid4()
 
-    journal_number = await conn.fetchval(
-        """
-        SELECT get_next_journal_number($1, 'RCV')
-    """,
-        ctx["tenant_id"],
-    )
+    journal_number = await NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "RCV", payment["payment_date"])  # A8 lanjutan
 
     if not journal_number:
         journal_number = f"JRN-{payment['payment_number']}"
@@ -2496,9 +2492,9 @@ async def _post_payment(conn, ctx: dict, payment_id: UUID) -> dict:
         )
 
         # Auto-create customer deposit for overpayment
-        deposit_number = await conn.fetchval(
-            "SELECT generate_customer_deposit_number($1, 'OVP')", ctx["tenant_id"]
-        )
+        deposit_number = await NOMOR.nomor_otomatis(
+            conn, ctx["tenant_id"], "SELECT generate_customer_deposit_number($1, 'OVP')", payment["payment_date"]
+        )  # A8 lanjutan
 
         created_deposit_id = await conn.fetchval(
             """
