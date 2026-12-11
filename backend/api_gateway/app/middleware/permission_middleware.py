@@ -360,6 +360,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/bank-deposits$", ["POST"], "kas_bank", "C"),
     (r"^/api/bank-deposits/preview$", ["POST"], "kas_bank", "C"),
     (r"^/api/bank-deposits/[^/]+/void$", ["POST"], "kas_bank", "V"),
+    (r"^/api/bank-deposits/[^/]+/void/preview$", ["POST"], "kas_bank", "V"),   # #13: salinan izin void (butir 6)
     (r"^/api/bank-transfers/[^/]+/submit-approval$", ["POST"], "kas_bank", "C"),  # C6a: ajukan persetujuan transfer draf; izin = buat transfer (salinan rute sejenis)
     (r"^/api/bank-transfers/[^/]+/post$", ["POST"], "kas_bank", "P"),
     (r"^/api/bank-transfers/[^/]+/post/preview$", ["POST"], "kas_bank", "P"),  # B8 pratinjau posting, izin = posting

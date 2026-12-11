@@ -48,8 +48,30 @@ SQL_BATCH_INS = (f"INSERT INTO {BATCH} (id, tenant_id, nomor, bank_account_id, c
 SQL_ITEM_INS = (f"INSERT INTO {ITEM} (tenant_id, batch_id, journal_line_id, amount, source_type, source_id, memo) VALUES ($1,$2,$3,$4,$5,$6,$7)")
 SQL_BATCH_BACA = (f"SELECT b.*, bt.status AS bt_status FROM {BATCH} b JOIN bank_transactions bt ON bt.id = b.bank_transaction_id AND bt.tenant_id = b.tenant_id "
                   "WHERE b.id = $1 AND b.tenant_id = $2 FOR UPDATE OF b")
+# #13 detail: nama rekening + akun penampung; item + tanggal jurnal penerimaan (journal_line -> journal_entry), urut seperti dulu.
+SQL_DETAIL = (f"SELECT b.*, bt.status AS bt_status, ba.account_name AS bank_nama, c.name AS penampung_nama FROM {BATCH} b "
+              "JOIN bank_transactions bt ON bt.id = b.bank_transaction_id AND bt.tenant_id = b.tenant_id "
+              "JOIN bank_accounts ba ON ba.id = b.bank_account_id AND ba.tenant_id = b.tenant_id "
+              "LEFT JOIN chart_of_accounts c ON c.id = b.clearing_account_id AND c.tenant_id = b.tenant_id "
+              "WHERE b.id = $1 AND b.tenant_id = $2")
+SQL_DETAIL_ITEM = (f"SELECT i.journal_line_id, i.amount, i.source_type, i.source_id, i.memo, je.journal_date AS tanggal FROM {ITEM} i "
+                   "LEFT JOIN journal_lines jl ON jl.id = i.journal_line_id "
+                   "LEFT JOIN journal_entries je ON je.id = jl.journal_id AND je.tenant_id = i.tenant_id "
+                   "WHERE i.batch_id = $1 AND i.tenant_id = $2 ORDER BY i.created_at")
 SQL_BATCH_VOID = f"UPDATE {BATCH} SET status = 'void', voided_at = NOW(), void_reason = $3 WHERE id = $1 AND tenant_id = $2"
 SQL_ITEM_LEPAS = f"UPDATE {ITEM} SET aktif = false WHERE batch_id = $1 AND tenant_id = $2"
+
+def teks_detail(b) -> dict:
+    from .teks_galat import tanggal_pendek
+    return {"deposit_date_text": tanggal_pendek(b["deposit_date"]), "bank_nama": b["bank_nama"], "penampung_nama": b["penampung_nama"]}
+
+
+def item_detail(i) -> dict:
+    from .teks_galat import tanggal_pendek
+    from .teks_giro_anggaran import uang_text
+    return {"id": str(i["journal_line_id"]), "jumlah": int(i["amount"]), "jumlah_text": uang_text(int(i["amount"])), "sumber": i["source_type"], "nomor": i["memo"],
+            "tanggal": i["tanggal"].isoformat() if i["tanggal"] else None, "tanggal_text": tanggal_pendek(i["tanggal"]) if i["tanggal"] else ""}
+
 
 PESAN = {
     "SETORAN_NONAKTIF": "Setoran bank belum diaktifkan untuk usaha ini.",
@@ -198,17 +220,39 @@ async def tulis(conn, ctx: dict, ba_id, clearing_id, tanggal, memo, r: dict, KT)
             "journal_id": str(w["journal_id"]), "journal_number": w["journal_number"], "tanggal": tanggal.isoformat()}
 
 
+SQL_BATCH_LIHAT = SQL_BATCH_BACA.replace(" FOR UPDATE OF b", "")
+
+
+async def rencana_batal(conn, tid: str, batch_id, alasan, bl: Blok, KT, kunci: bool = False) -> dict:
+    """PENENTU TUNGGAL batal setoran (#13): dipakai POST /void (bl tulis, kunci=True), POST /void/preview dan aksi_tersedia detail (bl pratinjau, READ ONLY).
+    Setoran -> sudah batal -> lalu penentu void Uang Masuk (KT.rencana_void_manual: rekon, periode, jurnal balik, saldo)."""
+    kosong = {"blocks": bl.daftar, "baris": [], "saldo": [], "tx": None, "je": None, "jumlah": Decimal(0), "batch": None}
+    b = await conn.fetchrow(SQL_BATCH_BACA if kunci else SQL_BATCH_LIHAT, batch_id, tid)
+    if not b:
+        bl.galat("SETORAN_TIDAK_DITEMUKAN", 404, PESAN["SETORAN_TIDAK_DITEMUKAN"])
+        return kosong
+    if b["status"] == "void" or b["bt_status"] == "VOIDED":
+        bl.galat("SETORAN_SUDAH_DIBATALKAN", 409, PESAN["SETORAN_SUDAH_DIBATALKAN"])
+        return {**kosong, "batch": b}
+    if kunci:
+        await KT.kunci_void_manual(conn, b["bank_transaction_id"])
+    r = await KT.rencana_void_manual(conn, tid, b["bank_transaction_id"], alasan, bl, kunci=kunci)
+    return {**r, "batch": b}
+
+
+def aksi_tersedia(r: dict) -> dict:
+    """Detail: aksi batal dari blok penentu yang SAMA (rencana_batal pratinjau)."""
+    blok = (r.get("blocks") or [None])[0]
+    return {"batal": {"boleh": blok is None, "kode": blok["code"] if blok else None, "pesan": blok["message"] if blok else None}}
+
+
 async def batal(conn, ctx: dict, batch_id, alasan: str, KT) -> dict:
-    """Void setoran = void Uang Masuk yang ada (jurnal pembalik, pagar periode/rekon) lalu item dilepas -> penerimaan kembali menunggu."""
+    """Void setoran = void Uang Masuk yang ada (jurnal pembalik, pagar periode/rekon) lalu item dilepas -> penerimaan kembali menunggu.
+    Satu-satunya PENULIS batal; pemeriksaan = rencana_batal (sama dgn /void/preview)."""
     tid = ctx["tenant_id"]
     await conn.execute(SQL_KUNCI, f"BANK_DEPOSIT_BATCH:{batch_id}")
-    b = await conn.fetchrow(SQL_BATCH_BACA, batch_id, tid)
-    if not b:
-        raise galat("SETORAN_TIDAK_DITEMUKAN", 404)
-    if b["status"] == "void" or b["bt_status"] == "VOIDED":
-        raise galat("SETORAN_SUDAH_DIBATALKAN", 409)
-    await KT.kunci_void_manual(conn, b["bank_transaction_id"])
-    r = await KT.rencana_void_manual(conn, tid, b["bank_transaction_id"], alasan, Blok(False), kunci=True)
+    r = await rencana_batal(conn, tid, batch_id, alasan, Blok(False), KT, kunci=True)
+    b = r["batch"]
     v = await KT.tulis_void_manual(conn, ctx, b["bank_transaction_id"], alasan, r)
     await conn.execute(SQL_ITEM_LEPAS, batch_id, tid)
     await conn.execute(SQL_BATCH_VOID, batch_id, tid, alasan)
