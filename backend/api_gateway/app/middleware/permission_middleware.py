@@ -1319,6 +1319,7 @@ ROUTE_PERMISSIONS: List[Tuple[str, List[str], str, str]] = [
     (r"^/api/journals/by\-account/[^/]+$", ["GET"], "journal", "R"),
     (r"^/api/journals/by\-source/[^/]+/[^/]+$", ["GET"], "journal", "R"),
     (r"^/api/kasbank/accounts$", ["GET"], "kas_bank", "R"),
+    (r"^/api/kasbank/kandidat-sumber$", ["GET"], "kas_bank", "R"),   # B6a: + baca Tagihan (purchase_invoice R) diperiksa di rute (irisan)
     (r"^/api/kasbank/accounts/[^/]+/summary$", ["GET"], "kas_bank", "R"),
     (r"^/api/kasbank/accounts/[^/]+/transactions$", ["GET"], "kas_bank", "R"),
     (r"^/api/kasbank/stats$", ["GET"], "kas_bank", "R"),

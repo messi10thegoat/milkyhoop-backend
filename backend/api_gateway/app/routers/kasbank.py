@@ -461,3 +461,31 @@ async def get_kasbank_stats(request: Request):
     except Exception as e:
         logger.error(f"Error getting stats: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to get stats")
+
+
+@router.get("/kandidat-sumber")
+async def kandidat_sumber(request: Request, vendor_id: Optional[str] = Query(None, max_length=36)):
+    """B6a: tagihan pembelian terbuka (sisa compute_ap_outstanding) sebagai kandidat dokumen sumber Uang keluar. BACA SAJA, flag gelap
+    kasbank_kandidat_sumber_v1. Izin = kas_bank R (middleware) DAN baca Tagihan (purchase_invoice R) -- irisan; tanpa izin Tagihan -> 403."""
+    from uuid import UUID as _UUID
+    from ..middleware.permission_middleware import izin_rute_pengguna
+    from ..services import kasbank_kandidat_sumber as KKS
+    from ..services.galat_berkode import GalatBerkode
+    user = getattr(request.state, "user", None)
+    if not user or not user.get("tenant_id"):
+        raise HTTPException(status_code=401, detail="Silakan masuk terlebih dahulu.")
+    tid = user["tenant_id"]
+    if vendor_id:
+        try:
+            vendor_id = str(_UUID(vendor_id))
+        except ValueError:
+            raise GalatBerkode(422, "DATA_TIDAK_SAH", "vendor_id tidak sah.", field="vendor_id")
+    if (await izin_rute_pengguna(user, [KKS.JALUR_BACA_TAGIHAN], "GET")).get(KKS.JALUR_BACA_TAGIHAN) is not True:
+        raise GalatBerkode(403, "IZIN_TAGIHAN_DIPERLUKAN", "Anda tidak punya izin melihat tagihan pembelian.")
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not await conn.fetchval(KKS.SQL_FLAG, tid, KKS.FLAG):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Fitur ini belum tersedia untuk usaha Anda.")
+        hari_ini = await tanggal_dokumen(conn, tid)
+        rows = await conn.fetch(KKS.SQL_KANDIDAT, tid, vendor_id, KKS.MAKS + 1)
+        return {"success": True, "data": KKS.susun(rows, hari_ini, vendor_id)}
