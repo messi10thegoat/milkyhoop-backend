@@ -20,6 +20,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from . import teks_galat as tg
+from . import pagar_adjustment
 from .bayar_keluar_rencana import Blok, periode_terbuka
 from .jaga_rekonsiliasi import tolak_void_baris_bila_terekonsiliasi, tolak_void_bila_terekonsiliasi
 from .pagar_uang_muka import tolak_akun_lawan_bank
@@ -617,6 +618,8 @@ async def tulis_void_manual(conn, ctx: dict, transaction_id, alasan, r: dict) ->
     reversed_by_id, Law 2), mirror bank_transaction (BankSync Rule 3), baris asli ditandai VOIDED. -> {reversal_journal_id, reversal_number}."""
     tx, orig_je = r["tx"], r["je"]
     hari_ini = await tanggal_dokumen(conn, ctx["tenant_id"])  # t10-tanggal-bisnis
+    if penyesuaian(tx):
+        await pagar_adjustment.jaga(conn, ctx["tenant_id"], hari_ini)  # T27 (flag kasbank_pagar_adjustment_v1): tanggal jurnal pembalik
     reversal_journal_id = uuid_module.uuid4()
     # BUKAN transaction_number: NULL untuk transaksi manual -> "RV-None"; nomor jurnal asli unik + maks satu pembalikan (Law 26) -> unik.
     reversal_number = f"RV-{orig_je['journal_number']}"
