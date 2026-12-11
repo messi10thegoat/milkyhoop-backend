@@ -209,6 +209,23 @@ def peringatan_selisih(selisih: Optional[dict], perlu: list) -> list:
              "pesan": f"Total faktur {selisih['teks']} {arah} total nota. Periksa jumlah dan harga sebelum Setuju."}]
 
 
+def jatuh_tempo_dari_termin(tanggal: Any, jatuh_tempo: Any, termin_hari: Any) -> Any:
+    """Syarat bayar "N hari" di nota -> jatuh tempo = tanggal + N (pola Accurate/QuickBooks: termin bersih N hari).
+    Hanya mengisi bila jatuh tempo kosong/tak sah atau sama dengan tanggal (agen mengisi bawaan); tanggal tertulis menang."""
+    if isinstance(termin_hari, bool) or not isinstance(termin_hari, (int, float)) or int(termin_hari) != termin_hari:
+        return jatuh_tempo
+    n = int(termin_hari)
+    if not (0 < n <= 365) or not (isinstance(tanggal, str) and _TGL.match(tanggal)):
+        return jatuh_tempo
+    if isinstance(jatuh_tempo, str) and _TGL.match(jatuh_tempo) and jatuh_tempo != tanggal:
+        return jatuh_tempo
+    from datetime import date, timedelta
+    try:
+        return (date.fromisoformat(tanggal) + timedelta(days=n)).isoformat()
+    except ValueError:
+        return jatuh_tempo
+
+
 def tambah_peringatan_jatuh_tempo(amplop: Any, hari_ini) -> None:
     """AUDIT-UX-MB-R2 #4 (MILKYBOOK 10 Des): jatuh tempo nota < tanggal bisnis tenant -> peringatan INFO di Tinjau (teks server).
     Tidak memblok Setuju (bukan aturan uang). Idempoten; amplop lain / tanggal tak terbaca / hari_ini None = tak disentuh."""
