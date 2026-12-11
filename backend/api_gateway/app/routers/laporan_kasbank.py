@@ -98,6 +98,20 @@ async def histori_bank(request: Request, bank_account_id: UUID = Query(...), dar
         return LK.histori(LK.rek_dict(rek[0]), awal, baris, akhir, d, s, potong)
 
 
+@router.get("/kasbank/rekening-koran")
+async def rekening_koran(request: Request, bank_account_id: UUID = Query(...), dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None)):
+    """Butir 5: laporan seragam per rekening (saldo awal, mutasi + saldo berjalan + akun lawan, saldo akhir, kontrol GL). Read-only, flag laporan_kasbank_v1."""
+    tid, pool = await _siap(request, dari, sampai)
+    async with pool.acquire() as conn:
+        await LK.wajib_aktif(conn, tid)
+        d, s = LK.periode(dari, sampai, await conn.fetchval(LK.SQL_HARI_INI, tid))
+        rek = await _rekening(conn, tid, bank_account_id, None, True)
+        awal = (await _saldo(conn, tid, rek, d, sebelum=True)).get(rek[0]["coa_id"], 0)
+        akhir = (await _saldo(conn, tid, rek, s)).get(rek[0]["coa_id"], 0)
+        baris, lawan, potong = await _mutasi(conn, tid, rek, d, s)
+        return LK.rekening_koran(LK.rek_dict(rek[0]), awal, baris, lawan, akhir, d, s, potong)
+
+
 async def _pecahan(request, dari, sampai, bank_account_id, jenis):
     tid, pool = await _siap(request, dari, sampai)
     async with pool.acquire() as conn:

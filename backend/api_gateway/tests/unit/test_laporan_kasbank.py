@@ -136,7 +136,7 @@ def test_semua_rute_cek_flag_dulu_dan_sql_aman():
 
 def test_rute_terdaftar_get_saja_di_bawah_api_reports():
     paths = {(r.path, tuple(sorted(r.methods))) for r in R.router.routes}
-    assert paths == {(f"/kasbank/{n}", ("GET",)) for n in ("daftar-kas", "histori-bank", "ringkasan-penerimaan", "ringkasan-pembayaran", "rincian-penerimaan", "rincian-pembayaran", "rincian-beban", "arus-kas-akun", "transaksi-terekonsiliasi", "transaksi-belum-terekonsiliasi", "export")}
+    assert paths == {(f"/kasbank/{n}", ("GET",)) for n in ("daftar-kas", "histori-bank", "ringkasan-penerimaan", "ringkasan-pembayaran", "rincian-penerimaan", "rincian-pembayaran", "rincian-beban", "rekening-koran", "arus-kas-akun", "transaksi-terekonsiliasi", "transaksi-belum-terekonsiliasi", "export")}
 
 
 def test_daftar_kas_kontrol_independen_selisih_terlihat():

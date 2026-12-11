@@ -158,6 +158,17 @@ def histori(rek: dict, saldo_awal: Decimal, baris_sql: list, saldo_gl_akhir: Dec
             "kontrol": {"saldo_buku_besar": U(saldo_gl_akhir), "selisih": U(selisih), "dihitung": not terpotong}}
 
 
+def rekening_koran(rek: dict, saldo_awal: Decimal, baris_sql: list, lawan_sql: list, saldo_gl_akhir: Decimal, dari: date, sampai: date, terpotong: bool) -> dict:
+    """Rekening Koran (butir 5): kontrak laporan seragam = histori() (saldo awal, saldo berjalan, total, kontrol vs GL) + tiap baris memuat akun lawan
+    (`lawan`, `lawan_text`) agar terbaca seperti koran bank. Bentuk lama /bank-accounts/{id}/statement tidak diubah."""
+    d = histori(rek, saldo_awal, baris_sql, saldo_gl_akhir, dari, sampai, terpotong)
+    for row, p in zip(d["baris"], pecah_lawan(baris_sql, lawan_sql)):
+        row["lawan"] = [{"kode": l["kode"], "nama": l["nama"], "jumlah": U(l["jumlah"])} for l in p["lawan"]]
+        row["lawan_text"] = ", ".join(f"{l['kode']} {l['nama']}" if l["kode"] else l["nama"] for l in p["lawan"])
+    d["jumlah_transaksi"] = len(d["baris"])
+    return d
+
+
 def _alokasi(jumlah: Decimal, bobot: list) -> list:
     """Bagi `jumlah` ke bobot proporsional; sisa pembulatan (satuan rupiah) ke bobot terbesar -> jumlah bagian == jumlah persis."""
     tot = sum(bobot, Decimal(0))

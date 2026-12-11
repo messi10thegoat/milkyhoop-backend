@@ -64,3 +64,21 @@ def test_rute_get_cek_flag_dulu_dan_sql_lawan_memuat_tipe():
     src = inspect.getsource(R._pecahan)
     assert src.index("LK.wajib_aktif(") < src.index("conn.fetch")
     assert "rincian_beban" in inspect.getsource(R.rincian_beban) and set(LK.TIPE_BEBAN) == {"EXPENSE", "OTHER_EXPENSE", "COGS"}
+
+
+# ---- butir 5: Rekening Koran ----
+def test_rekening_koran_saldo_berjalan_lawan_dan_kontrol():
+    b = [x for x in BARIS if x["account_id"] == BCA]
+    r = LK.rekening_koran(LK.rek_dict(REK[0]), D(1000000), b, LAWAN, D(1000000 - 300000 - 500000 - 200000), *P, False)
+    assert [x["saldo"]["nilai"] for x in r["baris"]] == [700000, 200000, 0] and r["saldo_akhir"]["nilai"] == 0
+    assert r["kontrol"]["selisih"]["nilai"] == 0 and r["jumlah_transaksi"] == 3
+    assert r["baris"][0]["lawan_text"] == "6-1 Listrik, 6-2 Air" and r["baris"][1]["lawan_text"] == "2-1 Utang Usaha"
+    assert r["baris"][2]["lawan"][0]["kode"] == "1-1"            # transfer ke Kas
+
+
+def test_rekening_koran_selisih_gl_terlihat_dan_rute_cek_flag_dulu():
+    b = [x for x in BARIS if x["account_id"] == BCA]
+    r = LK.rekening_koran(LK.rek_dict(REK[0]), D(0), b, LAWAN, D(5), *P, False)
+    assert r["kontrol"]["selisih"]["nilai"] != 0
+    src = inspect.getsource(R.rekening_koran)
+    assert src.index("LK.wajib_aktif(") < src.index("conn.fetch") and "current_balance" not in src
