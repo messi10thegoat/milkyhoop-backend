@@ -72,7 +72,7 @@ def pratinjau(t, tgl=JADWAL, kt=None):
 # ---------------------------------------------------------------- (1) generate/preview
 def test_pratinjau_jalan_sah_memuat_jurnal_saldo_kemunculan_itu():
     out, kt = pratinjau(baris_templat())
-    assert out["ok"] and not out["blocks"] and len(out["jurnal"]) == 2 and out["saldo"][0]["sesudah"] == 3000000
+    assert out["ok"] and not out["blocks"] and len(out["jurnal"]) == 2 and float(out["saldo"][0]["sesudah"]) == 3000000
     assert kt.dipanggil == [(BA, JADWAL, True)] and out["tanggal"] == "2026-12-01" and out["tanggal_text"]
 
 

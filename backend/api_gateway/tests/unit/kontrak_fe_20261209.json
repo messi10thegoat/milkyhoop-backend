@@ -77,6 +77,10 @@
       "alasan": null,
       "tersedia": true
      },
+     "hapus": {
+      "alasan": null,
+      "tersedia": true
+     },
      "pause": {
       "alasan": null,
       "tersedia": true
@@ -96,6 +100,7 @@
     },
     "amount": 5000000,
     "amount_text": "5.000.000",
+    "arah_text": "Uang Keluar",
     "bank_account_id": "00000000-0000-0000-0000-000000000003",
     "bank_account_name": "BCA",
     "berakhir_text": null,
@@ -109,6 +114,7 @@
     "jumlah_dibuat": 0,
     "last_bank_transaction_id": null,
     "last_date": null,
+    "last_date_text": null,
     "mulai_text": "31 Des 2026",
     "nama": "Sewa ruko",
     "next_date": "2026-12-31",
@@ -129,6 +135,10 @@
       "alasan": "Templat sedang dijeda; lanjutkan dulu.",
       "tersedia": false
      },
+     "hapus": {
+      "alasan": null,
+      "tersedia": true
+     },
      "pause": {
       "alasan": "Templat sudah dijeda.",
       "tersedia": false
@@ -148,6 +158,7 @@
     },
     "amount": 5000000,
     "amount_text": "5.000.000",
+    "arah_text": "Uang Keluar",
     "bank_account_id": "00000000-0000-0000-0000-000000000003",
     "bank_account_name": "BCA",
     "berakhir_text": null,
@@ -161,6 +172,7 @@
     "jumlah_dibuat": 0,
     "last_bank_transaction_id": null,
     "last_date": null,
+    "last_date_text": null,
     "mulai_text": "31 Des 2026",
     "nama": "Sewa ruko",
     "next_date": "2026-12-31",
@@ -185,6 +197,10 @@
      "alasan": "Templat sudah dihentikan.",
      "tersedia": false
     },
+    "hapus": {
+     "alasan": null,
+     "tersedia": true
+    },
     "pause": {
      "alasan": "Templat sudah dihentikan.",
      "tersedia": false
@@ -204,6 +220,7 @@
    },
    "amount": 5000000,
    "amount_text": "5.000.000",
+   "arah_text": "Uang Keluar",
    "bank_account_id": "00000000-0000-0000-0000-000000000003",
    "bank_account_name": "BCA",
    "berakhir_text": null,
@@ -217,6 +234,7 @@
    "jumlah_dibuat": 0,
    "last_bank_transaction_id": null,
    "last_date": null,
+   "last_date_text": null,
    "mulai_text": "31 Des 2026",
    "nama": "Sewa ruko",
    "next_date": "2026-12-31",
@@ -240,6 +258,10 @@
      "alasan": null,
      "tersedia": true
     },
+    "hapus": {
+     "alasan": null,
+     "tersedia": true
+    },
     "pause": {
      "alasan": null,
      "tersedia": true
@@ -259,6 +281,7 @@
    },
    "amount": 5000000,
    "amount_text": "5.000.000",
+   "arah_text": "Uang Keluar",
    "bank_account_id": "00000000-0000-0000-0000-000000000003",
    "bank_account_name": "BCA",
    "berakhir_text": null,
@@ -272,6 +295,7 @@
    "jumlah_dibuat": 0,
    "last_bank_transaction_id": null,
    "last_date": null,
+   "last_date_text": null,
    "mulai_text": "31 Des 2026",
    "nama": "Sewa ruko",
    "next_date": "2027-01-31",

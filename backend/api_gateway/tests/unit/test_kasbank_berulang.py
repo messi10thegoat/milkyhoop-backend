@@ -172,7 +172,7 @@ def test_kabel_rute_dan_izin_struktural():
     from app.routers import bank_recurring as R
     app = Path(__file__).resolve().parents[2] / "app"
     src = (app / "routers" / "bank_recurring.py").read_text()
-    assert src.count("await KB.siap(") == 11 and "KT.rencana_tx_manual" not in src      # setiap rute (11 termasuk E3 ekspor + Lewati + B0d pratinjau; Hentikan lewat _status): pagar flag/tabel dulu; penulis hanya di service
+    assert src.count("await KB.siap(") == 12 and "KT.rencana_tx_manual" not in src      # setiap rute (12 termasuk E3 ekspor + Lewati + B0d pratinjau + FE2 #17 generate/preview; Hentikan lewat _status): pagar flag/tabel dulu; penulis hanya di service
     assert "KB.eksekusi(conn, ctx, templat_id, body.tanggal_jadwal" in src
     pm = (app / "middleware" / "permission_middleware.py").read_text()
     assert pm.count('"/api/bank-recurring') + len(re.findall(r'\^/api/bank-recurring', pm)) >= 7
@@ -414,7 +414,7 @@ def test_b0e_aksi_tersedia_sejalan_dengan_guard_dan_alasan_c2_c3():
     lama = {"status": "active", "next_date": "2026-01-31", "end_date": "2026-01-15"}
     a = KB.aksi_tersedia(lama)
     assert KB.status_text(lama) == "Berakhir"
-    assert {k for k, v in a.items() if v["tersedia"]} == {"stop"}
+    assert {k for k, v in a.items() if v["tersedia"]} == {"stop", "hapus"}
     assert "berakhir" in a["generate"]["alasan"] and "berakhir" in a["skip"]["alasan"]
     assert "berakhir" in KB.aksi_tersedia({**lama, "status": "ended"})["stop"]["alasan"]                  # C3
     assert KB.aksi_tersedia({"status": "ended", "next_date": "2026-01-31", "end_date": None})["stop"]["alasan"] == "Templat sudah dihentikan."

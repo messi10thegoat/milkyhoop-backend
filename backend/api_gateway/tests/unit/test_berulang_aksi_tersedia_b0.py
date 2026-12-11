@@ -10,7 +10,7 @@ from app.routers import bank_recurring as BR
 from app.services import kasbank_berulang as KB
 
 TGL = date(2026, 1, 31)
-AKSI = ("pause", "resume", "stop", "skip", "generate")
+AKSI = ("pause", "resume", "stop", "skip", "generate", "hapus")  # hapus: FE2 #17 (penentu = DELETE, selalu tersedia)
 
 
 def _b(status, **o):
@@ -20,9 +20,9 @@ def _b(status, **o):
 
 
 @pytest.mark.parametrize("status,tersedia", [
-    ("active", {"pause", "stop", "skip", "generate"}),
-    ("paused", {"resume", "stop"}),
-    ("ended", set()),
+    ("active", {"pause", "stop", "skip", "generate", "hapus"}),
+    ("paused", {"resume", "stop", "hapus"}),
+    ("ended", {"hapus"}),
 ])
 def test_matriks_aksi_per_status(status, tersedia):
     a = KB.aksi_tersedia(_b(status))
