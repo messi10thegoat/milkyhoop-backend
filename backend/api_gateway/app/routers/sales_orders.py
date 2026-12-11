@@ -484,12 +484,12 @@ async def get_sales_order_aggregate(
 
 
 @router.get("/next-number")
-async def nomor_so_berikut(request: Request):
+async def nomor_so_berikut(request: Request, tanggal: Optional[str] = Query(None, alias="date", max_length=10)):
     """BUG-149: nomor otomatis BERIKUTNYA untuk form (PERKIRAAN: hanya baca, seri tak dimakan; penulis paralel bisa mengambilnya dulu)."""
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
-        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "sales_order"), "estimated": True}}
+        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "sales_order", tanggal), "estimated": True}}
 
 
 @router.get("/defaults")
@@ -830,7 +830,8 @@ async def create_sales_order(request: Request, body: CreateSalesOrderRequest, re
                         response.headers["X-Idempotent-Replay"] = "true"
                         return SalesOrderResponse(**_lama)
 
-                order_number = await NOMOR.tetapkan_nomor(conn, ctx["tenant_id"], "sales_order", getattr(body, "order_number", None))
+                order_number = await NOMOR.tetapkan_nomor(conn, ctx["tenant_id"], "sales_order", getattr(body, "order_number", None),
+                                                   tanggal=getattr(body, "order_date", None))
 
                 _items = [item.model_dump() for item in body.items]
                 await turunkan_tarif_baris(conn, ctx["tenant_id"], _items, "tax_id")  # #34

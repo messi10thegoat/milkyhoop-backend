@@ -1025,7 +1025,7 @@ class BillsService:
 
                 # 1. Nomor: manual (trim, terpakai -> 409) atau otomatis yang melompati terpakai (nomor_tagihan, satu aturan)
                 invoice_number = await NOMOR.tetapkan_nomor(conn, tenant_id, "bill", request.get("invoice_number"),
-                                                            NOMOR.GENERATOR_TAGIHAN_V1)
+                                                            NOMOR.GENERATOR_TAGIHAN_V1, tanggal=request.get("issue_date"))
 
                 # 2. Get vendor name
                 vendor_name = request.get("vendor_name")
@@ -2507,7 +2507,7 @@ class BillsService:
                     return {"success": False, "message": _bloks[0]["message"], "data": None}
 
                 # 1. Nomor: manual (trim, terpakai -> 409) atau otomatis yang melompati terpakai (nomor_tagihan, satu aturan)
-                invoice_number = await NOMOR.tetapkan_nomor(conn, tenant_id, "bill", request.get("invoice_number"))
+                invoice_number = await NOMOR.tetapkan_nomor(conn, tenant_id, "bill", request.get("invoice_number"), tanggal=request.get("issue_date"))
 
                 # 2. Resolve vendor (auto-create if needed)
                 vendor_id = request.get("vendor_id")

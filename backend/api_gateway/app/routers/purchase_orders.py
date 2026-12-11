@@ -543,12 +543,12 @@ async def get_purchase_order_aggregate(
 
 
 @router.get("/next-number")
-async def nomor_po_berikut(request: Request):
+async def nomor_po_berikut(request: Request, tanggal: Optional[str] = Query(None, alias="date", max_length=10)):
     """BUG-149: nomor otomatis BERIKUTNYA untuk form (PERKIRAAN: hanya baca, seri tak dimakan; penulis paralel bisa mengambilnya dulu)."""
     ctx = get_user_context(request)
     pool = await get_pool()
     async with pool.acquire() as conn:
-        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "purchase_order"), "estimated": True}}
+        return {"success": True, "data": {"number": await NOMOR.pratinjau(conn, ctx["tenant_id"], "purchase_order", tanggal), "estimated": True}}
 
 
 @router.get("/{po_id}", response_model=PurchaseOrderDetailResponse)
@@ -792,7 +792,7 @@ async def create_purchase_order(request: Request, body: CreatePurchaseOrderReque
                 terms = await bawaan_termin(conn, ctx["tenant_id"], body.payment_terms_days, vendor["id"] if vendor else None)  # BUG-205: snapshot
 
                 # Nomor: manual (sudah dipakai -> 409) atau otomatis yang melompati terpakai (V475). UNIQUE = penegak akhir.
-                po_number = await NOMOR.tetapkan_nomor(conn, ctx["tenant_id"], "purchase_order", body.po_number)
+                po_number = await NOMOR.tetapkan_nomor(conn, ctx["tenant_id"], "purchase_order", body.po_number, tanggal=getattr(body, "po_date", None))
 
                 h = await PR.hitung_po(conn, ctx["tenant_id"], [item.model_dump() for item in body.items], body.discount_percent,
                                        body.discount_amount, body.tax_rate, tolak=True)  # BUG-088: + faktor DPP

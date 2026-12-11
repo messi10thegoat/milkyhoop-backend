@@ -9,6 +9,7 @@
   sama (pelanggaran unik lain tidak disamarkan jadi 'nomor terpakai').
 Duplikat peka huruf besar-kecil, sama dengan indeks (putusan MASTER 12 Nov; tak peka = indeks baru = migrasi)."""
 import re
+from datetime import date, datetime
 from typing import NamedTuple, Optional
 
 from asyncpg import UniqueViolationError
@@ -41,6 +42,7 @@ JENIS = {
                             "SELECT generate_purchase_order_number($1, 'PO')", "uq_po_tenant_number"),
 }
 GENERATOR_TAGIHAN_V1 = "SELECT generate_bill_number($1, 'BILL')"
+FLAG_TANGGAL = "penomoran_tanggal_dokumen_v1"   # A8 tahap 2 (flag gelap): nomor otomatis ikut TANGGAL DOKUMEN, bukan hari ini
 _BATAS_LOMPAT = 100000  # == batas percobaan generator DB
 
 
@@ -75,20 +77,53 @@ async def pastikan_bebas(conn, tenant_id: str, jenis: str, nomor: str, kecuali_i
         raise galat_terpakai(nomor)
 
 
-async def tetapkan_nomor(conn, tenant_id: str, jenis: str, manual, generator: Optional[str] = None) -> str:
-    """Nomor dokumen yang dipakai saat BUAT: manual (valid, bebas) atau otomatis dari generator DB (menaikkan seri)."""
+def ke_tanggal(x) -> Optional[date]:
+    """date | datetime | 'YYYY-MM-DD' | None -> date | None (tak terbaca -> None = perilaku lama)."""
+    if isinstance(x, datetime):
+        return x.date()
+    if isinstance(x, date):
+        return x
+    try:
+        return date.fromisoformat(str(x)[:10]) if x else None
+    except ValueError:
+        return None
+
+
+async def tanggal_nomor(conn, tenant_id: str, tanggal) -> Optional[date]:
+    """Tanggal dokumen untuk periode nomor bila flag penomoran_tanggal_dokumen_v1 NYALA dan tanggal terbaca; selain itu None (= tanggal bisnis hari ini, perilaku lama)."""
+    tgl = ke_tanggal(tanggal)
+    if tgl is None:
+        return None
+    ok = await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tenant_id, FLAG_TANGGAL)
+    return tgl if ok else None
+
+
+def dengan_tanggal(sql: str) -> str:
+    """'SELECT generate_x($1, ...)' -> sama + argumen bernama p_tanggal = $2 (V542: p_tanggal DEFAULT NULL; nama dipakai agar tak bergantung urutan prefiks)."""
+    assert sql.rstrip().endswith(")")
+    return sql.rstrip()[:-1] + ", p_tanggal => $2::date)"
+
+
+async def tetapkan_nomor(conn, tenant_id: str, jenis: str, manual, generator: Optional[str] = None, tanggal=None) -> str:
+    """Nomor dokumen yang dipakai saat BUAT: manual (valid, bebas) atau otomatis dari generator DB (menaikkan seri).
+    `tanggal` = tanggal dokumen; dipakai hanya bila flag A8 nyala di tenant (tanpa flag/tanggal: perilaku lama)."""
     nomor = bersihkan(manual)
     if nomor is None:
-        return await conn.fetchval(generator or JENIS[jenis].generator, tenant_id)
+        tgl = await tanggal_nomor(conn, tenant_id, tanggal)
+        sql = generator or JENIS[jenis].generator
+        if tgl is not None:
+            return await conn.fetchval(dengan_tanggal(sql), tenant_id, tgl)
+        return await conn.fetchval(sql, tenant_id)
     await pastikan_bebas(conn, tenant_id, jenis, nomor)
     return nomor
 
 
-async def pratinjau(conn, tenant_id: str, jenis: str) -> str:
+async def pratinjau(conn, tenant_id: str, jenis: str, tanggal=None) -> str:
     """Nomor otomatis BERIKUTNYA: rumus SAMA dengan generator DB (seri per tenant + bulan tanggal bisnis, nomor terpakai
     dilompati), dibaca saja, seri TAK dinaikkan. PERKIRAAN: penulis paralel bisa mengambilnya dulu."""
     j = JENIS[jenis]
-    bl = await conn.fetchrow("SELECT TO_CHAR(tanggal_bisnis($1), 'YYYY-MM') AS ym, TO_CHAR(tanggal_bisnis($1), 'YYMM') AS yymm", tenant_id)
+    tgl = await tanggal_nomor(conn, tenant_id, tanggal)       # A8: ?date= dari form; tanpa flag/tanggal = hari ini (lama)
+    bl = await conn.fetchrow("SELECT TO_CHAR(COALESCE($2::date, tanggal_bisnis($1)), 'YYYY-MM') AS ym, TO_CHAR(COALESCE($2::date, tanggal_bisnis($1)), 'YYMM') AS yymm", tenant_id, tgl)
     last = await conn.fetchval(f"SELECT last_number FROM {j.seri} WHERE tenant_id = $1 AND year_month = $2", tenant_id, bl["ym"])
     awalan = f"{j.awalan}-{bl['yymm']}-"
     terpakai = {r["n"] for r in await conn.fetch(
