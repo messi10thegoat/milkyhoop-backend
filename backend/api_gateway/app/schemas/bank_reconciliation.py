@@ -149,6 +149,13 @@ class AccountSummary(BaseModel):
     saldo_text: Optional[str] = None
     last_reconciled_date: Optional[str] = None
     last_reconciled_balance: Optional[float] = None
+    status: Optional[str] = None  # perlu | berjalan | selesai (aturan SAMA dgn FE statusRekon)
+    status_text: Optional[str] = None
+    last_reconciled_balance_text: Optional[str] = None
+    last_reconciled_date_text: Optional[str] = None
+    statement_date_text: Optional[str] = None
+    statement_balance_text: Optional[str] = None
+    unreconciled_difference_text: Optional[str] = None
     statement_balance: Optional[float] = None
     statement_date: Optional[str] = None
     unreconciled_difference: Optional[float] = None
@@ -196,6 +203,15 @@ class SessionListItem(BaseModel):
     total_lines: int = 0
     difference: Optional[float] = None
     difference_text: Optional[str] = None  # selisih sampai sen dari server
+    status_text: Optional[str] = None
+    statement_date_text: Optional[str] = None
+    statement_start_date_text: Optional[str] = None
+    statement_end_date_text: Optional[str] = None
+    statement_beginning_balance_text: Optional[str] = None
+    statement_ending_balance_text: Optional[str] = None
+    cleared_balance_text: Optional[str] = None
+    created_at_text: Optional[str] = None
+    completed_at_text: Optional[str] = None
 
     # Ledger balance from journal_lines (BankSync Rule 6)
     ledger_balance: Optional[float] = None
@@ -308,6 +324,15 @@ class SessionDetail(BaseModel):
     cleared_balance: Optional[float] = None
     difference: Optional[float] = None
     difference_text: Optional[str] = None  # selisih sampai sen dari server
+    status_text: Optional[str] = None
+    statement_date_text: Optional[str] = None
+    statement_start_date_text: Optional[str] = None
+    statement_end_date_text: Optional[str] = None
+    statement_beginning_balance_text: Optional[str] = None
+    statement_ending_balance_text: Optional[str] = None
+    cleared_balance_text: Optional[str] = None
+    created_at_text: Optional[str] = None
+    completed_at_text: Optional[str] = None
 
     # Ledger balance from journal_lines (BankSync Rule 6)
     ledger_balance: Optional[float] = None  # saldo buku jurnal efektif sampai sen (= /bank-accounts)

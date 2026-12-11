@@ -29,6 +29,7 @@ from ..services import saldo_rekening as SR
 from ..services import kasbank_void_bisa as KVB
 from ..services import kasbank_sumber_dok as KSD
 from ..services.teks_giro_anggaran import uang_text
+from ..services import kasbank_teks_kontrak as KTK  # #4/#5/#7 teks tampil kontrak K&B
 from decimal import Decimal
 
 from ..services import teks_galat as tg
@@ -181,7 +182,7 @@ async def list_bank_accounts(
                     f"SELECT COALESCE(SUM(x.saldo) FILTER (WHERE x.account_type <> '{KD.TIPE_KARTU}'), 0) AS s, "
                     f"COALESCE(-SUM(x.saldo) FILTER (WHERE x.account_type = '{KD.TIPE_KARTU}'), 0) AS k "
                     f"FROM (SELECT ba.account_type, {KD.sql_saldo('ba')} AS saldo FROM bank_accounts ba WHERE {where_clause}) x", *params)
-                jumlah = {"sum_saldo": KD.rp(r["s"]), "sum_kewajiban_kartu": KD.rp(r["k"])}
+                jumlah = {"sum_saldo": KD.rp(r["s"]), "sum_kewajiban_kartu": KD.rp(r["k"]), "sum_saldo_text": tg.rp(r["s"]), "sum_kewajiban_kartu_text": tg.rp(r["k"])}
 
             # Get items with CoA info
             query = f"""
@@ -224,6 +225,7 @@ async def list_bank_accounts(
                     "created_at": row["created_at"].isoformat(),
                     "saldo": KD.rp(row["ledger_balance"]),
                     "jumlah_text": tg.rp(row["ledger_balance"]),
+                    "saldo_text": tg.rp(row["ledger_balance"]),  # #5: bertanda ("Rp -5.000"); sama dgn jumlah_text
                     "account_type_text": KD.tipe_text(row["account_type"]),
                     "position_text": KD.position_text_rekening(row["is_active"], row["account_type"], row["ledger_balance"], row["is_default"]),
                     "aksi": (KD.aksi_semua_rekening(row["is_active"], row["account_type"], row["ledger_balance"]) or [None])[0],
@@ -1177,6 +1179,7 @@ async def get_bank_transactions(
                 {
                     "id": str(row["id"]),
                     "transaction_date": row["transaction_date"].isoformat(),
+                    "transaction_date_text": KTK.tgl(row["transaction_date"]),  # #7
                     "transaction_type": row["transaction_type"],
                     "amount": row["amount"],
                     "running_balance": row["running_balance"],
@@ -1916,7 +1919,7 @@ async def list_pending_transactions(request: Request, bank_account_id: UUID, sta
         await AR.wajib(conn, ctx["tenant_id"], [bank_account_id])   # B5: daftar pengajuan ikut akses rekening (BUG-508 unit)
         rows = await conn.fetch(KP.SQL_TUNDA_DAFTAR, ctx["tenant_id"], bank_account_id, status)
     return {"success": True, "data": [
-        {"id": str(r["id"]), "nomor": r["nomor"], "direction": r["direction"], "transaction_date": r["transaction_date"].isoformat(),
+        {"id": str(r["id"]), "nomor": r["nomor"], "direction": r["direction"], "transaction_date": r["transaction_date"].isoformat(), "transaction_date_text": KTK.tgl(r["transaction_date"]),
          "amount": float(r["amount"]), "description": r["description"], "status": r["status"],
          "approval_status": r["approval_status"], "approval_level": r["current_level"],
          "approval_request_id": str(r["request_id"]) if r["request_id"] else None,

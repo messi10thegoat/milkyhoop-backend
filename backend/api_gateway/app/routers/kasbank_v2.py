@@ -32,6 +32,7 @@ import asyncpg
 import uuid as uuid_module
 
 from ..services import idem_buat
+from ..services import kasbank_teks_kontrak as KTK  # #7
 from ..services import kasbank_tulis as KT
 from ..services.bayar_keluar_rencana import Blok
 from ..schemas.kasbank_v2 import (
@@ -92,6 +93,7 @@ def _serialize_tx(row) -> dict:
         "transaction_date": row["transaction_date"].isoformat()
         if row["transaction_date"]
         else None,
+        "transaction_date_text": KTK.tgl(row["transaction_date"]),  # #7
         "transaction_type": row["transaction_type"],
         "amount": int(amount),
         "running_balance": int(row["running_balance"]),

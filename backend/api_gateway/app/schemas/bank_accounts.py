@@ -184,6 +184,7 @@ class BankAccountListItem(BaseModel):
     # Kas&Bank standar SO (9 Nov 2026): saldo jurnal string + services/kasbank_daftar
     saldo: Optional[str] = None
     jumlah_text: Optional[str] = None       # KB-1 (25 Nov)
+    saldo_text: Optional[str] = None        # #5 (12 Des): saldo bertanda "Rp -5.000", sama dgn jumlah_text
     account_type_text: Optional[str] = None
     position_text: Optional[str] = None
     aksi: Optional[str] = None
@@ -250,6 +251,7 @@ class BankTransactionListItem(BaseModel):
     running_balance: int
     amount_text: Optional[str] = None            # A2: teks tampil dari server (ribuan titik, negatif dalam kurung)
     running_balance_text: Optional[str] = None
+    transaction_date_text: Optional[str] = None  # #7 (12 Des): "12 Des 2026"
     description: Optional[str] = None
     payee_payer: Optional[str] = None
     reference_type: Optional[str] = None
@@ -325,6 +327,8 @@ class BankAccountListResponse(BaseModel):
     has_more: bool = False
     sum_saldo: Optional[str] = None             # with_totals: Σ saldo jurnal rekening non-kartu terfilter
     sum_kewajiban_kartu: Optional[str] = None   # with_totals: Σ terutang kartu kredit terfilter (positif)
+    sum_saldo_text: Optional[str] = None        # #5: "Rp 1.250.000" / "Rp -5.000"
+    sum_kewajiban_kartu_text: Optional[str] = None
 
 
 class RingkasanMutasi(BaseModel):

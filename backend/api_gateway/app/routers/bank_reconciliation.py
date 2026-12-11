@@ -56,6 +56,7 @@ def _sen(nilai) -> Decimal:
 
 
 from ..services.teks_giro_anggaran import uang_text
+from ..services import kasbank_teks_kontrak as KTK  # #4/#5/#7 teks tampil kontrak K&B
 from ..schemas.bank_reconciliation import (
     CreateSessionRequest,
     AccountsListResponse,
@@ -212,6 +213,7 @@ async def list_accounts(
                         "active_session_status": row["active_session_status"],
                     }
                 )
+                accounts[-1].update(KTK.teks_rekening_rekon(accounts[-1]))  # #4: status + status_text + *_text saldo/tanggal
 
             return {"data": accounts, "total": len(accounts)}
 
@@ -319,6 +321,8 @@ async def list_sessions(
                 }
                 for row in rows
             ]
+            for _s in sessions:
+                _s.update(KTK.teks_sesi_rekon(_s))  # #4: status_text + *_text saldo/tanggal
 
             return {
                 "data": sessions,
@@ -515,6 +519,10 @@ async def get_session(request: Request, session_id: UUID):
                     "updated_at": row["updated_at"].isoformat()
                     if row["updated_at"]
                     else None,
+                    **KTK.teks_sesi_rekon({**dict(row), "statement_date": str(row["statement_date"]), "statement_start_date": str(row["statement_start_date"]),
+                                           "statement_end_date": str(row["statement_end_date"]),
+                                           "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+                                           "completed_at": row["completed_at"].isoformat() if row.get("completed_at") else None}),  # #4
                 },
             }
 

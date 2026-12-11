@@ -94,6 +94,7 @@ class BankTransferListItem(BaseModel):
     fee_amount: int
     total_amount: int
     transfer_date: str
+    transfer_date_text: Optional[str] = None  # #7 (12 Des): "12 Des 2026"
     status: str
     ref_no: Optional[str] = None
     created_at: str
@@ -139,6 +140,7 @@ class BankTransferDetail(BaseModel):
     # Status
     status: str
     transfer_date: str
+    transfer_date_text: Optional[str] = None  # #7 (12 Des): "12 Des 2026"
 
     # Reference
     ref_no: Optional[str] = None

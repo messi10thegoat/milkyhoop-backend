@@ -28,6 +28,7 @@ from datetime import date
 import uuid as uuid_module
 
 from ..services import nomor_dokumen as NOMOR
+from ..services import kasbank_teks_kontrak as KTK  # #4/#5/#7 teks tampil kontrak K&B
 from ..services.bayar_keluar_rencana import Blok
 from ..utils.tanggal_tenant import tanggal_dokumen
 from ..services import kasbank_daftar as KD
@@ -239,6 +240,7 @@ async def list_bank_transfers(
                     "fee_amount": row["fee_amount"] or 0,
                     "total_amount": row["total_amount"],
                     "transfer_date": row["transfer_date"].isoformat(),
+                    "transfer_date_text": KTK.tgl(row["transfer_date"]),  # #7
                     "status": row["status"],
                     "ref_no": row["ref_no"],
                     "created_at": row["created_at"].isoformat(),
@@ -389,6 +391,7 @@ async def get_bank_transfer(request: Request, transfer_id: UUID):
                     "fee_account_name": row["fee_account_name"],
                     "status": row["status"],
                     "transfer_date": row["transfer_date"].isoformat(),
+                    "transfer_date_text": KTK.tgl(row["transfer_date"]),  # #7
                     "ref_no": row["ref_no"],
                     "notes": row["notes"],
                     "journal_id": str(row["journal_id"]) if row["journal_id"] else None,
