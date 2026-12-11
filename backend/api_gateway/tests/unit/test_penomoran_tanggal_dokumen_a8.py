@@ -123,5 +123,5 @@ def test_tahap_2b_pemanggil_memakai_tanggal_dokumen():
              employee_advances: ("generate_employee_advance_number", 'NOMOR.medan(body, "granted_date")')}
     for mod, (gen, arg) in harap.items():
         src = inspect.getsource(mod)
-        i = src.index(gen)
+        i = src.index('"SELECT ' + gen)
         assert "NOMOR.nomor_otomatis(" in src[i - 200:i] and arg in src[i:i + 200], mod.__name__
