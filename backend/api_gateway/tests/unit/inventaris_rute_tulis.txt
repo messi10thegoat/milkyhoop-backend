@@ -298,6 +298,7 @@ POST /api/bank-transactions/{transaction_id}/void/preview
 POST /api/bank-deposits
 POST /api/bank-deposits/preview
 POST /api/bank-deposits/{setoran_id}/void
+POST /api/bank-deposits/{setoran_id}/void/preview
 POST /api/bank-recurring
 POST /api/bank-recurring/preview
 POST /api/bank-recurring/{templat_id}/generate
