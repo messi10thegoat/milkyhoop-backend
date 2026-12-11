@@ -162,3 +162,45 @@ async def transaksi_terekonsiliasi(request: Request, bank_account_id: UUID = Que
 @router.get("/kasbank/transaksi-belum-terekonsiliasi")
 async def transaksi_belum_terekonsiliasi(request: Request, bank_account_id: UUID = Query(...), dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None)):
     return await _rekon(request, "belum", bank_account_id, dari, sampai)
+
+
+@router.get("/kasbank/export")
+async def ekspor_kasbank(request: Request, laporan: str = Query(...), format: str = Query("xlsx"), bank_account_id: Optional[UUID] = Query(None),
+                         dari: Optional[date] = Query(None), sampai: Optional[date] = Query(None), per_tanggal: Optional[date] = Query(None),
+                         kelompok: str = Query("akun", pattern="^(akun|bulan)$"), jenis: Optional[str] = Query(None)):
+    """KB-6: ekspor xlsx/csv SATU laporan K&B; loader = rute JSON-nya (berkas == layar). Flag laporan_kasbank_v1 + ekspor_laporan_akuntansi_v1. Izin = /api/reports/*/export (reports·E)."""
+    from fastapi.responses import Response
+    from ..services import ekspor_laporan_kasbank as EK
+    from ..services import ekspor_laporan_persediaan as ELP
+    if laporan not in EK.LAPORAN:
+        raise GalatBerkode(422, "DATA_TIDAK_SAH", "laporan tidak dikenal.", field="laporan")
+    if format not in ("xlsx", "csv"):
+        raise GalatBerkode(422, "DATA_TIDAK_SAH", "format: xlsx atau csv.", field="format")
+    tid, pool = await _siap(request, None, None)
+    async with pool.acquire() as conn:
+        await LK.wajib_aktif(conn, tid)
+        if not await conn.fetchval(LK.SQL_FLAG, tid, EK.FLAG):
+            raise GalatBerkode(404, "FITUR_BELUM_AKTIF", "Ekspor laporan belum diaktifkan untuk usaha ini.")
+    if laporan == "daftar-kas":
+        d = await daftar_kas(request, per_tanggal=per_tanggal, jenis=jenis, termasuk_nonaktif=False)
+    elif laporan == "histori-bank" or laporan.startswith("transaksi-"):
+        if not bank_account_id:
+            raise GalatBerkode(422, "DATA_TIDAK_SAH", "bank_account_id wajib untuk laporan ini.", field="bank_account_id")
+        if laporan == "histori-bank":
+            d = await histori_bank(request, bank_account_id=bank_account_id, dari=dari, sampai=sampai)
+        else:
+            d = await _rekon(request, "terekonsiliasi" if laporan == "transaksi-terekonsiliasi" else "belum", bank_account_id, dari, sampai)
+    elif laporan.startswith("ringkasan-"):
+        f = ringkasan_penerimaan if laporan.endswith("penerimaan") else ringkasan_pembayaran
+        d = await f(request, dari=dari, sampai=sampai, kelompok=kelompok, bank_account_id=bank_account_id, jenis=jenis)
+    elif laporan.startswith("rincian-"):
+        f = rincian_penerimaan if laporan.endswith("penerimaan") else rincian_pembayaran
+        d = await f(request, dari=dari, sampai=sampai, bank_account_id=bank_account_id, jenis=jenis)
+    else:
+        d = await arus_kas_akun(request, dari=dari, sampai=sampai, bank_account_id=bank_account_id, jenis=jenis)
+    kolom, baris, bawah = EK.TABEL[laporan](d)
+    if format == "csv":
+        isi, mt = ELP.bangun_csv(kolom, baris, bawah), "text/csv; charset=utf-8"
+    else:
+        isi, mt = ELP.bangun_xlsx(laporan, kolom, baris, bawah), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(content=isi, media_type=mt, headers={"Content-Disposition": f"attachment; filename=kasbank-{laporan}.{format}", "X-Ekspor-Jumlah": str(len(baris))})
