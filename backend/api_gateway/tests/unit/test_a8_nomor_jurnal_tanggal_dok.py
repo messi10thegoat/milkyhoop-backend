@@ -104,8 +104,8 @@ KABEL = [
     (CD.apply_deposit_core, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "DA", j["journal_date"])'),
     (CD.refund_deposit_core, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "DR", j["journal_date"])'),
     (VC.receive_refund, 'NOMOR.nomor_jurnal(conn, ctx["tenant_id"], "RR", body.refund_date)'),
-    (BS.create_bill_v2, 'NOMOR.nomor_jurnal(conn, tenant_id, "PJ", issue_date)'),
-    (BS.post_bill, 'NOMOR.nomor_jurnal(conn, tenant_id, "PJ", bill["issue_date"])'),
+    (BS.BillsService.create_bill_v2, 'NOMOR.nomor_jurnal(conn, tenant_id, "PJ", issue_date)'),
+    (BS.BillsService.post_bill, 'NOMOR.nomor_jurnal(conn, tenant_id, "PJ", bill["issue_date"])'),
 ]
 
 
@@ -116,6 +116,6 @@ def test_kabel_titik(fn, potongan):
 
 @pytest.mark.parametrize("fn,awalan", [(RP._post_payment, "RCV"), (CN.posting_nota_kredit, "COGS-CN"), (CN.refund_nota_kredit_core, "RF"),
                                        (CD._post_deposit, "DPJ"), (CD.apply_deposit_core, "DA"), (CD.refund_deposit_core, "DR"),
-                                       (VC.receive_refund, "RR"), (BS.create_bill_v2, "PJ"), (BS.post_bill, "PJ")])
+                                       (VC.receive_refund, "RR"), (BS.BillsService.create_bill_v2, "PJ"), (BS.BillsService.post_bill, "PJ")])
 def test_sql_lama_tanpa_tanggal_hilang_dari_titik(fn, awalan):
     assert f"get_next_journal_number($1, '{awalan}')" not in inspect.getsource(fn)
