@@ -222,6 +222,15 @@ async def list_vendor_deposits(
         return VendorDepositListResponse(**hasil)
 
 
+@router.get("/metode-bayar")
+async def metode_bayar_uang_muka_vendor(request: Request, bank_account_id: str = Query(..., max_length=36)):
+    """Pilihan metode uang muka vendor untuk akun Kas/Bank terpilih (data server). Baca saja; izin = baca uang muka vendor."""
+    from ..utils.metode_pembayaran import daftar_metode_uang_muka, jenis_akun_kas_bank
+    ctx = get_user_context(request)
+    async with (await get_pool()).acquire() as conn:
+        return {"success": True, "data": daftar_metode_uang_muka(await jenis_akun_kas_bank(conn, ctx["tenant_id"], bank_account_id), "vendor")}
+
+
 @router.get("/summary", response_model=VendorDepositSummary)
 async def get_vendor_deposit_summary(request: Request, search: Optional[str] = Query(None)):
     """Ringkasan uang muka vendor. P-U3: angka TURUNAN jurnal (bukan fungsi DB atas kolom cache BIGINT); ?search= (predikat daftar) membatasi

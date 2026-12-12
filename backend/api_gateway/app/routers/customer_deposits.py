@@ -603,6 +603,16 @@ async def saldo_buku_uang_muka(conn, tenant_id: str):
     )
 
 
+@router.get("/metode-bayar")
+async def metode_bayar_uang_muka(request: Request, account_id: str = Query(..., max_length=36)):
+    """Pilihan metode uang muka pelanggan untuk akun Kas/Bank terpilih (data server). Baca saja; izin = baca uang muka."""
+    from ..utils.metode_pembayaran import daftar_metode_uang_muka, jenis_akun_kas_bank
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        return {"success": True, "data": daftar_metode_uang_muka(await jenis_akun_kas_bank(conn, ctx["tenant_id"], account_id), "pelanggan")}
+
+
 @router.get("/summary", response_model=CustomerDepositSummaryResponse)
 async def get_customer_deposits_summary(request: Request, search: Optional[str] = Query(None)):
     """Get summary statistics for customer deposits."""
@@ -1140,6 +1150,13 @@ async def rencana_buat_dp(conn, ctx: dict, body, pratinjau: bool = False) -> dic
         tolak_dp_tanpa_so(body)
 
     await cek("DP_WAJIB_LEWAT_SO", _so_wajib)
+
+    async def _metode_cocok():       # 12 Des (tiket metode-ikut-akun; flag gelap metode_bayar_ikut_akun_v1): metode ikut JENIS akun
+        from ..utils.metode_pembayaran import periksa_metode_uang_muka
+        tak = await periksa_metode_uang_muka(conn, tid, body.account_id, body.payment_method, "pelanggan")
+        if tak:
+            raise HTTPException(status_code=400, detail=tak[1])
+    await cek("METODE_TIDAK_COCOK", _metode_cocok)
     await cek("AKUN_TIDAK_DITEMUKAN", lambda: _akun_terima_dp(conn, tid, body.account_id), "Rekening pembayaran tidak ditemukan.")
 
     # T203 (B-01): plafon uang muka per Sales Order. Akumulasi DP non-'void' + DP baru ini tidak boleh melewati nilai SO.

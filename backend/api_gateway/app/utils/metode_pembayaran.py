@@ -133,3 +133,34 @@ async def periksa_metode_cocok(conn, tenant_id, akun_id, metode_klien: Optional[
         return None
     return ("METODE_TIDAK_COCOK", f"Metode {LABEL_METODE.get(m, m)} tidak tersedia untuk {JENIS_TEKS.get(jenis, 'akun ini')}. "
                                  f"Pilihan: {', '.join(LABEL_METODE[k] for k in boleh)}.")
+
+
+# Uang muka (kosakata BERBEDA dari penerimaan: cash|transfer|check|other [vendor: +giro]); peta ikut Accurate (MASTER 12 Des):
+# kas -> cash; bank -> transfer/check (bawaan transfer; vendor juga giro); e-wallet/kartu kredit -> transfer.
+LABEL_UANG_MUKA = {"cash": "Tunai", "transfer": "Transfer Bank", "check": "Cek", "giro": "Giro", "other": "Lainnya"}
+METODE_UANG_MUKA = {
+    "pelanggan": {"cash": ("cash",), "petty_cash": ("cash",), "bank": ("transfer", "check"), "e_wallet": ("transfer",), "credit_card": ("transfer",)},
+    "vendor": {"cash": ("cash",), "petty_cash": ("cash",), "bank": ("transfer", "check", "giro"), "e_wallet": ("transfer",), "credit_card": ("transfer",)},
+}
+
+
+def daftar_metode_uang_muka(jenis: Optional[str], pihak: str = "pelanggan") -> dict:
+    j = (jenis or "").strip().lower()
+    peta = METODE_UANG_MUKA[pihak]
+    kode = peta.get(j) or ("transfer", "cash", "check") if pihak == "pelanggan" else (peta.get(j) or ("transfer", "cash", "check", "giro"))
+    return {"jenis": j or None, "metode": [{"kode": k, "label": LABEL_UANG_MUKA[k]} for k in kode], "bawaan": kode[0], "satu_pilihan": len(kode) == 1}
+
+
+async def periksa_metode_uang_muka(conn, tenant_id, akun_id, metode_klien: Optional[str], pihak: str = "pelanggan") -> Optional[tuple]:
+    """Seperti periksa_metode_cocok tetapi untuk uang muka (kosakata uang muka). Flag SAMA metode_bayar_ikut_akun_v1; 'other' (data lama) tetap diterima."""
+    m = (metode_klien or "").strip().lower()
+    if not m or m == "other":
+        return None
+    if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tenant_id, FLAG_METODE_IKUT_AKUN):
+        return None
+    jenis = await jenis_akun_kas_bank(conn, tenant_id, akun_id)
+    boleh = METODE_UANG_MUKA[pihak].get((jenis or "").strip().lower())
+    if boleh is None or m in boleh:
+        return None
+    return ("METODE_TIDAK_COCOK", f"Metode {LABEL_UANG_MUKA.get(m, m)} tidak tersedia untuk {JENIS_TEKS.get(jenis, 'akun ini')}. "
+                                 f"Pilihan: {', '.join(LABEL_UANG_MUKA[k] for k in boleh)}.")

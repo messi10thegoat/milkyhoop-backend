@@ -183,6 +183,11 @@ async def rencana_buat(conn, ctx, body, pratinjau: bool = False) -> dict:
                 bloks.append(blok(b["code"], b["message"], b["status"]))
     coa_kas, ba = await akun_kas(conn, tid, body.bank_account_id, None, bloks, wajib=False,
                                  posting=bool(getattr(body, "simpan_dan_posting", False)))
+    if body.bank_account_id:      # 12 Des: metode ikut JENIS akun (flag gelap metode_bayar_ikut_akun_v1)
+        from ..utils.metode_pembayaran import periksa_metode_uang_muka
+        _tak = await periksa_metode_uang_muka(conn, tid, body.bank_account_id, getattr(getattr(body, "payment_method", None), "value", getattr(body, "payment_method", None)), "vendor")
+        if _tak:
+            bloks.append(blok(_tak[0], _tak[1], 400))
     jumlah = _d(body.amount)
     jurnal, bank = [], []
     status = "draft"

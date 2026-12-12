@@ -76,3 +76,50 @@ def test_validasi_terpasang_di_penentu_bersama_penerimaan_dan_pembayaran():
     assert "periksa_metode_cocok(" in inspect.getsource(RP._periksa_penerimaan)
     src = inspect.getsource(BR.rencana_bayar)
     assert "periksa_metode_cocok(" in src and 'bl.galat(_tak[0], 400' in src
+
+
+# ---- r3: uang muka (kosakata cash|transfer|check[|giro]) + bayar tagihan cepat ----
+from app.routers import customer_deposits as CD, vendor_deposits as VD  # noqa: E402
+from app.services import uang_muka_vendor_rencana as UV  # noqa: E402
+
+
+def test_daftar_metode_uang_muka_peta_accurate():
+    d = MP.daftar_metode_uang_muka
+    assert [m["kode"] for m in d("cash")["metode"]] == ["cash"] and d("cash")["satu_pilihan"] is True
+    b = d("bank")
+    assert [m["kode"] for m in b["metode"]] == ["transfer", "check"] and b["bawaan"] == "transfer" and [m["label"] for m in b["metode"]] == ["Transfer Bank", "Cek"]
+    assert [m["kode"] for m in d("bank", "vendor")["metode"]] == ["transfer", "check", "giro"]
+    assert [m["kode"] for m in d("e_wallet")["metode"]] == ["transfer"] and [m["kode"] for m in d("credit_card", "vendor")["metode"]] == ["transfer"]
+    assert d(None)["bawaan"] == "transfer"                        # jenis tak dikenal: semua pilihan lama
+
+
+def _pu(flag, jenis, metode, pihak="pelanggan"):
+    return asyncio.run(MP.periksa_metode_uang_muka(_C(flag, jenis), "t1", "00000000-0000-0000-0000-000000000001", metode, pihak))
+
+
+@pytest.mark.parametrize("jenis,metode,pihak", [("cash", "transfer", "pelanggan"), ("cash", "check", "vendor"), ("bank", "cash", "pelanggan"), ("bank", "giro", "pelanggan"), ("e_wallet", "check", "vendor")])
+def test_uang_muka_tak_cocok_ditolak(jenis, metode, pihak):
+    r = _pu(True, jenis, metode, pihak)
+    assert r and r[0] == "METODE_TIDAK_COCOK" and "Pilihan:" in r[1]
+
+
+@pytest.mark.parametrize("jenis,metode,pihak", [("cash", "cash", "pelanggan"), ("bank", "transfer", "pelanggan"), ("bank", "check", "pelanggan"), ("bank", "giro", "vendor"), ("cash", "other", "pelanggan")])
+def test_uang_muka_cocok_atau_other_lama_lolos(jenis, metode, pihak):
+    assert _pu(True, jenis, metode, pihak) is None
+
+
+def test_uang_muka_flag_mati_atau_tanpa_metode_lama():
+    assert _pu(False, "cash", "transfer") is None and _pu(True, "cash", None) is None and _pu(True, None, "check") is None
+
+
+def test_kabel_uang_muka_bayar_cepat_dan_rute():
+    assert "periksa_metode_uang_muka(" in inspect.getsource(CD.rencana_buat_dp) and "METODE_TIDAK_COCOK" in inspect.getsource(CD.rencana_buat_dp)
+    assert "periksa_metode_uang_muka(" in inspect.getsource(UV.rencana_buat)
+    src = inspect.getsource(BR.rencana_bayar_tagihan)
+    assert "METODE_PER_JENIS" in src and "metode_bayar_ikut_akun_v1" in src and 'blok("METODE_TIDAK_COCOK"' in src
+    for R in (CD, VD):
+        paths = [r.path for r in R.router.routes if "GET" in getattr(r, "methods", ())]
+        dyn = [p for p in paths if p.startswith("/{") and p.count("/") == 1]
+        assert "/metode-bayar" in paths and paths.index("/metode-bayar") < paths.index(dyn[0]), R.__name__
+    assert PM.izin_untuk_jalur("/api/customer-deposits/metode-bayar", "GET") == ("customer_deposit", "R")
+    assert PM.izin_untuk_jalur("/api/vendor-deposits/metode-bayar", "GET") == ("vendor_deposit", "R")

@@ -585,6 +585,15 @@ async def rencana_bayar_tagihan(conn, tid: str, bill_id: UUID, request: dict, pr
                 return out
         else:
             bank_coa_id = bank_account["coa_id"]
+            from ..utils.metode_pembayaran import METODE_PER_JENIS, LABEL_METODE, JENIS_TEKS   # 12 Des: metode ikut JENIS akun (flag gelap)
+            _m = str(request.get("payment_method") or "").strip().lower()
+            _boleh = METODE_PER_JENIS.get(str(bank_account["account_type"] or "").strip().lower())
+            if _m and _boleh and _m not in _boleh and await conn.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = 'metode_bayar_ikut_akun_v1' AND enabled)", tid):
+                blok("METODE_TIDAK_COCOK", f"Metode {LABEL_METODE.get(_m, _m)} tidak tersedia untuk {JENIS_TEKS.get(str(bank_account['account_type']).lower(), 'akun ini')}. "
+                                          f"Pilihan: {', '.join(LABEL_METODE[k] for k in _boleh)}.")
+                if not pratinjau:
+                    return out
     elif coa_id:
         if isinstance(coa_id, str):
             coa_id = UUID(coa_id)
