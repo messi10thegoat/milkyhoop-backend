@@ -216,21 +216,38 @@ def tafsir_teks(teks: str) -> list:
 
 
 # ---------------------------------------------------------------- Excel
-def templat_xlsx(satuan: list) -> bytes:
+KUNCI_STOK_AWAL = ("stok_awal", "harga_pokok_awal")
+ALASAN_STOK_AWAL_BERJALAN = ("Usaha ini sudah punya transaksi, jadi stok awal tidak bisa diisi lewat impor. "
+                             "Simpan barangnya dulu, lalu tambahkan stoknya lewat Penyesuaian stok.")
+
+
+async def opsi_stok_awal(conn, tenant_id: str) -> dict:
+    """1211j (TIKET-PERSEDIAAN-07): penentu SAMA dengan form Barang/penulis (saldo_awal_stok.SQL_SUDAH_BERJALAN). Tak menulis apa pun.
+    {tersedia, alasan, jalur}: jalur = "penyesuaian_stok" bila tak tersedia (pengguna menambah stok sendiri; TANPA penyesuaian otomatis)."""
+    from . import saldo_awal_stok as SAS
+    berjalan = bool(await conn.fetchval(SAS.SQL_SUDAH_BERJALAN, tenant_id))
+    return {"tersedia": not berjalan, "alasan": ALASAN_STOK_AWAL_BERJALAN if berjalan else None,
+            "jalur": "penyesuaian_stok" if berjalan else None, "kolom_stok_awal": list(KUNCI_STOK_AWAL)}
+
+
+def templat_xlsx(satuan: list, stok_awal_tersedia: bool = True) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Font
     wb = Workbook()
     ws = wb.active
     ws.title = "Barang"
-    ws.append([j for _, j, _ in KOLOM])
+    kolom = [k for k in KOLOM if stok_awal_tersedia or k[0] not in KUNCI_STOK_AWAL]
+    ws.append([j for _, j, _ in kolom])
     for c in ws[1]:
         c.font = Font(bold=True)
-    ws.append(["Minyak Goreng 2L", "", "barang", "Botol", 35000, 31000, "Karton", 12, 410000, 365000, "Minyak", "", "", ""])
+    contoh = ["Minyak Goreng 2L", "", "barang", "Botol", 35000, 31000, "Karton", 12, 410000, 365000, "Minyak", "", "", ""]
+    ws.append(contoh if stok_awal_tersedia else contoh[:len(kolom)])
     p = wb.create_sheet("Petunjuk")
     for t in ["Satu baris = satu barang baru. Wajib: Nama barang, Satuan dasar.",
               "Harga ditulis per satuan sesuai kolomnya; harga satuan besar tidak dihitung otomatis.",
               "Satuan atau kategori yang belum ada akan dibuat saat impor (terlihat di pratinjau).",
-              "Stok awal hanya untuk usaha yang belum bertransaksi; selain itu pakai Penyesuaian stok.",
+              ("Stok awal hanya untuk usaha yang belum bertransaksi; selain itu pakai Penyesuaian stok." if stok_awal_tersedia
+               else "Usaha ini sudah punya transaksi: kolom stok awal tidak disediakan. Tambahkan stok lewat Penyesuaian stok sesudah barang tersimpan."),
               f"Maksimal {MAKS_BARIS} baris per impor. Hapus baris contoh sebelum mengunggah.",
               "", "Satuan yang sudah ada:"] + [u["abbreviation"] for u in satuan]:
         p.append([t])

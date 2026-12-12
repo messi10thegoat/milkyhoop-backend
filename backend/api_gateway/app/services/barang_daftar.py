@@ -86,7 +86,7 @@ def _q(x: Decimal) -> str:
     return ("-" if neg else "") + bulat + (f",{pecah.rstrip('0')}" if pecah.rstrip("0") else "")
 
 
-def _posisi(b: dict, stok, bisa_dijual=None, satuan: Optional[str] = None) -> tuple:
+def _posisi(b: dict, stok, bisa_dijual=None, satuan: Optional[str] = None, dipesan=None) -> tuple:
     """(utama, ket): `utama` = bagian bernilai ("Stok 172 pcs"), `ket` = keterangan sesudah " · " ("bisa dijual 160") atau None. SATU sumber."""
     if b.get("status", "active") != "active":
         return "Nonaktif", None
@@ -97,16 +97,19 @@ def _posisi(b: dict, stok, bisa_dijual=None, satuan: Optional[str] = None) -> tu
     s, sat = _d(stok), (f" {satuan}" if satuan else "")
     if s < 0:
         return f"Stok minus {_q(-s)}{sat}", "perlu hitung fisik"
-    if s == 0:
-        return "Stok habis", None
+    dp = _d(dipesan)
+    if s == 0:   # 1211j (TIKET-PERSEDIAAN-09): stok 0 tapi ada pesanan terbuka -> bisa dijual minus SAH (stok - dipesan); jelaskan, angka tak diubah
+        return "Stok habis", (f"dipesan {_q(dp)} (kurang {_q(dp)})" if dp > 0 else None)
+    if dp > 0 and bisa_dijual is not None and _d(bisa_dijual) < 0:
+        return f"Stok {_q(s)}{sat}", f"dipesan {_q(dp)}, bisa dijual {_q(_d(bisa_dijual))}"
     ket = f"bisa dijual {_q(_d(bisa_dijual))}" if bisa_dijual is not None and _d(bisa_dijual) != s else None
     return f"Stok {_q(s)}{sat}", ket
 
 
-def position_text(b: dict, stok, bisa_dijual=None, satuan: Optional[str] = None) -> str:
+def position_text(b: dict, stok, bisa_dijual=None, satuan: Optional[str] = None, dipesan=None) -> str:
     """Teks posisi SERVER: "Stok 172 pcs · bisa dijual 160" · "Stok habis" · "Stok minus 3 pcs · perlu hitung fisik" · "Tanpa stok" ·
     "Jasa" · "Nonaktif"."""
-    utama, ket = _posisi(b, stok, bisa_dijual, satuan)
+    utama, ket = _posisi(b, stok, bisa_dijual, satuan, dipesan)
     return utama + (f" · {ket}" if ket else "")
 
 
@@ -125,9 +128,16 @@ def bisa_dijual_text(b: dict, stok, bisa_dijual=None, satuan: Optional[str] = No
     return _q(_d(stok if bisa_dijual is None else bisa_dijual)) + (f" {satuan}" if satuan else "")
 
 
-def position_text_ket(b: dict, stok, bisa_dijual=None, satuan: Optional[str] = None) -> Optional[str]:
+def dipesan_text(b: dict, dipesan, satuan: Optional[str] = None) -> Optional[str]:
+    """1211j: "3 pcs" dipesan (SO terbuka belum terkirim); None bila barang tak dilacak atau tak ada pesanan."""
+    if not dilacak(b) or dipesan is None or _d(dipesan) <= 0:
+        return None
+    return _q(_d(dipesan)) + (f" {satuan}" if satuan else "")
+
+
+def position_text_ket(b: dict, stok, bisa_dijual=None, satuan: Optional[str] = None, dipesan=None) -> Optional[str]:
     """Keterangan TANPA angka stok ("bisa dijual 160" / "perlu hitung fisik"), untuk subteks strip Stok yang tak mengulang nilai besar; None bila tak ada."""
-    return _posisi(b, stok, bisa_dijual, satuan)[1]
+    return _posisi(b, stok, bisa_dijual, satuan, dipesan)[1]
 
 
 def aksi_tersedia(b: dict) -> dict:
