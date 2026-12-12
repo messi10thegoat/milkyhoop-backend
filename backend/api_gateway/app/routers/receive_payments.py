@@ -814,6 +814,16 @@ async def list_receive_payments(
 # =============================================================================
 
 
+@router.get("/metode-bayar")
+async def metode_bayar_penerimaan(request: Request, bank_account_id: str = Query(..., max_length=36)):
+    """Pilihan metode penerimaan untuk akun Kas/Bank terpilih (data server; FE tak menebak). Baca saja; izin = baca penerimaan."""
+    from ..utils.metode_pembayaran import daftar_metode, jenis_akun_kas_bank
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        return {"success": True, "data": daftar_metode(await jenis_akun_kas_bank(conn, ctx["tenant_id"], bank_account_id))}
+
+
 @router.get("/summary", response_model=ReceivePaymentSummaryResponse)
 async def get_receive_payments_summary(request: Request, search: Optional[str] = Query(None)):
     """Ringkasan penerimaan pembayaran + periode HARI INI / MINGGU INI / BULAN INI.
@@ -1341,6 +1351,12 @@ async def _periksa_penerimaan(conn, ctx: dict, body: CreateReceivePaymentRequest
         await check_period_is_open(
             conn, ctx["tenant_id"], body.payment_date
         )
+
+    # 12 Des (tiket metode-ikut-akun): metode harus termasuk pilihan JENIS akun terpilih (flag gelap metode_bayar_ikut_akun_v1; mati = perilaku lama)
+    from ..utils.metode_pembayaran import periksa_metode_cocok
+    _tak = await periksa_metode_cocok(conn, str(ctx["tenant_id"]), body.bank_account_id, body.payment_method) if body.bank_account_id else None
+    if _tak:
+        raise HTTPException(status_code=400, detail=_tak[1])
 
     # B1a giro (V522): akun Dr = peran CHEQUE_RECEIVABLE, diselesaikan SERVER (klien tak memilih akun)
     giro = None

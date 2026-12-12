@@ -352,6 +352,12 @@ async def rencana_bayar(conn, ctx, payload, pratinjau: bool = False) -> dict:
             bl.galat("REKENING_TIDAK_DITEMUKAN", 400, "Rekening kas/bank tidak ditemukan.")
         bank_account_name = b["account_name"] if b else None
 
+    if payload.bank_account_id and getattr(payload, "giro", None) is None:     # 12 Des: metode ikut JENIS akun (flag gelap metode_bayar_ikut_akun_v1)
+        from ..utils.metode_pembayaran import periksa_metode_cocok
+        _tak = await periksa_metode_cocok(conn, tid, payload.bank_account_id, getattr(payload, "payment_method", None))
+        if _tak:
+            bl.galat(_tak[0], 400, _tak[1])
+
     vendor_bayar = await bl.coba("VENDOR_TIDAK_SAH", _sinkron(normalisasi_pihak, payload.vendor_id, "Vendor pembayaran"))
     nomor_tagihan = {}
     for a in payload.allocations:
