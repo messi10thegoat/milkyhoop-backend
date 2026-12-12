@@ -593,10 +593,12 @@ async def list_items(
                     aksi_semua=BD.aksi_semua(row, row.get("current_stock")),
                     keadaan=BA.keadaan(row), keadaan_text=BA.keadaan_text(row),
                     position_text=BD.position_text(row, row.get("current_stock"), sb.get("bisa_dijual"),
-                                                   sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan")),
+                                                   sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan"), sb.get("dipesan")),
                     position_text_ket=BD.position_text_ket(row, row.get("current_stock"), sb.get("bisa_dijual"),
-                                                           sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan")),
+                                                           sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan"), sb.get("dipesan")),
                     bisa_dijual=sb.get("bisa_dijual"),
+                    dipesan=sb.get("dipesan"),
+                    dipesan_text=BD.dipesan_text(row, sb.get("dipesan"), sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan")),
                     is_matrix_parent=_kv["is_matrix_parent"], matrix_parent_id=_kv["matrix_parent_id"],
                     nama_induk_text=_kv["nama_induk_text"], atribut_text=_kv["atribut_text"],
                     stok_fisik_text=BD.stok_fisik_text(row, row.get("current_stock"),
@@ -926,6 +928,18 @@ async def preview_create_item(request: Request, body: dict):
 # =============================================================================
 
 
+@router.get("/items/impor/opsi")
+async def opsi_impor_barang(request: Request):
+    """1211j (TIKET-PERSEDIAAN-07): apa yang boleh diisi di Impor Barang. {success, data:{stok_awal:{tersedia, alasan, jalur, kolom_stok_awal}}}.
+    FE menyembunyikan kolom/petunjuk stok awal bila tersedia=false (jalur "penyesuaian_stok"). Baca saja."""
+    ctx = get_user_context(request)
+    conn = await get_db_connection()
+    try:
+        return {"success": True, "data": {"stok_awal": await IB.opsi_stok_awal(conn, ctx["tenant_id"])}}
+    finally:
+        await conn.close()
+
+
 @router.get("/items/impor/templat")
 async def templat_impor_barang(request: Request):
     """Templat .xlsx (lembar Barang + Petunjuk + satuan tenant). Kolom = services/impor_barang.KOLOM."""
@@ -933,9 +947,10 @@ async def templat_impor_barang(request: Request):
     conn = await get_db_connection()
     try:
         satuan = await SM.daftar(conn, ctx["tenant_id"])
+        opsi = await IB.opsi_stok_awal(conn, ctx["tenant_id"])   # 1211j: tanpa kolom stok awal bila usaha sudah bertransaksi
     finally:
         await conn.close()
-    return Response(content=IB.templat_xlsx(satuan),
+    return Response(content=IB.templat_xlsx(satuan, opsi["tersedia"]),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="templat-impor-barang.xlsx"'})
 
@@ -1012,11 +1027,16 @@ async def pratinjau_impor_barang(request: Request, body: dict):
         await tr.start()
         try:
             r = await IB.rencana(conn, ctx, baris)
+            opsi = await IB.opsi_stok_awal(conn, ctx["tenant_id"])   # 1211j
         finally:
             await tr.rollback()
     finally:
         await conn.close()
-    return {"success": True, "data": {**r, "payload": {"baris": baris}}}
+    if not opsi["tersedia"]:   # baris yang mengisi stok awal diberi jalur Penyesuaian (blok lama tetap)
+        for br in r.get("baris", []):
+            if (br.get("payload") or {}).get("opening_stock"):
+                br["jalur"] = opsi["jalur"]
+    return {"success": True, "data": {**r, "opsi": {"stok_awal": opsi}, "payload": {"baris": baris}}}
 
 
 @router.post("/items/impor")
@@ -3988,10 +4008,12 @@ async def get_item(request: Request, item_id: UUID):
                 "transaction_count": int(row.get("transaction_count", 0)),
                 "aksi_semua": BD.aksi_semua(row, row.get("current_stock")),
                 "position_text": BD.position_text(row, row.get("current_stock"), sb.get("bisa_dijual"),
-                                                  sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan")),
+                                                  sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan"), sb.get("dipesan")),
                 "position_text_ket": BD.position_text_ket(row, row.get("current_stock"), sb.get("bisa_dijual"),
-                                                          sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan")),
+                                                          sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan"), sb.get("dipesan")),
                 "bisa_dijual": sb.get("bisa_dijual"),
+                "dipesan": sb.get("dipesan"),
+                "dipesan_text": BD.dipesan_text(row, sb.get("dipesan"), sb.get("satuan_dasar") or row.get("base_unit") or row.get("satuan")),
                 "keadaan": BA.keadaan(row), "keadaan_text": BA.keadaan_text(row),
                 "aksi_tersedia": BA.aksi_tersedia_detail(row),
                 "conversions": conversions,
