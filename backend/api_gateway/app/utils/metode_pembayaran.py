@@ -94,3 +94,42 @@ async def tentukan_metode(conn, tenant_id, akun_id, metode_klien: Optional[str])
     if sah:
         return sah
     return metode_dari_jenis_akun(await jenis_akun_kas_bank(conn, tenant_id, akun_id))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Metode ikut JENIS akun (tiket 12 Des 2026, pola Accurate/QuickBooks: metode terpisah dari akun, tapi pilihannya valid per jenis akun).
+# Kas/tunai -> Tunai saja; bank -> Transfer Bank + Giro; e-wallet -> E-Wallet; kartu kredit -> Transfer Bank (turunan lama).
+# Validasi (400) hanya di balik flag gelap per tenant: klien lama yang mengirim metode tak cocok tetap diterima sampai flag dinyalakan.
+FLAG_METODE_IKUT_AKUN = "metode_bayar_ikut_akun_v1"
+METODE_PER_JENIS = {
+    "cash": ("cash",),
+    "petty_cash": ("cash",),
+    "bank": ("bank_transfer", "giro"),
+    "e_wallet": ("e_wallet",),
+    "credit_card": ("bank_transfer",),
+}
+JENIS_TEKS = {"cash": "akun kas", "petty_cash": "akun kas kecil", "bank": "akun bank", "e_wallet": "dompet digital", "credit_card": "kartu kredit"}
+
+
+def daftar_metode(jenis: Optional[str]) -> dict:
+    """Pilihan metode untuk satu jenis akun (data server untuk FE). Jenis tak dikenal/None -> semua metode sah + giro, bawaan bank_transfer (perilaku lama)."""
+    j = (jenis or "").strip().lower()
+    kode = METODE_PER_JENIS.get(j) or ("bank_transfer", "cash", "e_wallet", "giro")
+    bawaan = metode_dari_jenis_akun(j) if j in METODE_PER_JENIS else "bank_transfer"
+    return {"jenis": j or None, "metode": [{"kode": k, "label": LABEL_METODE[k]} for k in kode], "bawaan": bawaan if bawaan in kode else kode[0],
+            "satu_pilihan": len(kode) == 1}
+
+
+async def periksa_metode_cocok(conn, tenant_id, akun_id, metode_klien: Optional[str]) -> Optional[tuple]:
+    """None bila boleh. (kode, pesan) bila flag NYALA, metode dikirim dan tak termasuk pilihan jenis akun. Tanpa flag / tanpa metode / jenis tak dikenal = boleh."""
+    m = (metode_klien or "").strip().lower()
+    if not m:
+        return None
+    if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM tenant_features WHERE tenant_id = $1 AND feature = $2 AND enabled)", tenant_id, FLAG_METODE_IKUT_AKUN):
+        return None
+    jenis = await jenis_akun_kas_bank(conn, tenant_id, akun_id)
+    boleh = METODE_PER_JENIS.get((jenis or "").strip().lower())
+    if boleh is None or m in boleh:
+        return None
+    return ("METODE_TIDAK_COCOK", f"Metode {LABEL_METODE.get(m, m)} tidak tersedia untuk {JENIS_TEKS.get(jenis, 'akun ini')}. "
+                                 f"Pilihan: {', '.join(LABEL_METODE[k] for k in boleh)}.")

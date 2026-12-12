@@ -708,6 +708,16 @@ async def list_bill_payments(
         raise HTTPException(status_code=500, detail="Gagal memuat daftar pembayaran.")
 
 
+@router.get("/metode-bayar")
+async def metode_bayar_pembayaran(request: Request, bank_account_id: str = Query(..., max_length=36)):
+    """Pilihan metode pembayaran untuk akun Kas/Bank terpilih (data server; FE tak menebak). Baca saja; izin = baca pembayaran."""
+    from ..utils.metode_pembayaran import daftar_metode, jenis_akun_kas_bank
+    ctx = get_user_context(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        return {"success": True, "data": daftar_metode(await jenis_akun_kas_bank(conn, ctx["tenant_id"], bank_account_id))}
+
+
 @router.get("/summary", response_model=BillPaymentSummaryResponse)
 async def get_bill_payments_summary(request: Request, search: Optional[str] = Query(None)):
     """
