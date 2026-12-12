@@ -117,6 +117,7 @@ def test_kabel_uang_muka_bayar_cepat_dan_rute():
     assert "periksa_metode_uang_muka(" in inspect.getsource(UV.rencana_buat)
     src = inspect.getsource(BR.rencana_bayar_tagihan)
     assert "METODE_PER_JENIS" in src and "metode_bayar_ikut_akun_v1" in src and 'blok("METODE_TIDAK_COCOK"' in src
+    assert "if _m and _boleh and _m not in _boleh and await conn.fetchval(" in src      # logika tolak (sabotase: dimatikan -> merah)
     for R in (CD, VD):
         paths = [r.path for r in R.router.routes if "GET" in getattr(r, "methods", ())]
         dyn = [p for p in paths if p.startswith("/{") and p.count("/") == 1]
